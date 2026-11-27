@@ -22,7 +22,7 @@ from sqlalchemy import select
 from . import accounts, audiogate, providers, review, scoring, speechstatus, ttscache
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
-from .db import (AshaPhone, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
+from .db import (AshaEmail, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
                  init_db, verify_password)
 from .forms import FORMS_DIR, LANGS, active_dir, applicable_fields, load_form, load_layout, phrases, public_form
 from .pdf import render_record
@@ -188,7 +188,7 @@ class LoginIn(BaseModel):
 
 @app.post("/api/auth/login")
 def login(body: LoginIn) -> dict[str, Any]:
-    """Login ID + password only (not the phone number). 5 wrong passwords in 15 min lock that ID for 15 min."""
+    """Login ID + password only (not the email address). 5 wrong passwords in 15 min lock that ID for 15 min."""
     login_id = body.username.strip().lower()
     fails = [t for t in _login_fails.get(login_id, []) if t > time.time() - 900]
     _login_fails[login_id] = fails
@@ -209,9 +209,9 @@ _login_fails: dict[str, list[float]] = {}
 _otp_ip: dict[str, list[float]] = {}
 
 
-# ------------------------------------------------------------------ sign-up / forgotten password (mobile OTP)
+# ------------------------------------------------------------------ sign-up / forgotten password (email OTP)
 class OtpIn(BaseModel):
-    phone: str
+    email: str
     purpose: str  # signup | reset
 
 
@@ -245,15 +245,15 @@ def auth_otp(body: OtpIn, request: Request) -> dict[str, Any]:
         raise accounts.AccountError("otp_too_many", 429)
     _otp_ip[ip] = hits + [time.time()]
     with get_db() as db:
-        out = accounts.request_otp(db, body.phone, body.purpose)
-        audit(db, "otp_requested", None, purpose=body.purpose, phone=out["phone"])
+        out = accounts.request_otp(db, body.email, body.purpose)
+        audit(db, "otp_requested", None, purpose=body.purpose, email=out["email"])
     return out
 
 
 @app.post("/api/auth/otp/verify")
 def auth_otp_verify(body: OtpVerifyIn) -> dict[str, Any]:
     with get_db() as db:
-        return {"ticket": accounts.verify_otp(db, body.phone, body.purpose, body.code)}
+        return {"ticket": accounts.verify_otp(db, body.email, body.purpose, body.code)}
 
 
 @app.post("/api/auth/signup")
@@ -272,57 +272,57 @@ def auth_password_reset(body: ResetIn) -> dict[str, Any]:
         return {"ok": True}
 
 
-# ------------------------------------------------------------------ supervisor: ASHA phone numbers
-class AshaPhoneIn(BaseModel):
-    phone: str
+# ------------------------------------------------------------------ supervisor: ASHA email addresses
+class AshaEmailIn(BaseModel):
+    email: str
     full_name: str
     village: str | None = None
     phc: str | None = None
     sub_centre: str | None = None
 
 
-def _phone_row(p: AshaPhone, users: dict[int, str]) -> dict[str, Any]:
-    return {"id": p.id, "phone": p.phone, "full_name": p.full_name, "profile": p.profile or {},
-            "login_id": users.get(p.user_id) if p.user_id else None, "registered": bool(p.user_id),
-            "created_at": p.created_at.isoformat() if p.created_at else None}
+def _email_row(e: AshaEmail, users: dict[int, str]) -> dict[str, Any]:
+    return {"id": e.id, "email": e.email, "full_name": e.full_name, "profile": e.profile or {},
+            "login_id": users.get(e.user_id) if e.user_id else None, "registered": bool(e.user_id),
+            "created_at": e.created_at.isoformat() if e.created_at else None}
 
 
-@app.get("/api/asha-phones")
-def list_asha_phones(user: User = Depends(require_role("supervisor"))) -> list[dict[str, Any]]:
+@app.get("/api/asha-emails")
+def list_asha_emails(user: User = Depends(require_role("supervisor"))) -> list[dict[str, Any]]:
     with get_db() as db:
         users = {u.id: u.username for u in db.scalars(select(User)).all()}
-        return [_phone_row(p, users) for p in db.scalars(select(AshaPhone).order_by(AshaPhone.id.desc())).all()]
+        return [_email_row(e, users) for e in db.scalars(select(AshaEmail).order_by(AshaEmail.id.desc())).all()]
 
 
-@app.post("/api/asha-phones", status_code=201)
-def add_asha_phone(body: AshaPhoneIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    phone = accounts.normalize_phone(body.phone)
+@app.post("/api/asha-emails", status_code=201)
+def add_asha_email(body: AshaEmailIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    email = accounts.normalize_email(body.email)
     name = body.full_name.strip()
     if not 2 <= len(name) <= 120:
         raise accounts.AccountError("name_invalid")
     profile = {k: v.strip() for k, v in {"village": body.village, "phc": body.phc, "sub_centre": body.sub_centre}.items()
                if v and v.strip()}
     with get_db() as db:
-        if db.scalar(select(AshaPhone).where(AshaPhone.phone == phone)):
-            raise accounts.AccountError("phone_exists", 409)
-        p = AshaPhone(phone=phone, full_name=name, profile=profile, invited_by=user.id)
-        db.add(p)
+        if db.scalar(select(AshaEmail).where(AshaEmail.email == email)):
+            raise accounts.AccountError("email_exists", 409)
+        e = AshaEmail(email=email, full_name=name, profile=profile, invited_by=user.id)
+        db.add(e)
         db.commit()
-        audit(db, "asha_phone_added", user.id, phone=accounts.masked(phone))
-        return _phone_row(p, {})
+        audit(db, "asha_email_added", user.id, email=accounts.masked(email))
+        return _email_row(e, {})
 
 
-@app.delete("/api/asha-phones/{entry_id}", status_code=204)
-def remove_asha_phone(entry_id: int, user: User = Depends(require_role("supervisor"))) -> Response:
+@app.delete("/api/asha-emails/{entry_id}", status_code=204)
+def remove_asha_email(entry_id: int, user: User = Depends(require_role("supervisor"))) -> Response:
     with get_db() as db:
-        p = db.get(AshaPhone, entry_id)
-        if not p:
+        e = db.get(AshaEmail, entry_id)
+        if not e:
             raise HTTPException(status_code=404, detail="Not found")
-        if p.user_id:
-            raise accounts.AccountError("phone_has_account", 409)  # an ASHA with an account is not removed here
-        db.delete(p)
+        if e.user_id:
+            raise accounts.AccountError("email_has_account", 409)  # an ASHA with an account is not removed here
+        db.delete(e)
         db.commit()
-        audit(db, "asha_phone_removed", user.id, phone=accounts.masked(p.phone))
+        audit(db, "asha_email_removed", user.id, email=accounts.masked(e.email))
     return Response(status_code=204)
 
 

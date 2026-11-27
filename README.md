@@ -299,16 +299,16 @@ The LLM call sends the `server-side-fallback` beta header with `fallbacks: "defa
 
 **Not verified:** Sarvam and Wispr with *valid* keys, and the Claude LLM path. No keys were available, so these adapters follow the docs but have not been exercised end to end.
 
-## Accounts: sign-up and forgotten password by mobile OTP
+## Accounts: sign-up and forgotten password by email code
 
-* **Supervisor first:** *ASHA mobile numbers* (supervisor screen) lists the numbers allowed to sign up. Only these numbers can create an account, once.
-* **Sign up (ASHA):** *Create account* → mobile number → **one** OTP → choose a login ID + password + confirm → back to *Log in*.
-* **Forgot password:** mobile number → **one** OTP → new password + confirm → a "password changed" SMS → *Log in*. It never reveals whether a number has an account, and it logs out the ASHA's other devices.
-* **Log in** is by **login ID** + password only (not the phone number). 5 wrong passwords lock that login ID for 15 minutes.
-* **Password rules:** at least 8 characters, a letter and a number, not a common password, not containing the login ID or phone number (live checklist; the server enforces the same rules). Stored with PBKDF2-SHA256, 600k iterations.
-* **OTP:** 6 digits, valid 5 min, 5 tries, 45 s before resending, 5 per hour per number, per-IP limit; a new code cancels the old one; only an HMAC of the code is stored.
-* **SMS:** `SMS_PROVIDER=mock` (default) writes the message to the server log only, for development, and is refused when `APP_ENV=production`. A real provider (MSG91, Twilio, …) plugs into `accounts.send_sms`; in India it needs DLT registration (sender ID + approved templates).
-* API: `POST /api/auth/otp {phone, purpose: signup|reset}`, `POST /api/auth/otp/verify` → `{ticket}`, `POST /api/auth/signup {ticket, login_id, password, confirm}`, `POST /api/auth/password-reset {ticket, password, confirm}`; supervisor: `GET/POST /api/asha-phones`, `DELETE /api/asha-phones/{id}` (only numbers without an account).
+* **Supervisor first:** *ASHA email addresses* (supervisor screen) lists the addresses allowed to sign up. Only these addresses can create an account, once.
+* **Sign up (ASHA):** *Create account* → email address → **one** code by email → choose a login ID + password + confirm → back to *Log in*.
+* **Forgot password:** email address → **one** code by email → new password + confirm → a "password changed" email → *Log in*. It never reveals whether an address has an account, and it logs out the ASHA's other devices.
+* **Log in** is by **login ID** + password only (not the email address). 5 wrong passwords lock that login ID for 15 minutes.
+* **Password rules:** at least 8 characters, a letter and a number, not a common password, not containing the login ID or the email name (live checklist; the server enforces the same rules). Stored with PBKDF2-SHA256, 600k iterations.
+* **Codes:** 6 digits, valid 5 min, 5 tries, 45 s before resending, 5 per hour per address, per-IP limit; a new code cancels the old one; only an HMAC of the code is stored. Emails are in English, Hindi and Marathi.
+* **Email:** free through Gmail SMTP (about 500 emails a day). Put `SMTP_USER` (the Gmail address) and `SMTP_PASSWORD` (a Gmail *App Password*: 2-Step Verification on → Google Account → Security → App passwords) in `.env`; recreate the backend (`docker compose up -d --force-recreate backend`). Without them, `EMAIL_PROVIDER` falls back to `mock` (server log only, development) which is refused when `APP_ENV=production`. Codes can land in spam at first: ask ASHAs to mark them "not spam".
+* API: `POST /api/auth/otp {email, purpose: signup|reset}`, `POST /api/auth/otp/verify` → `{ticket}`, `POST /api/auth/signup {ticket, login_id, password, confirm}`, `POST /api/auth/password-reset {ticket, password, confirm}`; supervisor: `GET/POST /api/asha-emails`, `DELETE /api/asha-emails/{id}` (only addresses without an account).
 
 ## In the field
 

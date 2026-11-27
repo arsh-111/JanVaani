@@ -10,15 +10,15 @@ const COMMON = new Set(["password", "password1", "password123", "passw0rd", "123
 
 export interface PasswordCheck { len: boolean; letter: boolean; digit: boolean; common: boolean; personal: boolean; match: boolean }
 
-export function checkPassword(pw: string, confirm: string, loginId = "", phone = ""): PasswordCheck {
+export function checkPassword(pw: string, confirm: string, loginId = "", email = ""): PasswordCheck {
   const low = pw.toLowerCase();
-  const digits = phone.replace(/\D/g, "").slice(-10);
+  const local = email.trim().toLowerCase().split("@")[0];
   return {
     len: pw.length >= 8 && pw.length <= 128,
     letter: /[A-Za-z]/.test(pw),
     digit: /\d/.test(pw),
     common: pw.length > 0 && !COMMON.has(low) && !COMMON.has(low.replace(/[!@#$.]+$/, "")) && !/^(.)\1{7,}$/.test(pw),
-    personal: pw.length > 0 && !(loginId && low.includes(loginId.toLowerCase())) && !(digits.length >= 6 && pw.includes(digits.slice(-6))),
+    personal: pw.length > 0 && !(loginId && low.includes(loginId.toLowerCase())) && !(local.length >= 4 && low.includes(local)),
     match: pw.length > 0 && pw === confirm,
   };
 }

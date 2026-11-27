@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ApiError } from "../lib/api";
 import { authError, checkPassword, passwordOk } from "../lib/password";
-import { AshaPhones } from "./AshaPhones";
+import { AshaEmails } from "./AshaEmails";
 import { AuthFlow } from "./AuthFlow";
 import { LoginDialog } from "./LoginDialog";
 
@@ -19,34 +19,34 @@ const type = (id: string, v: string) => fireEvent.change(screen.getByTestId(id),
 
 describe("password rules (live checklist)", () => {
   it("mirrors the server rules", () => {
-    expect(passwordOk(checkPassword("Shivapur#2026", "Shivapur#2026", "kavita.p", "9876543210"))).toBe(true);
+    expect(passwordOk(checkPassword("Shivapur#2026", "Shivapur#2026", "kavita.p", "kavita.pawar@gmail.com"))).toBe(true);
     const c = checkPassword("password123", "password12", "", "");
     expect(c.common).toBe(false);
     expect(c.match).toBe(false);
     expect(checkPassword("kavita.p2026", "kavita.p2026", "kavita.p").personal).toBe(false);
-    expect(checkPassword("Pass543210x", "Pass543210x", "", "9876543210").personal).toBe(false);
+    expect(checkPassword("XKavita.Pawar9", "XKavita.Pawar9", "", "kavita.pawar@gmail.com").personal).toBe(false);
     expect(checkPassword("abcdefgh", "abcdefgh").digit).toBe(false);
   });
   it("turns server codes into the screen language", () => {
     expect(authError("en", new ApiError(400, { code: "otp_wrong", attempts_left: 3 }))).toBe("Wrong code. 3 tries left.");
-    expect(authError("mr", new ApiError(403, { code: "phone_not_registered" }))).toContain("पर्यवेक्षकांना");
+    expect(authError("mr", new ApiError(403, { code: "email_not_registered" }))).toContain("पर्यवेक्षकांना");
     expect(authError("en", new ApiError(401, "Wrong username or password"))).toBe("Wrong login ID or password.");
   });
 });
 
-describe("sign up with ONE OTP", () => {
-  it("phone -> OTP -> login ID + password + confirm -> done", async () => {
+describe("sign up with ONE emailed code", () => {
+  it("email -> code -> login ID + password + confirm -> done", async () => {
     const calls = mockFetch((url, b) => {
-      if (url === "/api/auth/otp") return [200, { sent: true, resend_after: 45, phone: "+91XXXXXX3210" }];
+      if (url === "/api/auth/otp") return [200, { sent: true, resend_after: 45, email: "k***r@gmail.com" }];
       if (url === "/api/auth/otp/verify") return b.code === "123456" ? [200, { ticket: "T" }] : [400, { detail: { code: "otp_wrong", attempts_left: 4 } }];
       if (url === "/api/auth/signup") return [200, { ok: true, login_id: b.login_id }];
       return [404, {}];
     });
     const onDone = vi.fn();
     render(<AuthFlow purpose="signup" lang="en" onDone={onDone} onBack={vi.fn()} />);
-    type("auth-phone", "98765 43210");
+    type("auth-email", "Kavita.Pawar@gmail.com");
     fireEvent.click(screen.getByTestId("send-otp"));
-    expect(await screen.findByTestId("otp-sent")).toHaveTextContent("+91XXXXXX3210");
+    expect(await screen.findByTestId("otp-sent")).toHaveTextContent("k***r@gmail.com");
     expect(screen.getByTestId("resend-otp")).toBeDisabled(); // wait before resending
     type("auth-otp", "000000");
     fireEvent.click(screen.getByTestId("verify-otp"));
@@ -69,16 +69,16 @@ describe("sign up with ONE OTP", () => {
 });
 
 describe("forgot password from the login dialog", () => {
-  it("phone -> OTP -> new password -> back to log in with a notice", async () => {
+  it("email -> code -> new password -> back to log in with a notice", async () => {
     mockFetch((url) => {
-      if (url === "/api/auth/otp") return [200, { sent: true, resend_after: 45, phone: "+91XXXXXX3210" }];
+      if (url === "/api/auth/otp") return [200, { sent: true, resend_after: 45, email: "k***r@gmail.com" }];
       if (url === "/api/auth/otp/verify") return [200, { ticket: "T" }];
       if (url === "/api/auth/password-reset") return [200, { ok: true }];
       return [404, {}];
     });
     render(<LoginDialog lang="en" onDone={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByTestId("forgot-password"));
-    type("auth-phone", "9876543210");
+    type("auth-email", "kavita.pawar@gmail.com");
     fireEvent.click(screen.getByTestId("send-otp"));
     type("auth-otp", await screen.findByTestId("auth-otp").then(() => "123456"));
     fireEvent.click(screen.getByTestId("verify-otp"));
@@ -92,19 +92,19 @@ describe("forgot password from the login dialog", () => {
   });
 });
 
-describe("supervisor: ASHA numbers", () => {
-  it("adds a number and shows who has signed up", async () => {
-    let rows: any[] = [{ id: 1, phone: "+919876543210", full_name: "Kavita Pawar", profile: { village: "Shivapur" }, login_id: "kavita.p", registered: true }];
+describe("supervisor: ASHA email addresses", () => {
+  it("adds an address and shows who has signed up", async () => {
+    let rows: any[] = [{ id: 1, email: "kavita.pawar@gmail.com", full_name: "Kavita Pawar", profile: { village: "Shivapur" }, login_id: "kavita.p", registered: true }];
     const calls = mockFetch((url, b) => {
-      if (b) { rows = [{ id: 2, phone: "+919123456780", full_name: b.full_name, profile: {}, login_id: null, registered: false }, ...rows]; return [201, rows[0]]; }
+      if (b) { rows = [{ id: 2, email: "meena.j@gmail.com", full_name: b.full_name, profile: {}, login_id: null, registered: false }, ...rows]; return [201, rows[0]]; }
       return [200, rows];
     });
-    render(<AshaPhones lang="en" />);
+    render(<AshaEmails lang="en" />);
     expect(await screen.findByText("Account: kavita.p")).toBeInTheDocument();
-    type("new-phone", "91234 56780");
+    type("new-email", "meena.j@gmail.com");
     type("new-name", "Meena Jadhav");
-    fireEvent.click(screen.getByTestId("add-phone"));
+    fireEvent.click(screen.getByTestId("add-email"));
     expect(await screen.findByText("Waiting for sign-up")).toBeInTheDocument();
-    expect(calls.find((c) => c.body)?.body).toEqual({ phone: "91234 56780", full_name: "Meena Jadhav", village: null });
+    expect(calls.find((c) => c.body)?.body).toEqual({ email: "meena.j@gmail.com", full_name: "Meena Jadhav", village: null });
   });
 });

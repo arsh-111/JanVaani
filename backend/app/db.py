@@ -97,12 +97,12 @@ class Correction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-class AshaPhone(Base):
-    """A phone number a supervisor registered for an ASHA. Only these numbers can sign up; `user_id` is set once
-    the ASHA has created her account (login ID + password)."""
-    __tablename__ = "asha_phones"
+class AshaEmail(Base):
+    """An email address a supervisor registered for an ASHA. Only these addresses can sign up; `user_id` is set
+    once the ASHA has created her account (login ID + password). One-time codes are sent to this address."""
+    __tablename__ = "asha_emails"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    phone: Mapped[str] = mapped_column(String(16), unique=True, index=True)  # +91XXXXXXXXXX
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)  # stored lower-case
     full_name: Mapped[str] = mapped_column(String(120))
     profile: Mapped[dict] = mapped_column(JSON, default=dict)  # village, phc, sub_centre, mpw_anm_name
     invited_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -110,11 +110,11 @@ class AshaPhone(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-class OtpCode(Base):
-    """One-time code sent by SMS. Only an HMAC of the code is stored; single use, short-lived, few attempts."""
-    __tablename__ = "otp_codes"
+class EmailOtp(Base):
+    """One-time code sent by email. Only an HMAC of the code is stored; single use, short-lived, few attempts."""
+    __tablename__ = "email_otps"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    phone: Mapped[str] = mapped_column(String(16), index=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
     purpose: Mapped[str] = mapped_column(String(16))  # signup | reset
     code_hash: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

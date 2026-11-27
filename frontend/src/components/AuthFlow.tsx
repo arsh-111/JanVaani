@@ -4,16 +4,16 @@ import { t, type Lang } from "../lib/i18n";
 import { authError, checkPassword, passwordOk } from "../lib/password";
 
 type Purpose = "signup" | "reset";
-type Step = "phone" | "otp" | "password";
+type Step = "email" | "otp" | "password";
 
-/** Sign up (only numbers a supervisor registered) or forgotten password, with ONE OTP:
- *  mobile number -> OTP -> (login ID +) new password + confirm -> back to log in. */
+/** Sign up (only email addresses a supervisor registered) or forgotten password, with ONE emailed code:
+ *  email -> code -> (login ID +) new password + confirm -> back to log in. */
 export function AuthFlow({ purpose, lang, onDone, onBack }: {
   purpose: Purpose; lang: Lang; onDone: (loginId?: string) => void; onBack: () => void;
 }) {
-  const [step, setStep] = useState<Step>("phone");
-  const [phone, setPhone] = useState("");
-  const [shownPhone, setShownPhone] = useState("");
+  const [step, setStep] = useState<Step>("email");
+  const [email, setEmail] = useState("");
+  const [shownEmail, setShownEmail] = useState("");
   const [code, setCode] = useState("");
   const [ticket, setTicket] = useState("");
   const [loginId, setLoginId] = useState("");
@@ -36,11 +36,11 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
     try { await fn(); } catch (e) { setError(authError(lang, e)); } finally { setBusy(false); }
   };
   const sendOtp = () => run(async () => {
-    const r = await api<{ resend_after: number; phone: string; dev_code?: string }>("/api/auth/otp", { method: "POST", json: { phone, purpose } });
-    setShownPhone(r.phone); setWait(r.resend_after); setCode(""); setDevCode(r.dev_code ?? null); setStep("otp");
+    const r = await api<{ resend_after: number; email: string; dev_code?: string }>("/api/auth/otp", { method: "POST", json: { email, purpose } });
+    setShownEmail(r.email); setWait(r.resend_after); setCode(""); setDevCode(r.dev_code ?? null); setStep("otp");
   });
   const verify = () => run(async () => {
-    const r = await api<{ ticket: string }>("/api/auth/otp/verify", { method: "POST", json: { phone, purpose, code } });
+    const r = await api<{ ticket: string }>("/api/auth/otp/verify", { method: "POST", json: { email, purpose, code } });
     setTicket(r.ticket); setStep("password");
   });
   const finish = () => run(async () => {
@@ -53,25 +53,26 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
     }
   });
 
-  const rules = checkPassword(pw, confirm, purpose === "signup" ? loginId : "", phone);
+  const rules = checkPassword(pw, confirm, purpose === "signup" ? loginId : "", email);
   const canSave = passwordOk(rules) && (purpose === "reset" || /^[a-z][a-z0-9._-]{2,31}$/.test(loginId.trim().toLowerCase()));
   return (
     <div className="flex flex-col gap-3 overflow-y-auto p-6" data-testid={`auth-${purpose}`}>
       <h2 className="jw-serif text-2xl font-medium">{t(lang, purpose === "signup" ? "signupTitle" : "resetTitle")}</h2>
-      {step === "phone" && (
+      {step === "email" && (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void sendOtp(); }}>
           <label className="flex flex-col gap-1">
-            <span className="jw-label">{t(lang, "phoneLabel")}</span>
-            <input className="jw-input" data-autofocus inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
-              placeholder="98765 43210" data-testid="auth-phone" aria-describedby="phone-help" />
+            <span className="jw-label">{t(lang, "emailLabel")}</span>
+            <input className="jw-input" data-autofocus type="email" inputMode="email" autoComplete="email" autoCapitalize="none"
+              spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@gmail.com"
+              data-testid="auth-email" aria-describedby="email-help" />
           </label>
-          <p id="phone-help" className="-mt-1 text-xs text-muted">{t(lang, purpose === "signup" ? "phoneHelpSignup" : "phoneHelpReset")}</p>
-          <button disabled={busy || phone.replace(/\D/g, "").length < 10} className="jw-btn jw-primary min-h-12" data-testid="send-otp">{t(lang, "sendOtp")}</button>
+          <p id="email-help" className="-mt-1 text-xs text-muted">{t(lang, purpose === "signup" ? "emailHelpSignup" : "emailHelpReset")}</p>
+          <button disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())} className="jw-btn jw-primary min-h-12" data-testid="send-otp">{t(lang, "sendOtp")}</button>
         </form>
       )}
       {step === "otp" && (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void verify(); }}>
-          <p className="text-sm text-ink" data-testid="otp-sent">{t(lang, "otpSentTo", { phone: shownPhone })}</p>
+          <p className="text-sm text-ink" data-testid="otp-sent">{t(lang, "otpSentTo", { email: shownEmail })}</p>
           {devCode && <p className="rounded-xl bg-line px-3 py-2 text-xs text-muted" data-testid="dev-code">DEV · OTP {devCode}</p>}
           <label className="flex flex-col gap-1">
             <span className="jw-label">{t(lang, "otpLabel")}</span>
@@ -84,7 +85,7 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
               className="min-h-11 font-semibold text-terra-dark disabled:text-muted">
               {wait > 0 ? t(lang, "resendIn", { s: wait }) : t(lang, "resendOtp")}
             </button>
-            <button type="button" onClick={() => { setStep("phone"); setError(null); }} className="min-h-11 text-muted underline underline-offset-4">{t(lang, "changeNumber")}</button>
+            <button type="button" onClick={() => { setStep("email"); setError(null); }} className="min-h-11 text-muted underline underline-offset-4">{t(lang, "changeEmail")}</button>
           </div>
         </form>
       )}

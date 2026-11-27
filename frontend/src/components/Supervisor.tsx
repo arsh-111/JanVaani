@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, pdfUrl } from "../lib/api";
 import { t, type Key, type Lang } from "../lib/i18n";
-import { AshaPhones } from "./AshaPhones";
+import { AshaEmails } from "./AshaEmails";
 import { OfficialForm } from "./OfficialForm";
 import { SpeechStatus } from "./SpeechStatus";
 import { SupervisorReview } from "./SupervisorReview";
@@ -28,7 +28,7 @@ export function Supervisor({ lang }: { lang: Lang }) {
     <section className="jw-fade mx-auto grid w-full max-w-6xl items-start gap-5 px-4 py-5 lg:grid-cols-2 lg:gap-6 lg:px-6">
       <div className="flex min-w-0 flex-col gap-5">
         <SpeechStatus lang={lang} />
-        <AshaPhones lang={lang} />
+        <AshaEmails lang={lang} />
         <OfficialForm lang={lang} />
       </div>
       <div className="flex min-w-0 flex-col gap-5">
