@@ -173,9 +173,11 @@ export default function App() {
   }, [say, send]);
 
   const connect = useCallback((recordId: string) => {
-    const sock = new WebSocket(wsUrl(`/ws/session/${recordId}?token=${encodeURIComponent(auth.token || "")}&lang=${activeLangRef.current}&conv=${convModeRef.current}&mode=${modeRef.current}`));
+    // The login token is sent in the first message, not in the URL (URLs end up in server and proxy logs).
+    const sock = new WebSocket(wsUrl(`/ws/session/${recordId}?lang=${activeLangRef.current}&conv=${convModeRef.current}&mode=${modeRef.current}`));
     ws.current = sock;
     sock.onopen = async () => {
+      sock.send(JSON.stringify({ type: "auth", token: auth.token || "" }));
       for (const q of await syncOffline(auth.token)) if (q.recordId === recordId) sock.send(JSON.stringify(q.msg));
     };
     sock.onmessage = (m) => {

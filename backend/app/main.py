@@ -31,6 +31,26 @@ from .validation import age_band_score, validate_field, validate_record, warning
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("janwani")
+
+
+class _RedactQueryStrings(logging.Filter):
+    """Server access logs never keep query strings: they can carry a login token (PDF links, older WebSocket
+    clients) or spoken text (/api/tts). '/ws/session/abc?token=..' is logged as '/ws/session/abc?<redacted>'."""
+
+    @staticmethod
+    def clean(v: Any) -> Any:
+        return v.split("?", 1)[0] + "?<redacted>" if isinstance(v, str) and "?" in v and "/" in v else v
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(self.clean(a) for a in record.args)
+        elif isinstance(record.msg, str) and "?" in record.msg and not record.args:
+            record.msg = " ".join(self.clean(w) for w in record.msg.split(" "))
+        return True
+
+
+for _name in ("uvicorn.access", "uvicorn.error"):
+    logging.getLogger(_name).addFilter(_RedactQueryStrings())
 SESSIONS: dict[str, InterviewSession] = {}
 AUDIO_DIR = Path(settings.database_url.removeprefix("sqlite:///")).parent / "audio" if settings.database_url.startswith("sqlite:///") else Path("data/audio")
 
@@ -432,6 +452,13 @@ def audit_list(user: User = Depends(require_role("supervisor"))) -> list[dict[st
 async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str = "mr", conv: str = "auto",
                      mode: str = "manual") -> None:
     await ws.accept()
+    if not token:  # the browser authenticates with a first {"type": "auth"} message: no token in URLs or logs
+        try:
+            first = await asyncio.wait_for(ws.receive_text(), timeout=float(os.environ.get("WS_AUTH_TIMEOUT_S", "10")))
+            data = json.loads(first)
+            token = str(data.get("token") or "") if data.get("type") == "auth" else ""
+        except Exception:  # noqa: BLE001  timeout, binary frame, bad JSON, disconnect
+            token = ""
     user = user_from_token(token)
     if not user:
         await ws.send_json({"type": "error", "message": "Not logged in"})

@@ -57,6 +57,16 @@ describe.skipIf(!hasSh)("security headers (nginx snippet generator)", () => {
   });
 });
 
+describe("no tokens in proxy logs", () => {
+  it("nginx logs paths without query strings", () => {
+    const conf = readFileSync(join(root, "nginx.conf"), "utf-8");
+    expect(conf).toMatch(/access_log \S+ janwani_safe;/);
+    const fmt = conf.slice(conf.indexOf("log_format janwani_safe"), conf.indexOf(";", conf.indexOf("log_format janwani_safe")));
+    expect(fmt).toContain("$janwani_log_path");
+    expect(fmt).not.toMatch(/\$request[^_]|\$request_uri|\$args|\$query_string|\$http_referer/);
+  });
+});
+
 describe("no external font or script requests", () => {
   const external = /fonts\.googleapis|fonts\.gstatic|googleapis\.com|gstatic\.com/;
   const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => {

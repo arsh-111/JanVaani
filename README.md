@@ -47,6 +47,7 @@ Keys are read only on the server; the browser never receives them. A missing key
 * PDFs (`/api/records/{id}/pdf`, `/api/forms/official/*.pdf`) get `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'` instead, so only our own preview can frame them.
 * `SECURITY_CSP_MODE=off|report-only|enforce` (default: `enforce` when `APP_ENV=production`, otherwise `report-only`). `Strict-Transport-Security` only when `APP_ENV=production` (run that behind HTTPS).
 * Fonts are self-hosted (Fraunces, DM Sans, Noto Sans Devanagari via `@fontsource`, OFL): the app makes no request to Google or any other third party.
+* **No tokens in logs:** the live-interview WebSocket is authenticated by a first `{"type": "auth", "token"}` message instead of `?token=` in its URL (the query parameter still works for older clients). Query strings are stripped from nginx's access log (`janwani_safe` format) and from uvicorn's access/WebSocket lines (`?<redacted>`), so PDF-link tokens and `/api/tts` text never reach the logs either.
 
 ## Architecture
 
