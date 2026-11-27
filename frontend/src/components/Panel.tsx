@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
+const stack: object[] = []; // open panels, topmost last: only the top one handles keys
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
 
 /** Modal surface: a centred dialog, or a drawer (right side; a bottom sheet under 600px).
@@ -16,17 +17,25 @@ export function Panel({ label, onClose, variant = "center", width = "max-w-md", 
     const el = box.current;
     const first = el?.querySelector<HTMLElement>("[data-autofocus]") ?? el?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? el)?.focus();
+    const me = {};
+    stack.push(me);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && close.current) { e.stopPropagation(); close.current(); return; }
+      if (stack[stack.length - 1] !== me) return;
+      if (e.key === "Escape" && close.current) { e.preventDefault(); close.current(); return; }
       if (e.key !== "Tab" || !el) return;
+      if (!el.contains(document.activeElement)) { e.preventDefault(); ((el.querySelector<HTMLElement>(FOCUSABLE)) ?? el).focus(); return; }
       const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE));
       if (!items.length) { e.preventDefault(); return; }
       const a = items[0], b = items[items.length - 1];
       if (e.shiftKey && document.activeElement === a) { e.preventDefault(); b.focus(); }
       else if (!e.shiftKey && document.activeElement === b) { e.preventDefault(); a.focus(); }
     };
-    el?.addEventListener("keydown", onKey);
-    return () => { el?.removeEventListener("keydown", onKey); before?.focus?.(); };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      stack.splice(stack.indexOf(me), 1);
+      before?.focus?.();
+    };
   }, []);
 
   const drawer = variant === "drawer";

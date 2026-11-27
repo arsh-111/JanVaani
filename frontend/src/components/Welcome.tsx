@@ -3,9 +3,9 @@ import { LANGS, t, type Lang } from "../lib/i18n";
 /** Logged-out landing: illustration, headline, screen-language chips and one Log in button (opens the existing login modal). */
 export function Welcome({ lang, setLang, onLogin }: { lang: Lang; setLang: (l: Lang) => void; onLogin: () => void }) {
   return (
-    <main className="jw-fade mx-auto grid min-h-screen w-full max-w-6xl items-center gap-6 px-5 py-8 lg:grid-cols-[1.15fr_1fr] lg:gap-12">
-      <div className="order-2 w-full lg:order-1"><Illustration lang={lang} /></div>
-      <div className="order-1 flex flex-col items-center gap-6 text-center lg:order-2 lg:items-start lg:text-left">
+    <main className="jw-fade mx-auto grid min-h-screen w-full max-w-6xl content-center items-center gap-6 px-5 py-8 lg:grid-cols-[1.15fr_1fr] lg:gap-12">
+      <div className="mx-auto w-full max-w-[420px] lg:max-w-none"><Illustration lang={lang} /></div>
+      <div className="flex flex-col items-center gap-6 text-center lg:items-start lg:text-left">
         <div className="flex items-center gap-2.5">
           <Mark />
           <span className="jw-serif text-[22px] font-bold">Janwani <span className="font-medium text-muted">· जनवाणी</span></span>

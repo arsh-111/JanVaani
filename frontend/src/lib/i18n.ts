@@ -261,6 +261,26 @@ const hi: Dict = {
   st_needs_review: "एक बार देखें",
   st_skipped_by_worker: "छोड़ा",
   st_edited: "बदला गया",
+  autoplay: "डेमो अपने-आप चलाएँ",
+  field: "प्रश्न",
+  heard: "क्या सुना गया",
+  value: "उत्तर",
+  confidence: "विश्वास",
+  flags: "चिह्न",
+  username: "उपयोगकर्ता नाम",
+  password: "पासवर्ड",
+  demoAsha: "डेमो आशा",
+  demoSupervisor: "डेमो पर्यवेक्षक",
+  riskHigh: "स्कोर 4 से अधिक: साप्ताहिक एनसीडी दिवस के लिए प्राथमिकता दें",
+  actions: "चेकलिस्ट कार्य",
+  disclaimer: "जनवाणी सहायता करती है; हर उत्तर की पुष्टि आशा कार्यकर्ता करती हैं। यह निदान नहीं करती और सरकारी प्रणाली नहीं है।",
+  supervisor: "पर्यवेक्षक: चिह्नित रिकॉर्ड",
+  showAll: "सभी दिखाएँ",
+  onlyFlagged: "केवल चिह्नित",
+  open: "PDF खोलें",
+  noRecords: "अभी कोई रिकॉर्ड नहीं।",
+  keyNotSet: "कुंजी सेट नहीं",
+  warnOutside: "30 से कम आयु CBAC लक्ष्य समूह से बाहर है (रोक नहीं)।",
 };
 
 const mr: Dict = {
@@ -390,6 +410,15 @@ const mr: Dict = {
   st_needs_review: "एकदा पाहा",
   st_skipped_by_worker: "वगळले",
   st_edited: "बदलले",
+  flags: "खुणा",
+  demoAsha: "डेमो आशा",
+  demoSupervisor: "डेमो पर्यवेक्षक",
+  supervisor: "पर्यवेक्षक: खूण केलेल्या नोंदी",
+  showAll: "सर्व दाखवा",
+  onlyFlagged: "फक्त खूण केलेल्या",
+  open: "PDF उघडा",
+  noRecords: "अजून नोंदी नाहीत.",
+  keyNotSet: "की सेट नाही",
 };
 
 const DICTS: Record<Lang, Dict> = { en, hi, mr };

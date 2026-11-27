@@ -289,7 +289,7 @@ The LLM call sends the `server-side-fallback` beta header with `fallbacks: "defa
 
 ```bash
 docker compose run --rm -e AI_MODE=mock backend python -m pytest -q   # 119 tests (PyMuPDF available in the image)
-cd frontend && npm test                                               # 27 tests
+cd frontend && npm test                                               # 33 tests
 ```
 
 PyMuPDF's native library can be blocked by Windows Application Control. If so, run backend tests in Docker as above. A host run skips the PDF tests.

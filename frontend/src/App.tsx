@@ -393,6 +393,23 @@ export default function App() {
             </div>
           )}
 
+          {s.hint && interviewing && s.hint.field_id !== s.question?.field_id && (
+            // A quiet re-ask (Listen mode) for a question that is not the open one, e.g. a missing answer after Stop.
+            <div className="jw-fade rounded-2xl bg-rv p-4 text-rv-ink" data-testid="hint" role="status">
+              <div className="text-sm font-bold">⚠ {t(lang, "hintTitle")}</div>
+              <div className="text-sm">{s.hint.texts?.[lang] ?? s.hint.text}</div>
+              {(s.hint.type === "manual_entry" ? s.hint.question?.options : s.hint.options)?.length ? (
+                <div className="mt-2"><AnswerInput fieldType="choice" options={(s.hint.type === "manual_entry" ? s.hint.question?.options : s.hint.options) ?? []} lang={lang}
+                  onSubmit={(v) => send({ type: "manual", field_id: s.hint!.field_id, value: v })} /></div>
+              ) : s.hint.type === "manual_entry" && s.hint.question ? (
+                <div className="mt-2"><AnswerInput fieldType={s.hint.question.field_type} options={[]} lang={lang}
+                  onSubmit={(v) => send({ type: "manual", field_id: s.hint!.field_id, value: v })} /></div>
+              ) : null}
+              <button onClick={() => { send({ type: "skip", field_id: s.hint!.field_id }); dispatch({ type: "clearHint" }); }} data-testid="hint-skip"
+                className="jw-btn jw-ghost mt-3 min-h-11 text-sm">{t(lang, "skip")} ›</button>
+            </div>
+          )}
+
           {s.mode === "manual" && !s.question && running && !["review", "submitted", "connecting"].includes(s.phase) && (
             <div className="jw-card jw-fade p-5" data-testid="awaiting">
               <div className="flex items-center gap-2 text-sm font-semibold">
