@@ -20,6 +20,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from .. import speechstatus
 from .base import STTProvider, TTSProvider
 
 log = logging.getLogger("janwani.sarvam")
@@ -95,6 +96,7 @@ class SarvamSTT(STTProvider):
                 if ev == "transcript.partial":
                     await self.emit("partial", msg.get("text", ""), 0.9)
                 elif ev == "transcript.final":
+                    speechstatus.ok("stt")
                     await self.emit("final", msg.get("text", ""), 0.9, language=msg.get("language"))
                 elif ev == "vad.speech_start":
                     await self.emit("speech_start")
@@ -110,6 +112,7 @@ class SarvamSTT(STTProvider):
                     sig = (msg.get("data") or {}).get("signal_type")
                     await self.emit("speech_start" if sig == "START_SPEECH" else "speech_end")
                 elif ev == "error":
+                    speechstatus.failed("stt", str(msg.get("message") or msg.get("data")))
                     await self.emit("error", str(msg.get("message") or msg.get("data")))
             if not self.closing and not self._lost_reported:
                 self._lost_reported = True
@@ -118,6 +121,8 @@ class SarvamSTT(STTProvider):
         except asyncio.CancelledError:
             raise
         except Exception as e:  # connection dropped -> session falls back
+            if not self.closing:
+                speechstatus.failed("stt", str(e))
             if not self.closing and not self._lost_reported:
                 self._lost_reported = True
                 log.warning("sarvam stt reader stopped: %s", e)
@@ -149,6 +154,7 @@ class SarvamSTT(STTProvider):
         if self.closing or self._lost_reported:
             return
         self._lost_reported = True
+        speechstatus.failed("stt", str(e))
         log.warning("sarvam stt stream lost while sending: %s", type(e).__name__)
         await self.emit("error", f"Sarvam STT disconnected: {type(e).__name__}")
 
@@ -205,6 +211,9 @@ class SarvamTTS(TTSProvider):
                 body.pop("speaker", None)
                 r = await client.post("https://api.sarvam.ai/text-to-speech",
                                       headers={"api-subscription-key": self.api_key}, json=body)
+            if r.status_code >= 400:
+                speechstatus.failed("tts", f"{r.status_code} {r.text[:200]}")
             r.raise_for_status()
+            speechstatus.ok("tts")
             audios = r.json().get("audios") or []
             return base64.b64decode(audios[0]) if audios else None

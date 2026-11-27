@@ -19,12 +19,12 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from . import audiogate, providers, review, scoring, ttscache
+from . import audiogate, providers, review, scoring, speechstatus, ttscache
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
 from .db import (AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
                  init_db, verify_password)
-from .forms import FORMS_DIR, LANGS, active_dir, applicable_fields, load_form, phrases, public_form
+from .forms import FORMS_DIR, LANGS, active_dir, applicable_fields, load_form, load_layout, phrases, public_form
 from .pdf import render_record
 from .session import InterviewSession, display_value
 from .validation import age_band_score, validate_field, validate_record, warnings_for
@@ -409,11 +409,7 @@ def record_pdf(record_id: str, request: Request, token: str | None = Query(defau
     if not user:
         raise HTTPException(status_code=401, detail="Not logged in")
     rec = _load_record(record_id, user)
-    with get_db() as db:
-        creator = db.get(User, rec.created_by)
-    meta = {"record_id": rec.id[:8], "confirmed_by": creator.full_name if rec.locked and creator else "(not yet submitted)",
-            "submitted_at": rec.submitted_at.strftime("%Y-%m-%d %H:%M UTC") if rec.submitted_at else ""}
-    pdf = render_record(rec.answers or {}, meta, lang or rec.language)
+    pdf = _filled_pdf(rec, lang)
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="cbac-{rec.id[:8]}.pdf"', "Cache-Control": "no-store"})
 
@@ -464,6 +460,55 @@ def _origin_only(uri: Any) -> str:
         return u.split("?")[0][:40]
     scheme, rest = u.split("://", 1)
     return f"{scheme}://{rest.split('/')[0].split('?')[0]}"
+
+
+@app.get("/api/status/speech")
+def speech_status(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Supervisor screen: is speech recognition / the spoken voice working (e.g. Sarvam out of credits)?"""
+    return speechstatus.snapshot({"stt": providers.stt_status()["active"] == "sarvam",
+                                  "tts": providers.tts_status()["active"] == "sarvam"})
+
+
+@app.get("/api/records/{record_id}/pages")
+def record_pages(record_id: str, token: str | None = Query(default=None),
+                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """Pages of the filled form that carry answers (phones that cannot show a PDF inline show these as images)."""
+    user = user_from_token(token or (authorization or "").removeprefix("Bearer ").strip())
+    if not user:
+        raise HTTPException(status_code=401, detail="Not logged in")
+    _load_record(record_id, user)
+    return {"pages": form_pages()}
+
+
+@app.get("/api/records/{record_id}/pages/{page}.png")
+def record_page_png(record_id: str, page: int, token: str | None = Query(default=None), lang: str | None = None,
+                    authorization: str | None = Header(default=None)) -> Response:
+    """One page of the filled official form as a PNG (same login rules as the PDF)."""
+    user = user_from_token(token or (authorization or "").removeprefix("Bearer ").strip())
+    if not user:
+        raise HTTPException(status_code=401, detail="Not logged in")
+    rec = _load_record(record_id, user)
+    if page not in form_pages():
+        raise HTTPException(status_code=404, detail="No such form page")
+    import pymupdf
+
+    pdf = _filled_pdf(rec, lang)
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        png = doc[page].get_pixmap(dpi=int(os.environ.get("FORM_PAGE_DPI", "110"))).tobytes("png")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
+def _filled_pdf(rec: Record, lang: str | None) -> bytes:
+    with get_db() as db:
+        creator = db.get(User, rec.created_by)
+    meta = {"record_id": rec.id[:8], "confirmed_by": creator.full_name if rec.locked and creator else "(not yet submitted)",
+            "submitted_at": rec.submitted_at.strftime("%Y-%m-%d %H:%M UTC") if rec.submitted_at else ""}
+    return render_record(rec.answers or {}, meta, lang or rec.language)
+
+
+def form_pages() -> list[int]:
+    """Zero-based page numbers of the official PDF that hold answer boxes (the covering letter is left out)."""
+    return sorted({v["page"] for v in load_layout().values() if isinstance(v, dict) and isinstance(v.get("page"), int)})
 
 
 @app.post("/api/csp-report", status_code=204)

@@ -1,6 +1,7 @@
 import type { User } from "../lib/api";
 import { LANGS, langName, t, type Lang } from "../lib/i18n";
 import type { ConvMode, InterviewMode } from "../lib/sessionMachine";
+import { useInstallable } from "../lib/device";
 import { Panel, PanelHeader } from "./Panel";
 
 /** Screen / conversation language, interview mode, disclaimer and Log out. Drives the same handlers the header used to. */
@@ -10,6 +11,7 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
   user: User | null; onLogout: () => void; onClose: () => void;
 }) {
   const isSupervisor = user?.role === "supervisor";
+  const [canInstall, install] = useInstallable();
   return (
     <Panel label={t(lang, "settings")} onClose={onClose} variant="drawer" width="sm:max-w-[460px]" testId="settings-panel">
       <PanelHeader title={t(lang, "settings")} onClose={onClose} closeLabel={t(lang, "close")} />
@@ -49,6 +51,9 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
             <span className="min-w-0 truncate text-sm text-muted">{user.full_name}</span>
             <button type="button" onClick={onLogout} data-testid="logout" className="jw-btn jw-outline min-h-11 text-sm">{t(lang, "logout")}</button>
           </div>
+        )}
+        {canInstall && (
+          <button type="button" onClick={() => void install()} data-testid="install-app" className="jw-btn jw-outline min-h-12">⬇ {t(lang, "installApp")}</button>
         )}
         <p className="text-center text-xs text-muted">{t(lang, "disclaimer")}</p>
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, pdfUrl } from "../lib/api";
 import { t, type Key, type Lang } from "../lib/i18n";
 import { OfficialForm } from "./OfficialForm";
+import { SpeechStatus } from "./SpeechStatus";
 import { SupervisorReview } from "./SupervisorReview";
 
 interface Row {
@@ -24,7 +25,10 @@ export function Supervisor({ lang }: { lang: Lang }) {
   const known = (prefix: string, v: string) => { const k = `${prefix}${v}` as Key; const s = t(lang, k); return s === k ? v : s; };
   return (
     <section className="jw-fade mx-auto grid w-full max-w-6xl items-start gap-5 px-4 py-5 lg:grid-cols-2 lg:gap-6 lg:px-6">
-      <OfficialForm lang={lang} />
+      <div className="flex min-w-0 flex-col gap-5">
+        <SpeechStatus lang={lang} />
+        <OfficialForm lang={lang} />
+      </div>
       <div className="flex min-w-0 flex-col gap-5">
         <div className="jw-card p-5">
           <h2 className="jw-serif mb-3 text-xl font-medium">{t(lang, "supervisor")}</h2>

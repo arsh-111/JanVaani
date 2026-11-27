@@ -6,9 +6,11 @@ import { langName, t, type Lang } from "./lib/i18n";
 import { offline, syncOffline } from "./lib/offline";
 import { initialState, progressText, reducer, type ConvMode, type InterviewMode, type Texts } from "./lib/sessionMachine";
 import { browserSttSupported, setTtsMode, speak, startBrowserStt, stopSpeaking } from "./lib/speech";
+import { inlinePdfSupported, keepAwake } from "./lib/device";
 import { AnswerInput } from "./components/AnswerInput";
 import { Collapsible } from "./components/Collapsible";
 import { Conversation } from "./components/Conversation";
+import { FormPages } from "./components/FormPages";
 import { LoginDialog } from "./components/LoginDialog";
 import { MockPanel, type Fixtures } from "./components/MockPanel";
 import { Panel, PanelHeader } from "./components/Panel";
@@ -45,6 +47,7 @@ export default function App() {
   const [pdfSrc, setPdfSrc] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showStop, setShowStop] = useState(false);
+  const inlinePdf = inlinePdfSupported(); // Android Chrome cannot show a PDF in the page: page images instead
   const [panel, setPanel] = useState<"conv" | "form" | null>(null); // dock overlays
   const [s, dispatch] = useReducer(reducer, initialState);
 
@@ -117,6 +120,7 @@ export default function App() {
   const stopAudio = () => {
     if (meterTimer.current) { clearInterval(meterTimer.current); meterTimer.current = null; }
     mic.current?.stop(); mic.current = null;
+    void keepAwake(false);
     browserStt.current?.stop(); browserStt.current = null;
     stopSpeaking();
   };
@@ -161,6 +165,7 @@ export default function App() {
         (err) => { if (err === "not-allowed" || err === "service-not-allowed") setMicDenied(true); });
     }
     try {
+      void keepAwake(true); // a locked screen would stop the microphone mid-interview
       mic.current = await startMic({
         onLevel: (rms) => monitor.feed(rms),
         onChunk: (pcm, rms) => {
@@ -540,7 +545,8 @@ export default function App() {
           <PanelHeader title={t(lang, "formPreview")} onClose={() => setPanel(null)} closeLabel={t(lang, "close")}
             extra={pdfSrc && <a href={pdfSrc} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-terra-dark underline-offset-4 hover:underline">{t(lang, "open")} ↗</a>} />
           <div className="flex min-h-0 flex-1 flex-col p-3">
-            {pdfSrc ? <iframe title="CBAC PDF preview" src={pdfSrc} className="h-[70vh] w-full flex-1 rounded-xl border-[1.5px] border-line bg-white sm:h-auto" />
+            {pdfSrc && !inlinePdf && s.recordId ? <FormPages recordId={s.recordId} version={s.pdfVersion} lang={lang} />
+              : pdfSrc ? <iframe title="CBAC PDF preview" src={pdfSrc} className="h-[70vh] w-full flex-1 rounded-xl border-[1.5px] border-line bg-white sm:h-auto" />
               : <div className="flex h-40 items-center justify-center rounded-xl border-[1.5px] border-dashed border-line text-sm text-muted">{t(lang, "noPdf")}</div>}
           </div>
         </Panel>
