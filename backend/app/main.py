@@ -543,8 +543,8 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
                 await sess.set_interview_mode(data.get("mode", "manual"))
             elif kind == "relabel":  # ASHA corrects who said an utterance
                 await sess.relabel(int(data["transcript_id"]), data.get("speaker", "family"))
-            elif kind == "finish":
-                await sess.finish()
+            elif kind == "finish":  # Stop: {"force": true} = "Review now" (mark unanswered for review, no re-asks)
+                await sess.finish(force=bool(data.get("force")))
             elif kind == "ping":
                 await emit({"type": "pong"})
             elif kind == "audio_meter":  # seconds captured vs sent by the browser's silence filter (no content)

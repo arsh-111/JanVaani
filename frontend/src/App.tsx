@@ -16,6 +16,7 @@ import { ProgressBar } from "./components/ProgressBar";
 import { ReaskDialog } from "./components/ReaskDialog";
 import { ReviewModal } from "./components/ReviewModal";
 import { Settings } from "./components/Settings";
+import { StopDialog } from "./components/StopDialog";
 import { Supervisor } from "./components/Supervisor";
 import { Mark, Welcome } from "./components/Welcome";
 
@@ -42,6 +43,7 @@ export default function App() {
   const [silenceMsg, setSilenceMsg] = useState<string | null>(null);
   const [pdfSrc, setPdfSrc] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showStop, setShowStop] = useState(false);
   const [panel, setPanel] = useState<"conv" | "form" | null>(null); // dock overlays
   const [s, dispatch] = useReducer(reducer, initialState);
 
@@ -309,7 +311,9 @@ export default function App() {
   const running = !["idle", "submitted"].includes(s.phase);
   const isSupervisor = user?.role === "supervisor";
   const interviewing = running && s.phase !== "review";
-  const finish = () => send({ type: "finish" }); // Stop: the backend ends the session and sends "done" -> review
+  // Stop asks once: "Review now" marks every unanswered question for review in one step (backend), or continue.
+  const finish = () => setShowStop(true);
+  const reviewNow = () => { setShowStop(false); send({ type: "finish", force: true }); };
   const logout = () => {
     auth.clear(); setUser(null); stopAudio(); ws.current?.close(); dispatch({ type: "reset" });
     setShowSettings(false); setPanel(null);
@@ -547,6 +551,10 @@ export default function App() {
               : <div className="flex h-40 items-center justify-center rounded-xl border-[1.5px] border-dashed border-line text-sm text-muted">{t(lang, "noPdf")}</div>}
           </div>
         </Panel>
+      )}
+
+      {showStop && running && s.phase !== "review" && (
+        <StopDialog lang={lang} remaining={s.progress.remaining} onReviewNow={reviewNow} onContinue={() => setShowStop(false)} />
       )}
 
       {showSettings && (

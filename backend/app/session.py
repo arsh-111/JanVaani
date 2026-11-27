@@ -633,13 +633,27 @@ class InterviewSession:
     def public_answers(self) -> dict[str, Any]:
         return dict(self.answers)
 
-    async def finish(self) -> None:
+    async def finish(self, force: bool = False) -> None:
+        """End of interview. Normally missing answers are re-asked first (up to MAX_REASKS each). With `force` (the
+        ASHA chose "Review now" after Stop) nothing is re-asked: every unanswered question is marked for review in
+        one step and the review opens. Validation is unchanged, so submit still needs the required answers."""
+        if force and self.phase not in ("review", "submitted"):
+            for f in applicable_fields(self.answers):
+                fid = f["id"]
+                if f["type"] == "derived" or self.m(fid)["status"] in DONE_STATUSES | {"needs_review", "manual_pending"}:
+                    continue
+                if f.get("required"):
+                    self.m(fid)["status"] = "needs_review"
+                    self.flag("needs_review")
+                else:
+                    self.m(fid)["status"] = "skipped"
+            await self.emit(self.progress())
         issues = validate_record(self.answers)
         # Re-ask fields that can still be re-asked; others go to review with their issue shown.
         for issue in issues:
             meta = self.m(issue.field_id)
             if meta["status"] not in ("needs_review", "manual_pending") and meta["attempts"] < MAX_REASKS \
-                    and askable(load_form()["by_id"][issue.field_id]) and self.phase != "review":
+                    and askable(load_form()["by_id"][issue.field_id]) and self.phase != "review" and not force:
                 self.pointer = issue.field_id
                 await self.reask(issue.field_id, issue.code, issue)
                 return
