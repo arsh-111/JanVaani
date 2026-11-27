@@ -150,6 +150,46 @@ def _text(f: dict[str, Any], text: str) -> Extraction:
     return Extraction("ok", cleaned[:1].upper() + cleaned[1:], CONF_TEXT)
 
 
+# ------------------------------------------------------------------ person names
+# Fields that hold a person's name: never keep the sentence around it, never take an ASHA prompt as a name.
+NAME_FIELDS = {"name", "asha_name", "mpw_anm_name"}
+# Carrier phrases and fillers around a name, longest first (mr / hi / en and romanised speech).
+NAME_CARRIERS = [
+    "माझे पूर्ण नाव", "माझं पूर्ण नाव", "माझे नाव", "माझं नाव", "पूर्ण नाव", "माझं पूर्ण", "माझे पूर्ण", "माझा", "माझं", "माझे",
+    "पूर्ण", "नाव", "मी", "आहे", "आहेत", "तर", "बरं", "हो", "ना",
+    "मेरा पूरा नाम", "मेरा नाम", "पूरा नाम", "मेरा पूरा", "पूरा", "मेरा", "नाम", "मैं", "हूँ", "हूं", "है", "जी", "अच्छा", "हाँ", "हां",
+    "my full name is", "my full name", "my name is", "full name is", "full name", "name is", "my name", "i am", "i'm",
+    "this is", "it is", "it's", "myself", "okay", "ok", "so", "well", "yes", "ji",
+    "mazha purna naav", "maza purna naav", "mazha naav", "maza naav", "majha naav", "mazha nav", "maza nav", "mera pura naam",
+    "mera naam", "naav", "naam", "aahe", "hai", "mi", "main",
+]
+# Words that mark the ASHA speaking (greeting, starting, asking), not someone saying their name.
+NOT_A_NAME = {normalize(w) for w in [
+    "नमस्कार", "नमस्ते", "काय", "कसे", "कसं", "क्या", "कैसे", "सुरू", "शुरू", "करूया", "करते", "करें", "चला", "चलिए", "सांगा",
+    "बताइए", "बताओ", "तुमचं", "तुमचे", "तुमचा", "तुमची", "आपका", "आपकी", "आपके", "तुम्हारा", "प्रश्न", "सवाल", "विचारते", "पूछती",
+    "what", "your", "start", "begin", "tell", "please", "question", "hello", "namaskar", "namaste", "kay", "kya", "tumcha",
+    "tumche", "aapka", "suru", "shuru",
+]}
+_NAME_TOKEN = re.compile(r"^[A-Za-zऀ-ॿ][A-Za-zऀ-ॿ.'-]*$")
+
+
+def _name(f: dict[str, Any], text: str) -> Extraction:
+    raw = re.sub(r"[।॥.,!:;\-]+", " ", text).strip()
+    if "?" in raw or {normalize(w) for w in raw.lower().split()} & NOT_A_NAME:
+        return Extraction("none")  # a question or the ASHA talking: never stored as a name
+    cleaned = " " + raw.replace("?", " ") + " "
+    for p in sorted(set(NAME_CARRIERS) | {p for lang in LANGS for p in f.get("strip_phrases", {}).get(lang, [])},
+                    key=len, reverse=True):
+        cleaned = re.sub(r"(?i)(?<=\s)" + re.escape(p) + r"(?=\s)", " ", cleaned)
+    tokens = [t for t in cleaned.split() if t]
+    if not tokens or any(ch.isdigit() for ch in "".join(tokens)):
+        return Extraction("none")
+    value = " ".join(t[:1].upper() + t[1:] for t in tokens)
+    plausible = 1 <= len(tokens) <= 4 and all(_NAME_TOKEN.match(t) for t in tokens) and 2 <= len(value) <= 60
+    # an odd leftover is kept but marked "needs a look" (amber), so the ASHA confirms it in review
+    return Extraction("ok", value, CONF_TEXT if plausible else CONF_WEAK, meta={"name_check": "ok" if plausible else "unsure"})
+
+
 def _identifier(text: str) -> Extraction:
     m = re.search(r"\b([A-Za-z]{3})\s*(\d{7})\b", text)
     if m:
@@ -200,5 +240,5 @@ def extract(field_id: str, text: str) -> Extraction:
     if t == "date":
         return _date(text)
     if t == "text":
-        return _text(f, text)
+        return _name(f, text) if field_id in NAME_FIELDS else _text(f, text)
     return Extraction("none")
