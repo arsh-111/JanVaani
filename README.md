@@ -1,0 +1,330 @@
+# Janwani · जनवाणी
+
+Janwani is a voice assistant that helps ASHA workers fill the **Community Based Assessment Checklist (CBAC)** for early detection of NCDs and TB (NHM, MoHFW, D.O. T-18012/03/2018-TB). It listens to the conversation between the ASHA worker and the family, converts speech to text, and maps each answer to the right form field. It validates each answer and re-asks with text-to-speech when an answer is missing or wrong. The ASHA worker then reviews and edits the answers, and Janwani produces the filled PDF.
+
+> Janwani **assists**; the ASHA worker confirms every value. It does **not** diagnose or decide eligibility. It is **not** integrated with any government system. The demo uses synthetic data only.
+
+## Quick start (no API keys needed)
+
+```bash
+docker compose up --build
+# open http://localhost:8080
+```
+
+The app starts with `AI_MODE=mock` and a permanent **MOCK AI** banner. Click **Start**, choose **Demo ASHA** (`asha / asha123`), then click Start again. Supervisor login: `supervisor / super123`.
+
+### Local development
+
+```bash
+python -m venv .venv && .venv/Scripts/pip install -r backend/requirements.txt   # (bin/ on Linux/macOS)
+cd backend && PYTHONUTF8=1 ../.venv/Scripts/python -m uvicorn app.main:app --port 8000
+cd frontend && npm install && npm run dev          # http://localhost:5173 (proxies /api and /ws)
+```
+
+The microphone needs **HTTPS or localhost**.
+
+## Environment variables (`.env.example`)
+
+| Var | Default | Meaning |
+|---|---|---|
+| `AI_MODE` | `mock` | `mock` uses deterministic providers. `real` uses the providers set below. |
+| `STT_PROVIDER` | `mock` | `sarvam` \| `wispr` \| `browser` \| `mock` |
+| `TTS_PROVIDER` | `browser` | `browser` (speechSynthesis) \| `sarvam` (bulbul:v3, through `/api/tts`) |
+| `SARVAM_API_KEY` | – | Sarvam STT (realtime WS, `saaras:v4`) and TTS |
+| `SARVAM_STT_MODEL` / `SARVAM_STT_MODE` | `saaras:v4` / `codemix` | Override if the Sarvam docs change |
+| `WISPR_API_KEY` | – | Optional Wispr Flow adapter (experimental, exclusive access) |
+| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` | `anthropic` / – / `claude-opus-5-5` | Optional LLM extraction fallback |
+| `SECRET_KEY` | dev value | Signs login tokens. Change it in production. |
+
+Keys are read only on the server; the browser never receives them. A missing key never crashes the app: `/api/health` and a yellow banner show "key not set", and the app falls back (see below).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser [React + TS + Vite + Tailwind]
+    MIC[Mic -> AudioWorklet<br/>16 kHz PCM16] -->|binary| WS
+    WSTT[Web Speech API<br/>browser STT] -->|text| WS
+    MOCK[Mock utterance box] -->|text| WS
+    WS((WebSocket<br/>/ws/session/id))
+    UI[Progress · Conversation · Re-ask dialog · Review · PDF iframe]
+    IDB[(IndexedDB<br/>drafts, outbox, audio)]
+    TTS[speechSynthesis / Sarvam TTS]
+  end
+  subgraph Backend [FastAPI]
+    SESS[InterviewSession<br/>current_question_id pointer]
+    STT[STTProvider<br/>sarvam / wispr / browser / mock]
+    EXT[Rule extractor<br/>numbers, yes/no, synonyms mr/hi/en]
+    LLM[LLMProvider optional<br/>Claude, JSON schema]
+    VAL[Pydantic v2 model<br/>built from the form read from the PDF]
+    SCORE[Scoring + referral rules<br/>code only]
+    OFF[(Official CBAC PDF)] -->|PyMuPDF: tables, words,<br/>exact boxes| FORM[form.json + layout.json]
+    FORM --> SESS
+    PDF[PyMuPDF fill of the official PDF<br/>text in cells, ovals on digits/words]
+    DB[(SQLite: users, records, transcripts,<br/>extracted_answers, confirmed_answers,<br/>corrections, audit_log)]
+  end
+  WS <--> SESS
+  SESS --> STT --> SESS
+  SESS --> EXT -->|unsure| LLM
+  EXT --> VAL
+  LLM --> VAL
+  VAL -->|fail: reask event| WS --> TTS --> MIC
+  VAL -->|pass| SCORE --> PDF
+  SESS --> DB
+```
+
+**Pipeline:** mic stream → streaming STT → (optional LLM) → field mapping → Pydantic validation. If validation fails, Janwani re-asks with TTS and returns to the mic. If it passes, the ASHA worker reviews and edits, then the final PDF is generated and submitted.
+
+### Mapping text to a field
+
+The questions come in a fixed order, so the **conversation state** decides which field an answer belongs to, not guesswork:
+
+* The backend keeps a `pointer` (`current_question_id`). Every *final* transcript received while the pointer is on question Q is the answer candidate for Q.
+* The rule extractor (`app/extraction.py`) reads numbers (digits, Devanagari digits, and Marathi/Hindi/English number words) and matches the synonym lists for Q only. Code-switching is accepted. If synonyms from two different options appear, Janwani asks one clarification (at most 2). Weak cues such as "आहे" count only when nothing stronger matches. A product without a frequency ("गुटखा") triggers a clarification; Janwani never guesses.
+* The LLM runs only when the rules are unsure. Its reply must match a JSON schema built from Q's options and is validated with Pydantic. Invalid JSON is retried once, then the field goes to **needs review**. Scores are never computed by the LLM.
+* "next / पुढचा / अगला" advances the pointer. Optional fields count as skipped; required ones come back at the end. If the ASHA worker is heard asking a different question (fuzzy match against all prompts), the pointer jumps to that question.
+* Answers that were not stated stay `null`.
+
+### Two interview modes
+
+| | 👂 **Listen** (manual, default) | 🗣 **Janwani asks** (automatic) |
+|---|---|---|
+| Who asks | the ASHA, in her own words, in any order | Janwani, aloud (TTS), in form order |
+| What Janwani does | listens to the ASHA ↔ family conversation, works out **who said what**, maps each answer to the question the ASHA asked | asks, listens, re-asks aloud if needed |
+| Problems | silent hint card for the ASHA (never interrupts the visit) | re-ask dialog + spoken re-ask |
+| Between questions | "waiting for the ASHA's question" + suggested next + remaining list (tap to pick) | next question is spoken |
+
+You can switch modes mid-interview. Answers collected so far are kept.
+
+**How Listen mode tells the ASHA from the family** (`app/dialogue.py`; streaming STT has no speaker diarization):
+
+1. **Split the segment into turns.** One STT segment may hold both people ("वय किती तुमचं? 52 वर्षे."), so it is split at question marks. Consecutive statements stay together.
+2. **Classify each turn:**
+   * **ASHA** if the turn is a question or request (`?`, final का, क्या/काय/किती, do you…, सांगा/बताइए/tell me).
+   * Which CBAC question it is comes from topic words (IDF-weighted, with Marathi/Hindi/English/romanised paraphrase hints) or from close wording. Paraphrases and any order work: "तुमचं वय किती?", "आपकी उम्र क्या है", "How old are you?" all mean *age*.
+   * **Filler**: greetings and "ठीक आहे / OK / अच्छा" are ignored.
+   * **Family**: everything else. The turn is mapped to the open question.
+   * If no question is open, it is mapped only when it is self-evident: personal details ("माझं वय बावन्न"), or a measurement with a unit ("92 cm"). A remark like "मला शुगर पण आहे" (my own sugar) is **not** filed as *family history of diabetes*.
+   * A statement that names a CBAC topic but answers nothing is taken as the ASHA's question with its question form lost by STT ("दारू पिता का?" heard as "दारू पिटका.").
+3. **Fix a wrong label.** Every bubble's speaker label (ASHA ⇄ / Family ⇄) can be tapped to flip it. The turn is then re-processed.
+
+**Live result (2026-11-27):** a two-voice Sarvam conversation (ASHA = *priya*, respondent = *aditya*; Marathi, Hindi, English) went through the real browser mic path. All 8 question/answer pairs were labelled and mapped correctly, and Janwani spoke 0 times.
+
+### Languages: screen vs conversation, and code-switching
+
+There are two independent selectors in the header:
+
+| Selector | What it controls | Options |
+|---|---|---|
+| 🖥 **Screen** | the language the ASHA *reads*: buttons, labels, review table, PDF action text, translations | मराठी · हिन्दी · English |
+| 🗣 **Conversation** | the language Janwani *asks, re-asks (TTS) and listens* in | **Auto-detect** (default) · मराठी · हिन्दी · English |
+
+* Every question, re-ask and extracted value is sent in all three languages. Janwani speaks in the conversation language, and when the two selectors differ the screen shows a translation (`↳ …`).
+* **Auto-detect** starts in the screen language and then follows the respondent. `app/langdetect.py` tags every utterance (MR / HI / EN, or e.g. `HI+EN` for code-mixed speech). It uses Devanagari and romanised marker words (`aahe`, `haan`, `mujhe` …) and words that appear in only one language's prompts or synonyms; digits and words shared by Hindi and Marathi don't count.
+* **When it switches:**
+  * a full sentence with ≥3 marker words switches at once;
+  * otherwise it switches after **2 consecutive** answers in the new language, so a lone "no" or "OK" doesn't flip a Marathi interview to English.
+  * A banner tells the ASHA when it switches.
+* **A fixed choice** (मराठी / हिन्दी / English) never auto-switches. The ASHA can change it mid-interview, and the current question is re-asked in the new language.
+* **What happens to the code-switching itself:**
+  * **Extraction** always matches synonyms and number words from all three languages, so the language switch never loses an answer ("मेरी age 52 years है" → 52, "yes, वडिलांना BP आहे" → Yes, "firewood आणि गॅस" → firewood + LPG).
+  * **Sarvam STT** gets `language_code=auto` and `mode=codemix` in Auto mode, and its detected language is used when the text alone is undecided.
+  * **Browser STT** (one language at a time) restarts in the newly detected language.
+  * **Wispr** is given all three languages.
+
+### The questionnaire comes from the official PDF
+
+Janwani does not hard-code the CBAC questions. It reads them, and where every answer goes, from the government PDF (`backend/app/forms/official/cbac_official.pdf`, the document from `document/`) with **PyMuPDF**:
+
+* **Read (`app/pdfform/analyze.py`)**
+  * Covering-letter pages are scanned images with no text layer. They are reported and skipped, and kept unchanged in the output.
+  * On the form pages, `page.find_tables()` recovers the ruled grid and `get_text("words")` / `search_for()` give character-exact boxes. From these the analyser classifies:
+    * label cells with their free writing area;
+    * `(Y/N) ____` blanks;
+    * the identifier choices "(Aadhar Card, UID, Voter ID)";
+    * Part A rows (option text, the score digit under *Circle Any*, the *Write Score* cell, and the Female/Male waist sub-columns);
+    * *Total Score*;
+    * the Yes/No symptom grid;
+    * the un-ruled *Circle all that apply* lines, with each option word's box.
+* **Build (`app/pdfform/build.py`)**
+  * The PDF decides which questions exist and their order, sections and wording.
+  * It also supplies the options and their scores, the age and waist bands, and "a score **above 4**" → high risk.
+  * "B2: Women **only**" → asked only for women; `*` / `**` footnotes → sputum / family-tracing actions.
+  * `forms/lexicon/cbac_lexicon.json` is only a *translation memory*. Each PDF question is matched to its closest concept there to get a stable id, the spoken Marathi/Hindi/English prompts, synonyms and validation ranges. On the official CBAC all 44 questions match.
+  * A question the lexicon does not know still becomes a field, with an English prompt generated from the PDF text and Marathi/Hindi via Sarvam Translate in real mode (otherwise English). Lexicon concepts missing from the PDF are dropped.
+* **Output:** `forms/active/{form.json, layout.json, report.json, template.pdf}`. `python -m app.pdfform ingest [pdf]` regenerates it; the Docker build runs this.
+* **Upload in the app (supervisor):** *Official form PDF → Upload official PDF*.
+  * Stored in `FORM_STORE` (`/data/forms`, which survives restarts). The questionnaire is rebuilt immediately; new interviews ask its questions and fill that PDF.
+  * The panel lists every question read (page, options, scores, women-only, new-to-lexicon) and links to:
+    * the official PDF, a sample fill on synthetic data,
+    * an **alignment overlay** (every detected box drawn and labelled),
+    * a **coordinate grid** (red labels every 50 pt).
+  * A scanned PDF without a text layer is rejected with an explanation. *Use the bundled CBAC PDF* reverts to the bundled form.
+* **Calibration:** drop `overrides.json` next to `layout.json` to nudge a field (`{"_shift": {"name": [2, 1]}}`) or replace a box (`{"phc": {"rect": [x0, y0, x1, y1]}}`). It survives re-uploads.
+
+The coordinate-file / grid workflow (`coords.py`, `oval_coords.py`, `grids.py`, `test.py`) maps onto this as:
+
+| Hand-made workflow | Here |
+|---|---|
+| `coords.py` (page 3/4 text positions) | `layout.json` text boxes, measured from the PDF cells |
+| `oval_coords.py` (identifier ovals) | `layout.json` `id_types`, score-digit ovals and Part C option rings |
+| `grids.py` → `grid_reference.pdf` | `python -m app.pdfform grid out.pdf` (and `overlay`) |
+| `test.py` → `cbac_form_filled.pdf` | `python -m app.pdfform sample cbac_form_filled.pdf` |
+
+### Validation and re-ask loop
+
+`app/validation.py` builds the `CBACRecord` model with `create_model` from the generated `forms/active/form.json`. It checks for:
+
+* missing required fields
+* type errors (`age="hello"` → `invalid`)
+* out-of-range values (age 0–110, waist 40–200, phone 10 digits starting 6–9, Aadhaar 12 digits)
+* values that are not one of the field's options
+* cross-field rules: the waist band depends on sex, Part B2 applies only to women, and the A1 band must match the age
+
+Each problem becomes a `ValidationIssue{field_id, code: missing|invalid|out_of_range|contradiction, message}`. An age under 30 shows a **warning** but does not block the form.
+
+For each issue the server sends `validation_failed` and then `reask`. The re-ask uses the phrase template for the chosen language and is spoken with TTS. The mic opens again, and the dialog closes when a valid answer arrives. After **3 re-asks** the field switches to **manual entry**. Confidence below 0.60 is never extracted; Janwani asks the speaker to repeat.
+
+### Scoring and referral rules (`app/scoring.py`)
+
+All numbers below are read from the PDF, not coded.
+
+* **Part A scores:**
+  * A1: 30–39 → 0, 40–49 → 1, ≥50 → 2.
+  * A2: never 0 / past or sometimes 1 / daily 2.
+  * A3: 0/1.
+  * A4 waist by sex: F ≤80/81–90/>90; M ≤90/91–100/>100.
+  * A5: 0/1. A6: 0/2.
+* **Total > 4:** "may be at risk, prioritise for the weekly NCD day".
+* **Any B1/B2 Yes:** refer to the Medical Officer.
+* **Any `*` item Yes:** sputum collection.
+* **Any `**` item Yes:** tracing of family members by ANM/MPW.
+
+### PDF: the official form, filled in place (`app/pdfform/fill.py`)
+
+The output is **the official PDF itself**: all 4 pages, with the covering letter untouched. Each answer is written into the box measured from that PDF:
+
+* **Text answers:** written in the cell's free area after the printed label, vertically centred and shrunk to fit. The date is dd/mm/yyyy; the identifier is masked (`XXXX 9012`).
+* **Insurance:** "Y"/"N" on the `(Y/N) ____` blank.
+* **Identifier type:** Aadhar Card / UID / Voter ID is ringed.
+* **Part A:** the score digit under *Circle Any* is circled, the number goes in *Write Score*, and the sum in *Total Score*. The measured waist ("92 cm") is noted under the question.
+* **Part B:** "Yes" / "No" in each Yes/No cell. B2 stays empty for men.
+* **Part C:** ellipses ring the printed option words. Options the paper does not print (LPG, none) circle nothing.
+* **Fonts:** Devanagari is shaped by PyMuPDF's HTML engine with the bundled **Noto Sans Devanagari** / Noto Sans (OFL, `app/fonts`). Fonts are subset, so a filled PDF is about 0.9 MB, the template's size.
+* **Footer:** a small grey line at the bottom of the last form page gives the record id and who confirmed it, and says it is not a diagnosis.
+* `GET /api/records/{id}/pdf` refills from the current answers; the UI `<iframe>` reloads after every accepted answer.
+
+## API
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/auth/login` | Role-based login (asha / supervisor). Audited. |
+| POST | `/api/sessions` | Create a record and session (ASHA only) |
+| WS | `/ws/session/{id}?token=` | Audio (binary PCM) or JSON in, events out |
+| GET/PATCH | `/api/records/{id}` | Read; edit with validation (writes `corrections` and the audit log) |
+| POST | `/api/records/{id}/submit` | Final validation, then `confirmed_answers`, lock, audit |
+| GET | `/api/records/{id}/pdf` | The official PDF, filled |
+| GET | `/api/forms/official` | Questions, options, scores and pages read from the official PDF |
+| POST/DELETE | `/api/forms/official` | Upload an official PDF (raw `application/pdf` body, supervisor) / revert to bundled |
+| GET | `/api/forms/official/{template,sample,overlay,grid}.pdf` | The PDF, a synthetic sample fill, the alignment overlay, the coordinate grid |
+| GET | `/api/form`, `/api/health`, `/api/i18n/{lang}`, `/api/mock/fixtures`, `/api/tts`, `/api/audit`, `/api/records?flagged=1` | |
+
+**WebSocket events:** `session`, `state`, `question`, `partial_transcript`, `final_transcript`, `answer_extracted`, `validation_failed`, `reask`, `manual_entry`, `noise`, `progress`, `pdf_updated`, `done`, `stt_error`, `provider_warning`.
+
+**Client messages:** `utterance`, `browser_transcript`, `speech_end`, `manual`, `skip`, `goto`, `lang`, `finish`.
+
+## Demo script (about 3 minutes, mock mode)
+
+1. `docker compose up --build` and open http://localhost:8080. Point out the main screen, the **MOCK AI** banner, the language selector (मराठी default) and the disclaimer.
+2. Click **Start**, then **Demo ASHA**, then **Start**. General information is prefilled from the ASHA profile (6 of 43).
+3. Tap the sample answers ("speak") for name, identifier ("skip"), and so on. The conversation shows grey partials that turn solid, ✓ extracted values with green or amber confidence badges, and the PDF preview filling in.
+4. At **age**, tap **✗ hello**. The **re-ask dialog** opens with the question, speaker icon, TTS and a pulsing mic. Tap the correct answer and the dialog closes.
+5. *(optional)* At **A2** tap **✗ गुटखा**. Janwani asks one clarification ("how often?") instead of guessing.
+6. Or tick **Auto-play demo** to run the rest, including the scripted wrong answers.
+7. In the **Review** modal, show the score, checklist actions, transcript vs value, and confidence badges. Click **Modify**, change the address, then **Save** (this logs a correction). Click **Regenerate PDF**, then **Submit** (the record locks and the audit log is written). Then **Download PDF**.
+8. Log in as **supervisor** to see the flagged records (noisy / manual_entry / contradiction / needs_review) and the audit log.
+
+## Running with real Sarvam speech (live demo)
+
+1. Put the key in **`.env`** (git-ignored), not `.env.example`. Set `AI_MODE=real`, `STT_PROVIDER=sarvam`, `TTS_PROVIDER=sarvam` and `SARVAM_API_KEY=…`.
+2. Run `docker compose up -d --build`, then open **http://localhost:8080** in Chrome or Edge. Localhost counts as a secure origin, so the microphone works without HTTPS. Allow the microphone.
+3. Click **Start → Demo ASHA → Start** and speak.
+   * The MOCK banner is gone.
+   * The conversation box shows grey live partials and then each final transcript with its language tag (MR / HI / EN / HI+EN) and confidence.
+   * Next come ✓ extracted values (green or amber).
+   * A wrong answer opens the re-ask dialog, spoken by **Sarvam's voice** (bulbul:v3).
+   * Language switches show a banner, and the PDF fills in live.
+
+**How STT language is handled (measured live, 2026-11-27):**
+
+* With Sarvam's own `language_code=auto`, Marathi came back romanised and tagged `en-IN` ("Mazha vay 52 varsha aahe").
+* Pinning the stream to `mr-IN`/`hi-IN` with `mode=codemix` returned clean Devanagari with English words kept as-is. All 10 test utterances were extracted correctly.
+* So Janwani **pins Sarvam to the active conversation language**. In Auto mode it detects a switch from the transcript text and **reconnects the stream in the new language** (mr → hi → en seen live).
+* Trade-off: a stream pinned to Marathi sometimes renders short Hindi answers in Marathi ("मैं महिला हूँ" → "मी महिला आहे"). A switch to Hindi may therefore take one or two extra answers. If the family clearly speaks Hindi throughout, choose हिन्दी as the conversation language.
+* `SARVAM_STT_LANGUAGE=auto` switches back to Sarvam's own detection. `LOG_LEVEL=DEBUG` logs every Sarvam event.
+
+## Providers, costs and fallbacks
+
+| Layer | Primary | Fallback chain |
+|---|---|---|
+| STT | Sarvam realtime WS `wss://api.sarvam.ai/speech-to-text-realtime/ws` (`saaras:v4`, mr-IN/hi-IN/en-IN, 16 kHz linear16, base64 `audio_input`) | key missing / provider error → **browser Web Speech** (Chrome, keyless, needs internet) → **manual entry screen** (also used when the mic is denied) |
+| STT (optional) | Wispr Flow WS (dictation-oriented, exclusive access; one socket per utterance, commit on end of speech) | same as above |
+| Extraction | Deterministic rules (free, offline) | LLM only when unsure; if the LLM is missing or fails → field marked *needs review* |
+| TTS | Browser speechSynthesis (free; uses mr-IN/hi-IN voices if the device has them) | Sarvam `bulbul:v3` via `/api/tts` if enabled |
+| Network | – | Offline banner. Drafts, queued messages and offline audio go to IndexedDB and sync on reconnect (`/api/records/{id}/audio`). |
+
+**Cost control:**
+
+* The LLM is called only for unsure answers, never for every turn.
+* STT is billed by audio duration, so audio streams only during a session and pauses while Janwani speaks.
+* Check current Sarvam and Anthropic pricing before a pilot. Prices are not hard-coded here.
+
+The LLM call sends the `server-side-fallback` beta header with `fallbacks: "default"`; remove both in `app/providers/llm.py` if they are not wanted.
+
+**Live-verified:** the Sarvam realtime endpoint was contacted with a deliberately invalid key, and it returned the documented `{"event":"error"}` message and a 1003 close. Janwani then switched to browser STT.
+
+**Not verified:** Sarvam and Wispr with *valid* keys, and the Claude LLM path. No keys were available, so these adapters follow the docs but have not been exercised end to end.
+
+## Tests
+
+```bash
+docker compose run --rm -e AI_MODE=mock backend python -m pytest -q   # 119 tests (PyMuPDF available in the image)
+cd frontend && npm test                                               # 27 tests
+```
+
+PyMuPDF's native library can be blocked by Windows Application Control. If so, run backend tests in Docker as above. A host run skips the PDF tests.
+
+* **Official-PDF tests (`test_official_pdf.py`):**
+  * reading the 4-page PDF (scanned pages detected; 13 text, 6 scored, 23 Yes/No, 2 circle items);
+  * character-exact boxes;
+  * every score, band, threshold, flag and women-only rule coming from the PDF;
+  * an edited PDF producing a different questionnaire (removed question, new question, changed score and threshold);
+  * the filled PDF having the answers inside the measured boxes and ovals centred on the right digits and words, with the source untouched;
+  * upload API (roles, non-PDF, scanned-only, audit, reset);
+  * `overrides.json`.
+* **pytest:** validation (incl. `age="hello"`), ranges, Aadhaar, cross-field rules, scoring, waist by sex, B2 skip logic, the >4 threshold, referral rules, mr/hi/en synonym and number extraction, and commands / question detection. Integration tests run a **complete mock WebSocket session** with a wrong answer → re-ask → fix → done → PATCH edit → PDF → submit → lock → supervisor audit, plus 3 re-asks → manual entry and low-confidence → repeat.
+* **Language tests:** detection of mr/hi/en and romanised speech, extraction from code-mixed answers, auto-switch with hysteresis, fixed mode never switching, and the ASHA changing language mid-session.
+* **vitest:** progress bar (en/mr, clamp) and the UI state machine (connecting/listening, partial→final, re-ask open/close, manual, done/review, banners, badges).
+
+## Repo layout
+
+```
+backend/app/forms/official/cbac_official.pdf   the government CBAC PDF (questionnaire source + fill template)
+backend/app/forms/active/              generated from it: form.json, layout.json, report.json, template.pdf
+backend/app/forms/lexicon/cbac_lexicon.json    translation memory: mr/hi/en prompts, synonyms, validation per concept
+backend/app/pdfform/                   analyze (PyMuPDF) -> build -> fill; debug (grid, overlay); store (upload)
+backend/app/forms/mock_fixtures.json   canned utterances + demo script
+backend/app/i18n/{mr,hi,en}.json       system phrases (re-ask, silence, noise, referral text)
+backend/app/{session,extraction,validation,scoring,pdf,db,auth,main}.py
+backend/app/providers/                 base, mock, sarvam, wispr, llm
+frontend/src/                          App, components/, lib/ (sessionMachine, audio, speech, offline, i18n)
+```
+
+## Known limitations
+
+* Speaker labels are best effort. A transcript is labelled ASHA if it matches a question prompt; there is no diarization.
+* The number words cover 0–100 in mr/hi/en. Larger spoken numbers should come out of STT as digits.
+* Browser STT and TTS quality for Marathi depends on the device and Chrome.
+* The form is read from the PDF's text layer and ruled tables. A scan-only PDF would need OCR and is rejected with that explanation.
+* Questions the lexicon does not know get generated prompts. They are understandable, but less natural than the hand-written Marathi/Hindi ones, and Hindi/Marathi need Sarvam Translate (real mode).
+* Records keep their answers by field id. Uploading a different form re-renders older records on the new template, so do it between survey rounds.

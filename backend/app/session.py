@@ -1,0 +1,648 @@
+"""Interview session state machine.
+
+KEY DESIGN: the questions are known and asked in a fixed order, so mapping text -> field is driven by conversation
+state. The session keeps `pointer` (current_question_id). Every FINAL transcript received while the pointer is on Q is
+the answer candidate for Q. Extraction turns it into a typed value for Q only (rules first, LLM only if unsure),
+Pydantic validates it, and on failure we re-ask (TTS in the browser). "next"/"पुढचा"/"अगला" or an accepted answer
+advances the pointer. If the ASHA worker is heard asking a different question, the pointer jumps there.
+
+Phases: asking -> (reask | clarify | manual) -> asking ... -> review -> submitted
+
+Two interview modes:
+  * "manual" (listen): the ASHA asks, the family answers, Janwani only listens. Each utterance is classified as
+    ASHA question / family answer / filler (dialogue.py). A recognised question moves the pointer to that field;
+    the next family answer is mapped there. Problems become silent hints for the ASHA (no TTS interruptions).
+  * "auto" (ask): Janwani asks each question aloud (TTS in the browser) and treats the reply as the answer.
+"""
+from __future__ import annotations
+
+import difflib
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable
+
+from . import extraction, scoring
+from .db import ExtractedAnswer, Record, Transcript, User, audit, get_db
+from .dialogue import classify, split_turns, topic_scores
+from .langdetect import detect, label as lang_label
+from .forms import LANGS, applicable_fields, applies, askable, fields, load_form, phrase, prefill_values
+from .providers.base import LLMProvider, STTProvider
+from .providers.mock import MockLLM
+from .textnorm import normalize
+from .validation import ValidationIssue, age_band_score, validate_field, validate_record, warnings_for
+
+log = logging.getLogger("janwani.session")
+Emit = Callable[[dict[str, Any]], Awaitable[None]]
+
+MAX_REASKS = 3  # per field, then manual entry
+MAX_CLARIFY = 2  # per field, then needs review
+CONF_REJECT = 0.60  # below: do not extract, ask to repeat
+CONF_GREEN = 0.80
+QUESTION_MATCH = 0.72  # fuzzy ratio for "the ASHA just asked question X"
+DONE_STATUSES = {"ok", "manual", "prefilled", "skipped", "edited"}
+SWITCH_AFTER = 2  # auto mode: switch conversation language after 2 consecutive family utterances in a new language
+STRONG_SWITCH = 3  # ...or at once if a single utterance has >= 3 marker words of that language
+CONV_MODES = ("auto", *LANGS)
+INTERVIEW_MODES = ("manual", "auto")  # manual = listen to ASHA <-> family; auto = Janwani asks aloud
+
+
+def _cmd_words(kind: str) -> list[list[str]]:
+    cmds = load_form().get("commands", {}).get(kind, {})
+    return [normalize(w).split() for lang in LANGS for w in cmds.get(lang, [])]
+
+
+def is_command(text: str, kind: str) -> bool:
+    toks = normalize(text).split()
+    return any(toks == w or (len(toks) <= len(w) + 1 and toks[:len(w)] == w) for w in _cmd_words(kind))
+
+
+def match_question(text: str) -> tuple[str | None, float]:
+    """Best fuzzy match of an utterance against all question prompts (any language)."""
+    norm = normalize(text)
+    if len(norm) < 10:
+        return None, 0.0
+    best, best_r = None, 0.0
+    for f in fields():
+        if not askable(f):
+            continue
+        for lang in LANGS:
+            r = difflib.SequenceMatcher(None, norm, normalize(f["prompts"][lang])).ratio()
+            if r > best_r:
+                best, best_r = f["id"], r
+    return best, best_r
+
+
+def display_value(f: dict[str, Any], value: Any, lang: str) -> str:
+    if value is None:
+        return ""
+    if f.get("sensitive") and isinstance(value, str) and len(value) > 4:
+        return "XXXX-XXXX-" + value[-4:]
+    opts = {o["value"]: o["label"].get(lang) or o["label"]["en"] for o in f.get("options", [])}
+    if isinstance(value, list):
+        return ", ".join(opts.get(v, str(v)) for v in value)
+    return opts.get(value, str(value))
+
+
+class InterviewSession:
+    def __init__(self, record_id: str, user: User, emit: Emit, stt: STTProvider, llm: LLMProvider | None = None,
+                 lang: str = "mr", conv_mode: str = "auto", mode: str = "manual") -> None:
+        self.record_id = record_id
+        self.user = user
+        self.emit = emit
+        self.stt = stt
+        self.llm = llm or MockLLM()
+        self.lang = lang if lang in LANGS else "mr"  # active conversation language (prompts, TTS re-asks, STT)
+        self.conv_mode = conv_mode if conv_mode in CONV_MODES else "auto"  # "auto" follows the respondent
+        self._pending_lang: tuple[str | None, int] = (None, 0)
+        self.mode = mode if mode in INTERVIEW_MODES else "manual"
+        self.answers: dict[str, Any] = {}
+        self.meta: dict[str, dict[str, Any]] = {}
+        self.flags: list[str] = []
+        self.pointer: str | None = None
+        self.phase = "asking"
+        self.low_conf_streak = 0
+        self.last_transcript_id: int | None = None
+        self._load()
+
+    # ------------------------------------------------------------ persistence
+    def _load(self) -> None:
+        with get_db() as db:
+            rec = db.get(Record, self.record_id)
+            self.answers = dict(rec.answers or {})
+            self.meta = {k: dict(v) for k, v in (rec.field_meta or {}).items()}
+            self.flags = list(rec.flags or [])
+            self.pointer = (rec.state or {}).get("pointer")
+            self.phase = (rec.state or {}).get("phase", "asking")
+            if rec.language:
+                self.lang = rec.language
+            self.conv_mode = (rec.state or {}).get("conv_mode", self.conv_mode)
+            self.mode = (rec.state or {}).get("mode", self.mode)
+
+    def save(self) -> None:
+        with get_db() as db:
+            rec = db.get(Record, self.record_id)
+            if rec.locked:
+                return
+            rec.answers = dict(self.answers)
+            rec.field_meta = {k: dict(v) for k, v in self.meta.items()}
+            rec.flags = list(self.flags)
+            rec.state = {"pointer": self.pointer, "phase": self.phase, "conv_mode": self.conv_mode, "mode": self.mode}
+            rec.language = self.lang
+            rec.status = "review" if self.phase == "review" else rec.status
+            db.commit()
+
+    def m(self, fid: str) -> dict[str, Any]:
+        return self.meta.setdefault(fid, {"status": "pending", "attempts": 0, "clarifications": 0})
+
+    def flag(self, name: str) -> None:
+        if name not in self.flags:
+            self.flags.append(name)
+
+    # ------------------------------------------------------------ progress / pointer
+    def progress(self) -> dict[str, Any]:
+        app = applicable_fields(self.answers)
+        answered = sum(1 for f in app if self.m(f["id"])["status"] in DONE_STATUSES)
+        total = len(app)
+        return {"type": "progress", "answered": answered, "total": total, "remaining": total - answered,
+                "percent": round(100 * answered / total) if total else 0}
+
+    def next_field(self, after: str | None = None) -> str | None:
+        app = [f["id"] for f in applicable_fields(self.answers)]
+        start = app.index(after) + 1 if after in app else 0
+        for fid in app[start:] + app[:start]:
+            if self.m(fid)["status"] not in DONE_STATUSES | {"needs_review", "manual_pending", "skipped_by_worker"}:
+                return fid
+        return None
+
+    def question_event(self, fid: str, reask: bool = False, source: str | None = None) -> dict[str, Any]:
+        f = load_form()["by_id"][fid]
+        app = [x["id"] for x in applicable_fields(self.answers)]
+        return {"type": "question", "field_id": fid, "section": f["section"], "lang": self.lang,
+                "text": f["prompts"][self.lang], "texts": {lang: f["prompts"][lang] for lang in LANGS},
+                "label": f["label"][self.lang], "labels": {lang: f["label"][lang] for lang in LANGS},
+                "index": app.index(fid) + 1 if fid in app else None,
+                "options": [{"value": o["value"], "label": o["label"][self.lang], "labels": dict(o["label"])}
+                            for o in f.get("options", [])],
+                "field_type": f["type"], "reask": reask, "mode": self.mode,
+                # who put this question on the table: Janwani (auto mode, spoken by TTS), the ASHA (heard in the
+                # conversation) or the worker tapping it in the UI
+                "source": source or ("janwani" if self.mode == "auto" else "worker")}
+
+    def awaiting_event(self) -> dict[str, Any]:
+        """Manual mode: no question is open; Janwani waits for the ASHA's next question (and suggests one)."""
+        nxt = self.next_field()
+        sug = None
+        if nxt:
+            f = load_form()["by_id"][nxt]
+            sug = {"field_id": nxt, "section": f["section"], "labels": dict(f["label"]), "texts": dict(f["prompts"])}
+        remaining = [{"field_id": f["id"], "section": f["section"], "labels": dict(f["label"])}
+                     for f in applicable_fields(self.answers)
+                     if self.m(f["id"])["status"] not in DONE_STATUSES]
+        return {"type": "awaiting", "mode": self.mode, "suggested": sug, "remaining": remaining}
+
+    def stt_language(self) -> str:
+        """Language code handed to a server-side STT.
+
+        Default ("pinned"): the active conversation language, even in Auto mode. Live tests showed Sarvam's own
+        auto-detect returns Marathi romanised ("Mazha vay 52 varsha aahe", tagged en-IN), while a pinned mr-IN/hi-IN
+        session returns clean Devanagari with English words kept in Latin (mode=codemix). Janwani detects the
+        switch from the text itself and reconnects STT in the new language (restart_stt).
+        SARVAM_STT_LANGUAGE=auto restores Sarvam's per-utterance auto-detect."""
+        if self.conv_mode == "auto" and os.environ.get("SARVAM_STT_LANGUAGE", "pinned").lower() == "auto":
+            return "auto"
+        return self.lang
+
+    async def restart_stt(self) -> None:
+        """Re-open a server-side STT stream in the current language (after an auto switch or the ASHA's choice)."""
+        if not self.stt.accepts_audio:
+            self.stt.lang = self.lang
+            return
+        from .providers import make_stt
+
+        old = self.stt
+        await old.stop()
+        new = make_stt(old.name)
+        try:
+            await new.start(self.stt_language(), self.on_stt)
+            self.stt = new
+        except Exception as e:  # keep the session alive; browser fallback is offered to the client
+            log.warning("STT restart failed: %s", e)
+            await self.emit({"type": "stt_error", "message": f"{old.name} STT reconnect failed ({type(e).__name__}); "
+                             "switching to browser speech recognition", "fallback": "browser"})
+
+    def language_event(self, switched: bool = False, previous: str | None = None,
+                       detected: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"type": "language", "active": self.lang, "mode": self.conv_mode, "switched": switched,
+                "previous": previous, "detected": detected}
+
+    async def observe_language(self, det: dict[str, Any]) -> None:
+        """Auto mode: follow the respondent when they keep speaking another language. Hysteresis stops a single
+        'no' or 'OK' from flipping a Marathi interview to English."""
+        lang = det.get("lang")
+        if self.conv_mode != "auto" or not lang:
+            return
+        if lang == self.lang:
+            self._pending_lang = (None, 0)
+            return
+        prev_lang, n = self._pending_lang
+        n = n + 1 if prev_lang == lang else 1
+        self._pending_lang = (lang, n)
+        if n >= SWITCH_AFTER or det.get("counts", {}).get(lang, 0) >= STRONG_SWITCH:
+            previous, self.lang = self.lang, lang
+            self._pending_lang = (None, 0)
+            self.save()
+            await self.emit(self.language_event(True, previous, det))
+            self._restart_pending = True  # reconnect STT in the new language once this answer is handled
+
+    async def start(self) -> None:
+        if not self.meta:  # fresh record: prefill general info from the logged-in ASHA's profile
+            for fid, val in prefill_values({"name": self.user.profile.get("name", self.user.full_name),
+                                            **(self.user.profile or {})}).items():
+                self.answers[fid] = val
+                self.meta[fid] = {"status": "prefilled", "attempts": 0, "clarifications": 0, "confidence": 1.0,
+                                  "method": "prefill"}
+        await self.emit({"type": "state", "record_id": self.record_id, "lang": self.lang, "phase": self.phase,
+                         "answers": self.public_answers(), "field_meta": self.meta, "flags": self.flags})
+        await self.emit(self.language_event())
+        await self.emit(self.progress())
+        if self.phase == "review":
+            await self.finish()
+            return
+        await self.emit({"type": "mode", "mode": self.mode})
+        if self.mode == "manual":
+            if self.pointer and self.m(self.pointer)["status"] in DONE_STATUSES:
+                self.pointer = None
+            self.save()
+            if self.next_field() is None:
+                await self.finish()
+            elif self.pointer:
+                await self.emit(self.question_event(self.pointer, source="asha"))
+            else:
+                await self.emit(self.awaiting_event())
+            return
+        if not self.pointer or self.m(self.pointer)["status"] in DONE_STATUSES:
+            self.pointer = self.next_field()
+        self.save()
+        if self.pointer:
+            await self.emit(self.question_event(self.pointer))
+        else:
+            await self.finish()
+
+    async def goto(self, fid: str, source: str = "worker") -> None:
+        f = load_form()["by_id"].get(fid)
+        if not f or not askable(f) or not applies(f, self.answers):
+            return
+        self.pointer = fid
+        self.phase = "asking"
+        self.save()
+        await self.emit(self.question_event(fid, source=source))
+
+    async def advance(self) -> None:
+        if self.mode == "manual":  # the ASHA decides what to ask next; Janwani only suggests
+            self.pointer = None
+            self.phase = "asking"
+            self.save()
+            if self.next_field() is None:
+                await self.finish()
+            else:
+                await self.emit(self.awaiting_event())
+            return
+        self.pointer = self.next_field(self.pointer)
+        self.phase = "asking"
+        self.save()
+        if self.pointer:
+            await self.emit(self.question_event(self.pointer))
+        else:
+            await self.finish()
+
+    # ------------------------------------------------------------ STT events
+    async def on_stt(self, ev: dict[str, Any]) -> None:
+        kind = ev.get("kind")
+        if kind == "partial":
+            await self.emit({"type": "partial_transcript", "text": ev["text"], "field_id": self.pointer})
+        elif kind == "final":
+            await self.handle_final(ev.get("text", ""), float(ev.get("confidence", 1.0)), ev.get("provider", "mock"),
+                                    ev.get("language"))
+        elif kind == "error":
+            # Provider down / bad key: tell the browser to switch to Web Speech (then manual entry if that fails).
+            if not getattr(self, "_stt_failed", False):
+                self._stt_failed = True
+                await self.emit({"type": "stt_error", "message": f"{ev.get('provider', 'STT')}: {ev.get('text', 'error')}. "
+                                 "Switching to browser speech recognition.", "fallback": "browser"})
+        elif kind in ("speech_start", "speech_end"):
+            await self.emit({"type": kind})
+
+    async def handle_final(self, text: str, confidence: float, provider: str = "mock",
+                           stt_lang: str | None = None) -> None:
+        self._restart_pending = False
+        try:
+            await self._handle_final(text, confidence, provider, stt_lang)
+        finally:
+            if self._restart_pending:
+                self._restart_pending = False
+                await self.restart_stt()
+
+    async def _handle_final(self, text: str, confidence: float, provider: str = "mock",
+                            stt_lang: str | None = None) -> None:
+        text = (text or "").strip()
+        if not text or self.phase in ("review", "submitted"):
+            return
+        if is_command(text, "next") or is_command(text, "repeat"):
+            await self._command(text, confidence, provider)
+            return
+        # one STT segment may hold the ASHA's question AND the family's answer: handle turn by turn
+        for turn in split_turns(text):
+            await self._turn(turn, confidence, provider, stt_lang)
+
+    def _store_transcript(self, text: str, confidence: float, speaker: str, provider: str, field_id: str | None) -> int:
+        with get_db() as db:
+            t = Transcript(record_id=self.record_id, field_id=field_id, text=text, confidence=confidence,
+                           speaker=speaker, provider=provider)
+            db.add(t)
+            db.commit()
+            self.last_transcript_id = t.id
+            return t.id
+
+    async def _command(self, text: str, confidence: float, provider: str) -> None:
+        tid = self._store_transcript(text, confidence, "asha", provider, self.pointer)
+        await self.emit({"type": "final_transcript", "transcript_id": tid, "text": text, "speaker": "asha",
+                         "confidence": round(confidence, 2), "field_id": self.pointer, "reason": "command"})
+        if is_command(text, "next"):
+            if self.pointer:  # optional fields are simply skipped; required ones come back at the end
+                optional = not load_form()["by_id"][self.pointer].get("required")
+                self.m(self.pointer)["status"] = "skipped" if optional else "skipped_by_worker"
+                await self.emit(self.progress())
+            await self.advance()
+        elif self.pointer:
+            await self.emit(self.question_event(self.pointer, reask=True))
+
+    async def _turn(self, text: str, confidence: float, provider: str, stt_lang: str | None) -> None:
+        cls = classify(text)
+        speaker = cls["speaker"]
+        form = load_form()["by_id"]
+        asked = cls.get("field_id") if speaker == "asha" else None
+        if asked and (not applies(form[asked], self.answers) or form[asked]["section"] == "general"):
+            asked = None
+        target = None
+        volunteered = False
+        if speaker == "family" and not self.pointer:
+            topic = cls.get("topic")
+            if topic and applies(form[topic], self.answers) and form[topic]["section"] != "general"                     and extraction.extract(topic, text).status == "none":
+                # Names a CBAC topic but answers nothing, with no question open: that is the ASHA asking and STT
+                # lost the question form ("दारू पिता का?" heard as "दारू पिटका."). Treat it as her question.
+                speaker, asked = "asha", topic
+                cls = {**cls, "reason": "names a topic but answers nothing -> question"}
+        if speaker == "family":
+            target = self.pointer
+            vf = cls.get("field_id")
+            if not target and vf and applies(form[vf], self.answers) and self.m(vf)["status"] not in DONE_STATUSES:
+                target, volunteered = vf, True  # "माझं वय बावन्न आहे" with no open question -> age
+        tid = self._store_transcript(text, confidence, speaker, provider, asked or target)
+        det = detect(text)
+        if not det["lang"] and stt_lang:  # e.g. Sarvam auto-detect returned "hi-IN"
+            det = {**det, "lang": stt_lang[:2], "languages": [stt_lang[:2]]}
+        await self.emit({"type": "final_transcript", "transcript_id": tid, "text": text, "speaker": speaker,
+                         "confidence": round(confidence, 2), "field_id": asked or target, "reason": cls["reason"],
+                         "asked_field": asked, "mapped_to": target, "volunteered": volunteered,
+                         "lang": det["lang"], "languages": det["languages"], "mixed": det["mixed"],
+                         "lang_tag": lang_label(det)})
+        if speaker == "asha":
+            if asked:
+                if asked != self.pointer or self.mode == "manual":
+                    await self.goto(asked, source="asha")
+            elif self.mode == "manual":
+                cands = cls.get("candidates") or [f for f, _ in topic_scores(text)[:3]]
+                await self.emit({"type": "unrecognised_question", "transcript_id": tid, "text": text,
+                                 "candidates": [{"field_id": c, "labels": dict(form[c]["label"])} for c in cands
+                                                if c in form and applies(form[c], self.answers)][:3]})
+            return
+        if speaker == "filler":
+            return
+        await self.observe_language(det)
+        if target:
+            await self.answer(target, text, confidence)
+        else:
+            await self.emit({"type": "unmapped", "transcript_id": tid, "text": text})
+
+    async def relabel(self, transcript_id: int, speaker: str) -> None:
+        """The ASHA corrected who said something (no diarization is perfect). Re-run that turn with the new label."""
+        if speaker not in ("asha", "family"):
+            return
+        with get_db() as db:
+            t = db.get(Transcript, transcript_id)
+            if not t or t.record_id != self.record_id:
+                return
+            t.speaker = speaker
+            text, conf = t.text, t.confidence
+            db.commit()
+        await self.emit({"type": "relabeled", "transcript_id": transcript_id, "speaker": speaker})
+        if speaker == "asha":
+            cls = classify(text)
+            fid = cls.get("field_id") or next((f for f, _ in topic_scores(text)), None)
+            if fid:
+                await self.goto(fid, source="asha")
+        elif self.pointer:
+            await self.answer(self.pointer, text, conf)
+
+    async def set_interview_mode(self, mode: str) -> None:
+        if mode not in INTERVIEW_MODES or mode == self.mode:
+            return
+        self.mode = mode
+        self.save()
+        await self.emit({"type": "mode", "mode": mode})
+        if self.phase in ("review", "submitted"):
+            return
+        if mode == "auto":  # Janwani takes over asking, starting with the open or next question
+            self.pointer = self.pointer or self.next_field()
+            if self.pointer:
+                await self.emit(self.question_event(self.pointer))
+            else:
+                await self.finish()
+        else:
+            self.pointer = None
+            await self.emit(self.awaiting_event())
+
+    # ------------------------------------------------------------ answering
+    async def answer(self, fid: str, text: str, confidence: float) -> None:
+        f = load_form()["by_id"][fid]
+        meta = self.m(fid)
+        meta["transcript"] = text
+        if confidence < CONF_REJECT:
+            self.low_conf_streak += 1
+            if self.low_conf_streak >= 2:
+                self.flag("noisy")
+                await self.emit({"type": "noise", "text": phrase(self.lang, "noisy")})
+            await self.reask(fid, "low_confidence", ValidationIssue(field_id=fid, code="invalid",
+                                                                     message="Low recognition confidence"))
+            return
+        self.low_conf_streak = 0
+
+        ex = extraction.extract(fid, text)
+        if ex.status in ("none", "ambiguous"):
+            llm = await self.llm.extract(f, text, self.lang)
+            if llm is not None:
+                ex = extraction.Extraction("ok", llm["value"], float(llm["confidence"]), method="llm",
+                                           meta={"evidence": llm.get("evidence", "")})
+        if ex.status == "skipped" and not f.get("required"):
+            meta.update(status="skipped", value=None, confidence=round(confidence, 2), method="rule")
+            self.answers[fid] = None
+            await self._accepted(fid, None, confidence, "rule", text)
+            return
+        if ex.status == "ambiguous":
+            await self.clarify(fid, ex.candidates)
+            return
+        if ex.status != "ok":
+            await self.reask(fid, "invalid", ValidationIssue(field_id=fid, code="invalid",
+                                                             message=f"No answer for '{f['label']['en']}' found in what was said"))
+            return
+        value, issues = validate_field(fid, ex.value, self.answers)
+        if issues:
+            meta["last_invalid"] = ex.value
+            await self.reask(fid, issues[0].code, issues[0])
+            return
+        conf = min(confidence, ex.confidence)
+        self._record_extraction(fid, value, conf, ex.method, "ok")
+        self.answers[fid] = value
+        meta.update(status="ok", confidence=round(conf, 2), method=ex.method, value=value, extra=ex.meta)
+        await self._accepted(fid, value, conf, ex.method, text)
+
+    def _record_extraction(self, fid: str, value: Any, conf: float, method: str, status: str) -> None:
+        with get_db() as db:
+            db.add(ExtractedAnswer(record_id=self.record_id, field_id=fid, value=value, confidence=conf,
+                                   method=method, status=status, transcript_id=self.last_transcript_id))
+            db.commit()
+
+    async def _accepted(self, fid: str, value: Any, conf: float, method: str, text: str) -> None:
+        f = load_form()["by_id"][fid]
+        if fid == "age":
+            self.answers["a1_age"] = age_band_score(value)
+        if fid == "sex" and value != "F":  # B2 no longer applies: drop anything recorded there
+            for b2 in (x for x in fields() if x["section"] == "B2"):
+                self.answers.pop(b2["id"], None)
+                self.meta.pop(b2["id"], None)
+        warns = [w.model_dump() for w in warnings_for(self.answers) if w.field_id == fid]
+        if warns:
+            warns = [{**w, "message": phrase(self.lang, "warn_age_below_30")} for w in warns]
+        await self.emit({"type": "answer_extracted", "field_id": fid, "value": value, "labels": dict(f["label"]),
+                         "volunteered": bool(self.meta.get(fid, {}).get("volunteered")),
+                         "display": display_value(f, value, self.lang),
+                         "displays": {lang: display_value(f, value, lang) for lang in LANGS}, "confidence": round(conf, 2),
+                         "badge": "green" if conf >= CONF_GREEN else "amber", "method": method,
+                         "transcript": text, "warnings": warns, "score": scoring.compute(self.answers)})
+        await self.emit(self.progress())
+        await self.emit({"type": "pdf_updated"})
+        await self.advance()
+
+    async def reask(self, fid: str, code: str, issue: ValidationIssue) -> None:
+        meta = self.m(fid)
+        await self.emit({"type": "validation_failed", "field_id": fid, "issues": [issue.model_dump()]})
+        if meta["attempts"] >= MAX_REASKS:
+            await self.to_manual(fid)
+            return
+        meta["attempts"] += 1
+        self.phase = "reask"
+        self.save()
+        prompts = load_form()["by_id"][fid]["prompts"]
+        question = prompts[self.lang]
+        key = {"missing": "reask_missing", "out_of_range": "reask_out_of_range", "contradiction": "reask_contradiction",
+               "low_confidence": "reask_low_confidence"}.get(code, "reask_invalid")
+        await self.emit({"type": "reask", "field_id": fid, "kind": "low_confidence" if code == "low_confidence" else "reask",
+                         "silent": self.mode == "manual",  # manual mode: hint for the ASHA, Janwani does not speak
+                         "code": code, "message": issue.message, "question": question,
+                         "text": phrase(self.lang, key, question=question, detail=issue.detail), "lang": self.lang,
+                         "texts": {lang: phrase(lang, key, question=prompts[lang], detail=issue.detail) for lang in LANGS},
+                         "attempt": meta["attempts"], "max_attempts": MAX_REASKS,
+                         "options": self.question_event(fid)["options"]})
+
+    async def clarify(self, fid: str, candidates: list[Any]) -> None:
+        meta = self.m(fid)
+        f = load_form()["by_id"][fid]
+        if meta["clarifications"] >= MAX_CLARIFY:
+            meta["status"] = "needs_review"
+            self.flag("needs_review")
+            await self.emit({"type": "validation_failed", "field_id": fid, "issues": [ValidationIssue(
+                field_id=fid, code="contradiction", message="Answer still ambiguous after 2 clarifications: left for review").model_dump()]})
+            await self.advance()
+            return
+        meta["clarifications"] += 1
+        self.phase = "clarify"
+        self.save()
+        labels = [display_value(f, c, self.lang) for c in candidates]
+        texts = {lang: phrase(lang, "clarify_ambiguous", options=" / ".join(display_value(f, c, lang) for c in candidates))
+                 for lang in LANGS}
+        await self.emit({"type": "reask", "field_id": fid, "kind": "clarify", "code": "contradiction",
+                         "silent": self.mode == "manual",
+                         "message": "More than one answer heard", "question": f["prompts"][self.lang],
+                         "text": texts[self.lang], "texts": texts, "lang": self.lang,
+                         "attempt": meta["clarifications"], "max_attempts": MAX_CLARIFY,
+                         "options": [{"value": c, "label": lbl} for c, lbl in zip(candidates, labels)]})
+
+    async def to_manual(self, fid: str) -> None:
+        meta = self.m(fid)
+        meta["status"] = "manual_pending"
+        self.flag("manual_entry")
+        self.phase = "manual"
+        self.save()
+        await self.emit({"type": "manual_entry", "field_id": fid, "text": phrase(self.lang, "manual_entry"), "lang": self.lang,
+                         "silent": self.mode == "manual",
+                         "texts": {lang: phrase(lang, "manual_entry") for lang in LANGS},
+                         "question": self.question_event(fid)})
+
+    async def manual(self, fid: str, value: Any) -> None:
+        """Typed answer from the ASHA worker (manual entry, 'Type instead', clarification pick)."""
+        f = load_form()["by_id"].get(fid)
+        if not f:
+            return
+        if f["type"] in ("int", "number") and isinstance(value, str):
+            ex = extraction.extract(fid, value)
+            value = ex.value if ex.status == "ok" else value
+        coerced, issues = validate_field(fid, value, self.answers)
+        if issues:
+            await self.emit({"type": "validation_failed", "field_id": fid, "issues": [i.model_dump() for i in issues],
+                             "manual": True})
+            return
+        was_manual = self.m(fid)["status"] == "manual_pending"
+        self._record_extraction(fid, coerced, 1.0, "manual", "ok")
+        self.answers[fid] = coerced
+        self.m(fid).update(status="manual" if was_manual else "ok", confidence=1.0, method="manual", value=coerced)
+        self.pointer = fid
+        await self._accepted(fid, coerced, 1.0, "manual", str(value))
+
+    async def skip(self, fid: str) -> None:
+        meta = self.m(fid)
+        meta["status"] = "skipped" if not load_form()["by_id"][fid].get("required") else "needs_review"
+        if meta["status"] == "needs_review":
+            self.flag("needs_review")
+        self.pointer = fid
+        await self.emit(self.progress())
+        await self.advance()
+
+    # ------------------------------------------------------------ end of interview
+    def public_answers(self) -> dict[str, Any]:
+        return dict(self.answers)
+
+    async def finish(self) -> None:
+        issues = validate_record(self.answers)
+        # Re-ask fields that can still be re-asked; others go to review with their issue shown.
+        for issue in issues:
+            meta = self.m(issue.field_id)
+            if meta["status"] not in ("needs_review", "manual_pending") and meta["attempts"] < MAX_REASKS \
+                    and askable(load_form()["by_id"][issue.field_id]) and self.phase != "review":
+                self.pointer = issue.field_id
+                await self.reask(issue.field_id, issue.code, issue)
+                return
+        if any(i.code == "contradiction" for i in issues):
+            self.flag("contradiction")
+        self.phase = "review"
+        self.pointer = None
+        self.save()
+        await self.emit({"type": "done", "text": phrase(self.lang, "all_done"),
+                         "texts": {lang: phrase(lang, "all_done") for lang in LANGS}, "issues": [i.model_dump() for i in issues],
+                         "answers": self.public_answers(), "field_meta": self.meta,
+                         "score": scoring.compute(self.answers), "warnings": [w.model_dump() for w in warnings_for(self.answers)],
+                         "flags": self.flags})
+
+    async def set_conv_mode(self, mode: str) -> None:
+        """Conversation language chosen by the ASHA: 'auto' (follow the respondent) or a fixed mr/hi/en."""
+        if mode not in CONV_MODES:
+            return
+        previous = self.lang
+        self.conv_mode = mode
+        if mode in LANGS:
+            self.lang = mode
+        self._pending_lang = (None, 0)
+        self.save()
+        await self.emit(self.language_event(self.lang != previous, previous))
+        await self.restart_stt()
+        if self.pointer and self.phase not in ("review", "submitted"):
+            await self.emit(self.question_event(self.pointer, reask=self.lang != previous))
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def log_event(user_id: int, record_id: str, action: str, **detail: Any) -> None:
+    with get_db() as db:
+        audit(db, action, user_id, record_id, **detail)

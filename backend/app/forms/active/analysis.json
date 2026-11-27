@@ -1,0 +1,1512 @@
+{
+ "sha256": "3e8625f479eaec945041d064faf31d5a21cb56d28aa950224f5d1a6ca68e472a",
+ "page_count": 4,
+ "pages": [
+  {
+   "page": 0,
+   "size": [
+    596.0,
+    842.0
+   ],
+   "text_chars": 0,
+   "images": 1,
+   "role": "scanned/image page: no text layer, no questions read"
+  },
+  {
+   "page": 1,
+   "size": [
+    596.0,
+    842.0
+   ],
+   "text_chars": 0,
+   "images": 1,
+   "role": "scanned/image page: no text layer, no questions read"
+  },
+  {
+   "page": 2,
+   "size": [
+    595.32,
+    841.92
+   ],
+   "text_chars": 1297,
+   "images": 0,
+   "role": "form page: 20 answer places"
+  },
+  {
+   "page": 3,
+   "size": [
+    595.32,
+    841.92
+   ],
+   "text_chars": 1578,
+   "images": 0,
+   "role": "form page: 25 answer places"
+  }
+ ],
+ "title": "Community Based Assessment Checklist (CBAC) Form for Early Detection of NCDs and Tuberculosis (TB)",
+ "sections": [
+  {
+   "title": "General Information",
+   "page": 2,
+   "rect": [
+    44.02,
+    114.86,
+    518.37,
+    129.26
+   ]
+  },
+  {
+   "title": "Personal Details",
+   "page": 2,
+   "rect": [
+    44.02,
+    172.22,
+    518.37,
+    186.5
+   ]
+  },
+  {
+   "title": "Part A: Risk Assessment",
+   "page": 2,
+   "rect": [
+    44.02,
+    267.09,
+    442.06,
+    281.45
+   ]
+  },
+  {
+   "title": "Part B: Early Detection: Ask if Patient has any of these Symptoms",
+   "page": 3,
+   "rect": [
+    22.08,
+    72.33,
+    564.36,
+    86.65
+   ],
+   "part": true
+  },
+  {
+   "title": "B1: Women and Men",
+   "page": 3,
+   "rect": [
+    22.08,
+    86.65,
+    252.41,
+    100.64
+   ]
+  },
+  {
+   "title": "B2: Women only",
+   "page": 3,
+   "rect": [
+    22.08,
+    284.99,
+    252.41,
+    298.91
+   ]
+  },
+  {
+   "title": "Part C: Circle all that Apply",
+   "page": 3,
+   "rect": [
+    22.08,
+    436.98,
+    171.38,
+    450.26
+   ]
+  }
+ ],
+ "items": [
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Name of ASHA",
+   "cell": [
+    44.02,
+    129.26,
+    243.65,
+    143.66
+   ],
+   "section": "General Information",
+   "value_rect": [
+    132.74,
+    130.06,
+    240.65,
+    142.86
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Village",
+   "cell": [
+    243.65,
+    129.26,
+    518.37,
+    143.66
+   ],
+   "section": "General Information",
+   "value_rect": [
+    290.25,
+    130.06,
+    515.37,
+    142.86
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Name of MPW/ANM",
+   "cell": [
+    44.02,
+    143.66,
+    243.65,
+    157.94
+   ],
+   "section": "General Information",
+   "value_rect": [
+    160.19,
+    144.46,
+    240.65,
+    157.14
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Sub Centre",
+   "cell": [
+    243.65,
+    143.66,
+    518.37,
+    157.94
+   ],
+   "section": "General Information",
+   "value_rect": [
+    308.75,
+    144.46,
+    515.37,
+    157.14
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "PHC",
+   "cell": [
+    44.02,
+    157.94,
+    243.65,
+    172.22
+   ],
+   "section": "General Information",
+   "value_rect": [
+    78.94,
+    158.74,
+    240.65,
+    171.42
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Date",
+   "cell": [
+    243.65,
+    157.94,
+    518.37,
+    172.22
+   ],
+   "section": "General Information",
+   "value_rect": [
+    277.63,
+    158.74,
+    515.37,
+    171.42
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Name",
+   "cell": [
+    44.02,
+    186.5,
+    243.65,
+    200.78
+   ],
+   "section": "Personal Details",
+   "value_rect": [
+    84.14,
+    187.3,
+    240.65,
+    199.98
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Any Identifier (Aadhar Card, UID, Voter ID)",
+   "cell": [
+    243.65,
+    186.5,
+    518.37,
+    200.78
+   ],
+   "section": "Personal Details",
+   "value_rect": [
+    472.17,
+    187.3,
+    515.37,
+    199.98
+   ],
+   "inline_options": [
+    {
+     "text": "Aadhar Card",
+     "rects": [
+      [
+       324.28,
+       186.85,
+       385.93,
+       200.13
+      ]
+     ]
+    },
+    {
+     "text": "UID",
+     "rects": [
+      [
+       391.93,
+       186.85,
+       413.15,
+       200.13
+      ]
+     ]
+    },
+    {
+     "text": "Voter ID",
+     "rects": [
+      [
+       419.23,
+       186.85,
+       462.09,
+       200.13
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Age",
+   "cell": [
+    44.02,
+    200.78,
+    243.65,
+    215.06
+   ],
+   "section": "Personal Details",
+   "value_rect": [
+    75.55,
+    201.58,
+    240.65,
+    214.26
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "State Health Insurance Schemes: (Y/N)",
+   "cell": [
+    243.65,
+    200.78,
+    518.37,
+    215.06
+   ],
+   "section": "Personal Details",
+   "value_rect": [
+    441.46,
+    201.58,
+    489.46,
+    214.26
+   ],
+   "codes": [
+    "Y",
+    "N"
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Sex",
+   "cell": [
+    44.02,
+    215.06,
+    243.65,
+    229.34
+   ],
+   "section": "Personal Details",
+   "value_rect": [
+    73.55,
+    215.86,
+    240.65,
+    228.54
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Telephone No.",
+   "cell": [
+    243.65,
+    215.06,
+    518.37,
+    229.34
+   ],
+   "section": "Personal Details",
+   "value_rect": [
+    326.23,
+    215.86,
+    515.37,
+    228.54
+   ]
+  },
+  {
+   "kind": "text",
+   "page": 2,
+   "label": "Address",
+   "cell": [
+    44.02,
+    229.34,
+    243.65,
+    243.82
+   ],
+   "section": "Personal Details",
+   "value_rect": [
+    94.78,
+    230.14,
+    515.37,
+    243.02
+   ]
+  },
+  {
+   "kind": "scored",
+   "page": 2,
+   "label": "1.What is your age? (in complete years)",
+   "cell": [
+    44.02,
+    295.73,
+    201.05,
+    338.69
+   ],
+   "section": "Part A: Risk Assessment",
+   "options": [
+    {
+     "score": 0,
+     "circle_cell": [
+      371.23,
+      295.73,
+      442.06,
+      310.13
+     ],
+     "digit_rect": [
+      376.63,
+      296.08,
+      382.63,
+      309.36
+     ],
+     "text": "30-39 years",
+     "text_rects": [
+      201.05,
+      295.73,
+      371.23,
+      310.13
+     ]
+    },
+    {
+     "score": 1,
+     "circle_cell": [
+      371.23,
+      310.13,
+      442.06,
+      324.41
+     ],
+     "digit_rect": [
+      376.63,
+      310.48,
+      382.63,
+      323.76
+     ],
+     "text": "40-49 years",
+     "text_rects": [
+      201.05,
+      310.13,
+      371.23,
+      324.41
+     ]
+    },
+    {
+     "score": 2,
+     "circle_cell": [
+      371.23,
+      324.41,
+      442.06,
+      338.69
+     ],
+     "digit_rect": [
+      376.63,
+      324.76,
+      382.63,
+      338.04
+     ],
+     "text": "≥ 50 years",
+     "text_rects": [
+      201.05,
+      324.41,
+      371.23,
+      338.69
+     ]
+    }
+   ],
+   "sub_columns": [],
+   "score_rect": [
+    442.06,
+    295.73,
+    518.37,
+    338.69
+   ],
+   "note_rect": [
+    47.02,
+    324.16,
+    198.05,
+    337.69
+   ]
+  },
+  {
+   "kind": "scored",
+   "page": 2,
+   "label": "2. Do you smoke or consume smokeless products such as gutka or khaini?",
+   "cell": [
+    44.02,
+    338.69,
+    201.05,
+    398.33
+   ],
+   "section": "Part A: Risk Assessment",
+   "options": [
+    {
+     "score": 0,
+     "circle_cell": [
+      371.23,
+      338.69,
+      442.06,
+      355.97
+     ],
+     "digit_rect": [
+      376.63,
+      339.04,
+      382.63,
+      352.32
+     ],
+     "text": "Never",
+     "text_rects": [
+      201.05,
+      338.69,
+      371.23,
+      355.97
+     ]
+    },
+    {
+     "score": 1,
+     "circle_cell": [
+      371.23,
+      355.97,
+      442.06,
+      384.05
+     ],
+     "digit_rect": [
+      376.63,
+      356.32,
+      382.63,
+      369.6
+     ],
+     "text": "Used to consume in the past/ Sometimes now",
+     "text_rects": [
+      201.05,
+      355.97,
+      371.23,
+      384.05
+     ]
+    },
+    {
+     "score": 2,
+     "circle_cell": [
+      371.23,
+      384.05,
+      442.06,
+      398.33
+     ],
+     "digit_rect": [
+      376.63,
+      384.4,
+      382.63,
+      397.68
+     ],
+     "text": "Daily",
+     "text_rects": [
+      201.05,
+      384.05,
+      371.23,
+      398.33
+     ]
+    }
+   ],
+   "sub_columns": [],
+   "score_rect": [
+    442.06,
+    338.69,
+    518.37,
+    398.33
+   ],
+   "note_rect": [
+    47.02,
+    380.92,
+    198.05,
+    397.33
+   ]
+  },
+  {
+   "kind": "scored",
+   "page": 2,
+   "label": "3.Do you consume alcohol daily",
+   "cell": [
+    44.02,
+    398.33,
+    201.05,
+    427.03
+   ],
+   "section": "Part A: Risk Assessment",
+   "options": [
+    {
+     "score": 0,
+     "circle_cell": [
+      371.23,
+      398.33,
+      442.06,
+      412.61
+     ],
+     "digit_rect": [
+      376.63,
+      398.68,
+      382.63,
+      411.96
+     ],
+     "text": "No",
+     "text_rects": [
+      201.05,
+      398.33,
+      371.23,
+      412.61
+     ]
+    },
+    {
+     "score": 1,
+     "circle_cell": [
+      371.23,
+      412.61,
+      442.06,
+      427.03
+     ],
+     "digit_rect": [
+      376.63,
+      413.1,
+      382.63,
+      426.38
+     ],
+     "text": "Yes",
+     "text_rects": [
+      201.05,
+      412.61,
+      371.23,
+      427.03
+     ]
+    }
+   ],
+   "sub_columns": [],
+   "score_rect": [
+    442.06,
+    398.33,
+    518.37,
+    427.03
+   ],
+   "note_rect": [
+    47.02,
+    426.78,
+    198.05,
+    426.03
+   ]
+  },
+  {
+   "kind": "scored",
+   "page": 2,
+   "label": "4. Measurement of waist (in cm)",
+   "cell": [
+    44.02,
+    427.03,
+    201.05,
+    497.95
+   ],
+   "section": "Part A: Risk Assessment",
+   "options": [
+    {
+     "score": 0,
+     "circle_cell": [
+      371.23,
+      441.31,
+      442.06,
+      455.59
+     ],
+     "digit_rect": [
+      376.63,
+      441.66,
+      382.63,
+      454.94
+     ],
+     "text": {
+      "Female": "80 cm or less",
+      "Male": "90 cm or less"
+     },
+     "text_rects": {
+      "Female": [
+       201.05,
+       441.31,
+       286.13,
+       455.59
+      ],
+      "Male": [
+       286.13,
+       441.31,
+       371.23,
+       455.59
+      ]
+     }
+    },
+    {
+     "score": 1,
+     "circle_cell": [
+      371.23,
+      455.59,
+      442.06,
+      469.87
+     ],
+     "digit_rect": [
+      376.63,
+      455.94,
+      382.63,
+      469.22
+     ],
+     "text": {
+      "Female": "81-90 cm",
+      "Male": "91-100 cm"
+     },
+     "text_rects": {
+      "Female": [
+       201.05,
+       455.59,
+       286.13,
+       469.87
+      ],
+      "Male": [
+       286.13,
+       455.59,
+       371.23,
+       469.87
+      ]
+     }
+    },
+    {
+     "score": 2,
+     "circle_cell": [
+      371.23,
+      469.87,
+      442.06,
+      497.95
+     ],
+     "digit_rect": [
+      376.63,
+      470.22,
+      382.63,
+      483.5
+     ],
+     "text": {
+      "Female": "More than 90 cm",
+      "Male": "More than 100 cm"
+     },
+     "text_rects": {
+      "Female": [
+       201.05,
+       469.87,
+       286.13,
+       497.95
+      ],
+      "Male": [
+       286.13,
+       469.87,
+       371.23,
+       497.95
+      ]
+     }
+    }
+   ],
+   "sub_columns": [
+    "Female",
+    "Male"
+   ],
+   "score_rect": [
+    442.06,
+    427.03,
+    518.37,
+    497.95
+   ],
+   "note_rect": [
+    47.02,
+    455.46,
+    198.05,
+    496.95
+   ]
+  },
+  {
+   "kind": "scored",
+   "page": 2,
+   "label": "5. Do you undertake any physical activities for minimum of 150 minutes in a week?",
+   "cell": [
+    44.02,
+    497.95,
+    201.05,
+    553.99
+   ],
+   "section": "Part A: Risk Assessment",
+   "options": [
+    {
+     "score": 0,
+     "circle_cell": [
+      371.23,
+      497.95,
+      442.06,
+      526.03
+     ],
+     "digit_rect": [
+      376.63,
+      498.3,
+      382.63,
+      511.58
+     ],
+     "text": "At least 150 minutes in a week",
+     "text_rects": [
+      201.05,
+      497.95,
+      371.23,
+      526.03
+     ]
+    },
+    {
+     "score": 1,
+     "circle_cell": [
+      371.23,
+      526.03,
+      442.06,
+      553.99
+     ],
+     "digit_rect": [
+      376.63,
+      526.38,
+      382.63,
+      539.66
+     ],
+     "text": "Less than 150 minutes in a week",
+     "text_rects": [
+      201.05,
+      526.03,
+      371.23,
+      553.99
+     ]
+    }
+   ],
+   "sub_columns": [],
+   "score_rect": [
+    442.06,
+    497.95,
+    518.37,
+    553.99
+   ],
+   "note_rect": [
+    47.02,
+    553.98,
+    198.05,
+    552.99
+   ]
+  },
+  {
+   "kind": "scored",
+   "page": 2,
+   "label": "6. Do you have a family history (any one of your parents or siblings) of high blood pressure, diabetes and heart disease?",
+   "cell": [
+    44.02,
+    553.99,
+    201.05,
+    623.98
+   ],
+   "section": "Part A: Risk Assessment",
+   "options": [
+    {
+     "score": 0,
+     "circle_cell": [
+      371.23,
+      553.99,
+      442.06,
+      589.06
+     ],
+     "digit_rect": [
+      376.63,
+      554.34,
+      382.63,
+      567.62
+     ],
+     "text": "No",
+     "text_rects": [
+      201.05,
+      553.99,
+      371.23,
+      589.06
+     ]
+    },
+    {
+     "score": 2,
+     "circle_cell": [
+      371.23,
+      589.06,
+      442.06,
+      623.98
+     ],
+     "digit_rect": [
+      376.63,
+      589.41,
+      382.63,
+      602.69
+     ],
+     "text": "Yes",
+     "text_rects": [
+      201.05,
+      589.06,
+      371.23,
+      623.98
+     ]
+    }
+   ],
+   "sub_columns": [],
+   "score_rect": [
+    442.06,
+    553.99,
+    518.37,
+    623.98
+   ],
+   "note_rect": [
+    47.02,
+    623.85,
+    198.05,
+    622.98
+   ]
+  },
+  {
+   "kind": "total",
+   "page": 2,
+   "label": "Total Score",
+   "rect": [
+    442.06,
+    623.98,
+    518.37,
+    641.74
+   ]
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Shortness of breath",
+   "cell": [
+    16.71,
+    100.64,
+    257.81,
+    115.1
+   ],
+   "value_rect": [
+    257.81,
+    100.64,
+    314.47,
+    115.1
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Coughing more than 2 weeks*",
+   "cell": [
+    16.71,
+    115.1,
+    257.81,
+    129.5
+   ],
+   "value_rect": [
+    257.81,
+    115.1,
+    314.47,
+    129.5
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Blood in sputum*",
+   "cell": [
+    16.71,
+    129.5,
+    257.81,
+    157.58
+   ],
+   "value_rect": [
+    257.81,
+    129.5,
+    314.47,
+    157.58
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Fever for > 2 weeks*",
+   "cell": [
+    16.71,
+    157.58,
+    257.81,
+    171.86
+   ],
+   "value_rect": [
+    257.81,
+    157.58,
+    314.47,
+    171.86
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Loss of weight*",
+   "cell": [
+    16.71,
+    171.86,
+    257.81,
+    186.14
+   ],
+   "value_rect": [
+    257.81,
+    171.86,
+    314.47,
+    186.14
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Night Sweats*",
+   "cell": [
+    16.71,
+    186.14,
+    257.81,
+    214.22
+   ],
+   "value_rect": [
+    257.81,
+    186.14,
+    314.47,
+    214.22
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Are you currently taking anti-TB drugs**",
+   "cell": [
+    16.71,
+    214.22,
+    257.81,
+    242.3
+   ],
+   "value_rect": [
+    257.81,
+    214.22,
+    314.47,
+    242.3
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Anyone in family currently suffering from TB**",
+   "cell": [
+    16.71,
+    242.3,
+    257.81,
+    270.53
+   ],
+   "value_rect": [
+    257.81,
+    242.3,
+    314.47,
+    270.53
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "History of TB *",
+   "cell": [
+    16.71,
+    270.53,
+    257.81,
+    284.99
+   ],
+   "value_rect": [
+    257.81,
+    270.53,
+    314.47,
+    284.99
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "History of fits",
+   "cell": [
+    314.47,
+    100.64,
+    520.06,
+    115.1
+   ],
+   "value_rect": [
+    520.06,
+    100.64,
+    569.73,
+    115.1
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Difficulty in opening mouth",
+   "cell": [
+    314.47,
+    115.1,
+    520.06,
+    129.5
+   ],
+   "value_rect": [
+    520.06,
+    115.1,
+    569.73,
+    129.5
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Ulcers/patch/growth in mouth that has not healed in two weeks",
+   "cell": [
+    314.47,
+    129.5,
+    520.06,
+    157.58
+   ],
+   "value_rect": [
+    520.06,
+    129.5,
+    569.73,
+    157.58
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Any change in the tone of your voice",
+   "cell": [
+    314.47,
+    157.58,
+    520.06,
+    171.86
+   ],
+   "value_rect": [
+    520.06,
+    157.58,
+    569.73,
+    171.86
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Any patch or discoloration on skin",
+   "cell": [
+    314.47,
+    171.86,
+    520.06,
+    186.14
+   ],
+   "value_rect": [
+    520.06,
+    171.86,
+    569.73,
+    186.14
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Difficulty in holding objects with fingers",
+   "cell": [
+    314.47,
+    186.14,
+    520.06,
+    214.22
+   ],
+   "value_rect": [
+    520.06,
+    186.14,
+    569.73,
+    214.22
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Loss of sensation for Cold/Hot objects in in palm or sole",
+   "cell": [
+    314.47,
+    214.22,
+    520.06,
+    242.3
+   ],
+   "value_rect": [
+    520.06,
+    214.22,
+    569.73,
+    242.3
+   ],
+   "section": "B1: Women and Men"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Lump in the breast",
+   "cell": [
+    16.71,
+    298.91,
+    257.81,
+    313.37
+   ],
+   "value_rect": [
+    257.81,
+    298.91,
+    314.47,
+    313.37
+   ],
+   "section": "B2: Women only"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Blood stained discharge from the nipple",
+   "cell": [
+    16.71,
+    313.37,
+    257.81,
+    327.65
+   ],
+   "value_rect": [
+    257.81,
+    313.37,
+    314.47,
+    327.65
+   ],
+   "section": "B2: Women only"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Change in shape and size of breast",
+   "cell": [
+    16.71,
+    327.65,
+    257.81,
+    341.93
+   ],
+   "value_rect": [
+    257.81,
+    327.65,
+    314.47,
+    341.93
+   ],
+   "section": "B2: Women only"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Bleeding between periods",
+   "cell": [
+    16.71,
+    341.93,
+    257.81,
+    356.36
+   ],
+   "value_rect": [
+    257.81,
+    341.93,
+    314.47,
+    356.36
+   ],
+   "section": "B2: Women only"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Bleeding after menopause",
+   "cell": [
+    314.47,
+    298.91,
+    520.06,
+    313.37
+   ],
+   "value_rect": [
+    520.06,
+    298.91,
+    569.73,
+    313.37
+   ],
+   "section": "B2: Women only"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Bleeding after intercourse",
+   "cell": [
+    314.47,
+    313.37,
+    520.06,
+    327.65
+   ],
+   "value_rect": [
+    520.06,
+    313.37,
+    569.73,
+    327.65
+   ],
+   "section": "B2: Women only"
+  },
+  {
+   "kind": "yesno",
+   "page": 3,
+   "label": "Foul smelling vaginal discharge",
+   "cell": [
+    314.47,
+    327.65,
+    520.06,
+    341.93
+   ],
+   "value_rect": [
+    520.06,
+    327.65,
+    569.73,
+    341.93
+   ],
+   "section": "B2: Women only"
+  },
+  {
+   "kind": "circle",
+   "page": 3,
+   "label": "Type of Fuel used for cooking",
+   "cell": [
+    22.08,
+    451.02,
+    453.46,
+    464.3
+   ],
+   "options": [
+    {
+     "text": "Firewood",
+     "rects": [
+      [
+       179.66,
+       451.02,
+       225.63,
+       464.3
+      ]
+     ]
+    },
+    {
+     "text": "Crop Residue",
+     "rects": [
+      [
+       228.97,
+       451.02,
+       294.7,
+       464.3
+      ]
+     ]
+    },
+    {
+     "text": "Cow dung cake",
+     "rects": [
+      [
+       301.04,
+       451.02,
+       375.6,
+       464.3
+      ]
+     ]
+    },
+    {
+     "text": "Coal",
+     "rects": [
+      [
+       378.99,
+       451.02,
+       401.66,
+       464.3
+      ]
+     ]
+    },
+    {
+     "text": "Kerosene",
+     "rects": [
+      [
+       405.03,
+       451.02,
+       450.2,
+       464.3
+      ]
+     ]
+    }
+   ],
+   "section": "Part C: Circle all that Apply"
+  },
+  {
+   "kind": "circle",
+   "page": 3,
+   "label": "Occupational exposure",
+   "cell": [
+    22.08,
+    465.3,
+    567.2,
+    492.38
+   ],
+   "options": [
+    {
+     "text": "Crop residue burning",
+     "rects": [
+      [
+       147.62,
+       465.3,
+       251.73,
+       478.58
+      ]
+     ]
+    },
+    {
+     "text": "burning of garbage – leaves",
+     "rects": [
+      [
+       254.95,
+       465.3,
+       392.79,
+       478.58
+      ]
+     ]
+    },
+    {
+     "text": "working in industries with smoke, gas and dust exposure such as brick kilns and glass factories etc.",
+     "rects": [
+      [
+       396.13,
+       465.3,
+       567.2,
+       478.58
+      ],
+      [
+       22.08,
+       479.1,
+       331.25,
+       492.38
+      ]
+     ]
+    }
+   ],
+   "section": "Part C: Circle all that Apply"
+  }
+ ],
+ "notes": [
+  {
+   "text": "A score above 4 indicates that the person may be at risk for these NCDs and needs to be prioritized for attending the weekly NCD day",
+   "page": 2,
+   "rect": [
+    44.02,
+    641.74,
+    518.37,
+    669.94
+   ]
+  },
+  {
+   "text": "In case of individual answers Yes to any one of the above-mentioned symptoms, refer the patient immediately to the nearest facility where a Medical Officer is available",
+   "page": 3,
+   "rect": [
+    22.08,
+    356.36,
+    564.36,
+    384.41
+   ]
+  },
+  {
+   "text": "*If the response is Yes- action suggested: Sputum sample collection and transport to nearest TB testing center",
+   "page": 3,
+   "rect": [
+    22.08,
+    384.41,
+    564.36,
+    398.69
+   ]
+  },
+  {
+   "text": "** If the answer is yes, tracing of all family members to be done by ANM/MPW",
+   "page": 3,
+   "rect": [
+    22.08,
+    398.69,
+    564.36,
+    412.87
+   ]
+  }
+ ]
+}

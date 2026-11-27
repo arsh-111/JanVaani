@@ -1,0 +1,53 @@
+"""Provider interfaces. Concrete adapters are chosen from env config in providers/__init__.py."""
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import Any, Awaitable, Callable
+
+# STT events passed to the session: {"kind": "partial"|"final"|"speech_start"|"speech_end"|"error", "text", "confidence"}
+STTCallback = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+class STTProvider(ABC):
+    name = "base"
+    accepts_audio = False  # server receives 16 kHz 16-bit mono PCM from the browser and relays it
+    client_side = False  # recognition happens in the browser (Web Speech API); server receives text
+
+    def __init__(self) -> None:
+        self.on_event: STTCallback | None = None
+        self.lang = "mr"
+
+    async def start(self, lang: str, on_event: STTCallback) -> None:
+        self.lang, self.on_event = lang, on_event
+
+    async def send_audio(self, pcm: bytes) -> None:  # noqa: B027
+        pass
+
+    async def send_text(self, text: str, confidence: float | None = None, final: bool = True) -> None:  # noqa: B027
+        """Typed/mock utterances and browser-recognised text enter here."""
+
+    async def speech_end(self) -> None:  # noqa: B027
+        pass
+
+    async def stop(self) -> None:  # noqa: B027
+        pass
+
+    async def emit(self, kind: str, text: str = "", confidence: float = 1.0, **extra: Any) -> None:
+        if self.on_event:
+            await self.on_event({"kind": kind, "text": text, "confidence": confidence, "provider": self.name, **extra})
+
+
+class LLMProvider(ABC):
+    name = "base"
+
+    @abstractmethod
+    async def extract(self, field: dict[str, Any], text: str, lang: str) -> dict[str, Any] | None:
+        """Return {"value": ..., "confidence": float} for this ONE field, or None if unsure/failed."""
+
+
+class TTSProvider(ABC):
+    name = "base"
+    server_side = False
+
+    async def synthesize(self, text: str, lang: str) -> bytes | None:
+        return None

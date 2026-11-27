@@ -1,0 +1,20 @@
+{
+  "lang_name": "English",
+  "bcp47": "en-IN",
+  "reask_missing": "I did not get an answer. {question}",
+  "reask_invalid": "That answer is not valid. {question}",
+  "reask_out_of_range": "That value looks out of range ({detail}). {question}",
+  "reask_contradiction": "That does not match an earlier answer ({detail}). {question}",
+  "reask_low_confidence": "Sorry, I could not hear clearly. Please repeat. {question}",
+  "clarify_ambiguous": "I heard more than one answer: {options}. Which one is correct?",
+  "silence": "I could not hear anything, please say it again.",
+  "noisy": "Too noisy, move closer or somewhere quieter.",
+  "manual_entry": "Please type the answer for this question.",
+  "all_done": "All questions are answered. Please review the form.",
+  "warn_age_below_30": "Age is below 30: outside the CBAC target group (30 years and above). You may continue.",
+  "risk_high": "Score above 4: the person may be at risk of NCDs. Prioritise for the weekly NCD day.",
+  "refer_mo": "Refer to the nearest facility where a Medical Officer is available.",
+  "tb_sputum": "Sputum sample collection and transport to the nearest TB testing centre.",
+  "tb_tracing": "Tracing of all family members to be done by ANM/MPW.",
+  "key_not_set": "API key not set for {provider}; falling back to {fallback}."
+}

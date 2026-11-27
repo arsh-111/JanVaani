@@ -1,0 +1,333 @@
+{
+ "pages": [
+  {
+   "page": 0,
+   "size": [
+    596.0,
+    842.0
+   ],
+   "text_chars": 0,
+   "images": 1,
+   "role": "scanned/image page: no text layer, no questions read"
+  },
+  {
+   "page": 1,
+   "size": [
+    596.0,
+    842.0
+   ],
+   "text_chars": 0,
+   "images": 1,
+   "role": "scanned/image page: no text layer, no questions read"
+  },
+  {
+   "page": 2,
+   "size": [
+    595.32,
+    841.92
+   ],
+   "text_chars": 1297,
+   "images": 0,
+   "role": "form page: 20 answer places"
+  },
+  {
+   "page": 3,
+   "size": [
+    595.32,
+    841.92
+   ],
+   "text_chars": 1578,
+   "images": 0,
+   "role": "form page: 25 answer places"
+  }
+ ],
+ "matched": [
+  {
+   "field_id": "asha_name",
+   "pdf_label": "Name of ASHA",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "village",
+   "pdf_label": "Village",
+   "page": 3,
+   "score": 0.74
+  },
+  {
+   "field_id": "mpw_anm_name",
+   "pdf_label": "Name of MPW/ANM",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "sub_centre",
+   "pdf_label": "Sub Centre",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "phc",
+   "pdf_label": "PHC",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "date",
+   "pdf_label": "Date",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "name",
+   "pdf_label": "Name",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "identifier",
+   "pdf_label": "Any Identifier (Aadhar Card, UID, Voter ID)",
+   "page": 3,
+   "score": 0.89
+  },
+  {
+   "field_id": "age",
+   "pdf_label": "Age",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "health_insurance_scheme",
+   "pdf_label": "State Health Insurance Schemes: (Y/N)",
+   "page": 3,
+   "score": 0.82
+  },
+  {
+   "field_id": "sex",
+   "pdf_label": "Sex",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "telephone",
+   "pdf_label": "Telephone No.",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "address",
+   "pdf_label": "Address",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "a1_age",
+   "pdf_label": "1.What is your age? (in complete years)",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "a2_tobacco",
+   "pdf_label": "2. Do you smoke or consume smokeless products such as gutka or khaini?",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "a3_alcohol",
+   "pdf_label": "3.Do you consume alcohol daily",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "a4_waist",
+   "pdf_label": "4. Measurement of waist (in cm)",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "a5_activity",
+   "pdf_label": "5. Do you undertake any physical activities for minimum of 150 minutes in a week?",
+   "page": 3,
+   "score": 1.0
+  },
+  {
+   "field_id": "a6_family_history",
+   "pdf_label": "6. Do you have a family history (any one of your parents or siblings) of high blood pressure, diabetes and heart disease?",
+   "page": 3,
+   "score": 0.8
+  },
+  {
+   "field_id": "b1_breathless",
+   "pdf_label": "Shortness of breath",
+   "page": 4,
+   "score": 0.9
+  },
+  {
+   "field_id": "b1_cough_2wk",
+   "pdf_label": "Coughing more than 2 weeks*",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_blood_sputum",
+   "pdf_label": "Blood in sputum*",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_fever_2wk",
+   "pdf_label": "Fever for > 2 weeks*",
+   "page": 4,
+   "score": 0.9
+  },
+  {
+   "field_id": "b1_weight_loss",
+   "pdf_label": "Loss of weight*",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_night_sweats",
+   "pdf_label": "Night Sweats*",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_anti_tb_drugs",
+   "pdf_label": "Are you currently taking anti-TB drugs**",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_family_tb",
+   "pdf_label": "Anyone in family currently suffering from TB**",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_tb_history",
+   "pdf_label": "History of TB *",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_fits",
+   "pdf_label": "History of fits",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_mouth_opening",
+   "pdf_label": "Difficulty in opening mouth",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_mouth_ulcer",
+   "pdf_label": "Ulcers/patch/growth in mouth that has not healed in two weeks",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_voice_change",
+   "pdf_label": "Any change in the tone of your voice",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_skin_patch",
+   "pdf_label": "Any patch or discoloration on skin",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_grip_difficulty",
+   "pdf_label": "Difficulty in holding objects with fingers",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b1_sensation_loss",
+   "pdf_label": "Loss of sensation for Cold/Hot objects in in palm or sole",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b2_breast_lump",
+   "pdf_label": "Lump in the breast",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b2_nipple_discharge",
+   "pdf_label": "Blood stained discharge from the nipple",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b2_breast_shape",
+   "pdf_label": "Change in shape and size of breast",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b2_bleeding_between",
+   "pdf_label": "Bleeding between periods",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b2_bleeding_menopause",
+   "pdf_label": "Bleeding after menopause",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b2_bleeding_intercourse",
+   "pdf_label": "Bleeding after intercourse",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "b2_foul_discharge",
+   "pdf_label": "Foul smelling vaginal discharge",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "c_cooking_fuel",
+   "pdf_label": "Type of Fuel used for cooking",
+   "page": 4,
+   "score": 1.0
+  },
+  {
+   "field_id": "c_occupational",
+   "pdf_label": "Occupational exposure",
+   "page": 4,
+   "score": 1.0
+  }
+ ],
+ "generated": [],
+ "unused_lexicon": [],
+ "translated": [],
+ "warnings": [],
+ "summary": {
+  "questions": 44,
+  "matched": 44,
+  "generated": 0,
+  "sections": [
+   "General Information",
+   "Personal Details",
+   "Part A: Risk Assessment",
+   "B1: Women and Men",
+   "B2: Women only",
+   "Part C: Circle all that Apply"
+  ],
+  "high_risk_above": 4
+ },
+ "source": {
+  "filename": "cbac_official.pdf",
+  "sha256": "3e8625f479eaec945041d064faf31d5a21cb56d28aa950224f5d1a6ca68e472a",
+  "page_count": 4
+ }
+}

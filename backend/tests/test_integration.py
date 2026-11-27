@@ -1,0 +1,166 @@
+"""End-to-end: complete mock CBAC session over the WebSocket -> re-ask on a wrong answer -> review edit -> PDF -> submit."""
+import json
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+os.environ["MOCK_STT_WORD_DELAY"] = "0"
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{tmp_path / 'it.db'}")
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+def login(client, username="asha", password="asha123"):
+    r = client.post("/api/auth/login", json={"username": username, "password": password})
+    assert r.status_code == 200, r.text
+    return r.json()["token"]
+
+
+def read_until(ws, types, seen, limit=200):
+    for _ in range(limit):
+        ev = ws.receive_json()
+        seen.append(ev)
+        if ev["type"] in types:
+            return ev
+    raise AssertionError(f"never got {types}")
+
+
+def test_health_and_form_without_keys(client):
+    h = client.get("/api/health").json()
+    assert h["status"] == "ok" and h["mock"] is True and h["stt"]["active"] == "mock"
+    form = client.get("/api/form").json()
+    assert len(form["fields"]) >= 40
+
+
+def test_login_rejects_bad_password(client):
+    assert client.post("/api/auth/login", json={"username": "asha", "password": "x"}).status_code == 401
+
+
+def test_full_mock_session_to_pdf_and_submit(client):
+    fixtures = client.get("/api/mock/fixtures").json()["samples"]
+    token = login(client)
+    hdr = {"Authorization": f"Bearer {token}"}
+    rid = client.post("/api/sessions", json={"lang": "mr"}, headers=hdr).json()["record_id"]
+    seen: list[dict] = []
+    wrong_sent = False
+    reask_seen = None
+
+    with client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=mr&mode=auto") as ws:
+        progress = read_until(ws, {"progress"}, seen)
+        assert progress["answered"] == 6  # general info prefilled from the ASHA profile
+        ev = read_until(ws, {"question", "done"}, seen)
+        while ev["type"] != "done":
+            fid = ev["field_id"]
+            if fid == "age" and not wrong_sent:
+                ws.send_text(json.dumps({"type": "utterance", "text": "hello"}))
+                wrong_sent = True
+                reask_seen = read_until(ws, {"reask"}, seen)
+                assert reask_seen["field_id"] == "age"
+                fail = next(e for e in seen if e["type"] == "validation_failed")
+                assert fail["issues"][0]["code"] == "invalid"
+            text = fixtures[fid]["mr"][0]
+            ws.send_text(json.dumps({"type": "utterance", "text": text}))
+            ev = read_until(ws, {"question", "done", "reask", "manual_entry"}, seen)
+            assert ev["type"] in ("question", "done"), (fid, text, ev)
+        done = ev
+
+    assert reask_seen is not None
+    assert done["issues"] == []
+    types = {e["type"] for e in seen}
+    assert {"partial_transcript", "final_transcript", "answer_extracted", "validation_failed", "reask",
+            "progress", "done"} <= types
+    last_progress = [e for e in seen if e["type"] == "progress"][-1]
+    assert last_progress["remaining"] == 0 and last_progress["percent"] == 100
+    assert done["answers"]["age"] == 52 and done["answers"]["sex"] == "F"
+    assert done["score"]["total"] >= 0
+
+    # review: edit one field (correction is logged)
+    r = client.patch(f"/api/records/{rid}", json={"answers": {"address": "House 14, Shivapur"}}, headers=hdr)
+    assert r.status_code == 200 and r.json()["answers"]["address"] == "House 14, Shivapur"
+    bad = client.patch(f"/api/records/{rid}", json={"answers": {"age": "hello"}}, headers=hdr).json()
+    assert bad["patch_errors"][0]["code"] == "invalid" and bad["answers"]["age"] == 52
+
+    try:  # the official PDF is filled with PyMuPDF (always present in Docker; may be blocked on a dev host)
+        import pymupdf
+    except ImportError:
+        pymupdf = None
+    if pymupdf:
+        pdf = client.get(f"/api/records/{rid}/pdf?token={token}")
+        assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+        doc = pymupdf.open(stream=pdf.content, filetype="pdf")
+        assert doc.page_count == 4  # the official document (cover letter + form), not a recreation
+        assert "House 14, Shivapur" in doc[2].get_text()
+
+    sub = client.post(f"/api/records/{rid}/submit", headers=hdr)
+    assert sub.status_code == 200 and sub.json()["locked"] is True
+    assert client.patch(f"/api/records/{rid}", json={"answers": {"address": "x"}}, headers=hdr).status_code == 409
+
+    # supervisor sees the record and the audit trail
+    stoken = login(client, "supervisor", "super123")
+    sh = {"Authorization": f"Bearer {stoken}"}
+    assert any(r["id"] == rid for r in client.get("/api/records", headers=sh).json())
+    actions = {a["action"] for a in client.get("/api/audit", headers=sh).json()}
+    assert {"login", "session_start", "edit", "submit"} <= actions
+    assert client.get("/api/audit", headers=hdr).status_code == 403
+
+
+def test_submit_blocked_when_incomplete(client):
+    token = login(client)
+    hdr = {"Authorization": f"Bearer {token}"}
+    rid = client.post("/api/sessions", json={"lang": "en"}, headers=hdr).json()["record_id"]
+    r = client.post(f"/api/records/{rid}/submit", headers=hdr)
+    assert r.status_code == 422
+
+
+def test_three_reasks_then_manual_entry(client):
+    token = login(client)
+    hdr = {"Authorization": f"Bearer {token}"}
+    rid = client.post("/api/sessions", json={"lang": "en"}, headers=hdr).json()["record_id"]
+    seen: list[dict] = []
+    with client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=en&mode=auto") as ws:
+        q = read_until(ws, {"question"}, seen)
+        assert q["field_id"] == "name"
+        ws.send_text(json.dumps({"type": "goto", "field_id": "age"}))
+        assert read_until(ws, {"question"}, seen)["field_id"] == "age"
+        for i in range(3):
+            ws.send_text(json.dumps({"type": "utterance", "text": "hello"}))
+            ev = read_until(ws, {"reask"}, seen)
+            assert ev["attempt"] == i + 1
+        ws.send_text(json.dumps({"type": "utterance", "text": "hello"}))
+        ev = read_until(ws, {"manual_entry"}, seen)
+        assert ev["field_id"] == "age"
+        ws.send_text(json.dumps({"type": "manual", "field_id": "age", "value": "47"}))
+        ev = read_until(ws, {"answer_extracted"}, seen)
+        assert ev["value"] == 47 and ev["method"] == "manual"
+        # low confidence -> do not extract, ask to repeat
+        nxt = read_until(ws, {"question"}, seen)
+        ws.send_text(json.dumps({"type": "utterance", "text": "[noisy] female"}))
+        ev = read_until(ws, {"reask"}, seen)
+        assert ev["kind"] == "low_confidence" and ev["field_id"] == nxt["field_id"]
+    rec = client.get(f"/api/records/{rid}", headers=hdr).json()
+    assert "manual_entry" in rec["flags"]
+
+
+def test_next_command_on_optional_field_counts_as_answered(client):
+    token = login(client)
+    hdr = {"Authorization": f"Bearer {token}"}
+    rid = client.post("/api/sessions", json={"lang": "en"}, headers=hdr).json()["record_id"]
+    seen: list[dict] = []
+    with client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=en&mode=auto") as ws:
+        read_until(ws, {"question"}, seen)
+        ws.send_text(json.dumps({"type": "goto", "field_id": "identifier"}))
+        read_until(ws, {"question"}, seen)
+        before = [e for e in seen if e["type"] == "progress"][-1]["answered"]
+        ws.send_text(json.dumps({"type": "utterance", "text": "next"}))
+        prog = read_until(ws, {"progress"}, seen)
+        assert prog["answered"] == before + 1
+        assert read_until(ws, {"question"}, seen)["field_id"] != "identifier"

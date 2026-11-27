@@ -1,0 +1,50 @@
+"""Runtime configuration. Everything is env-driven; defaults give a keyless mock demo."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+@dataclass
+class Settings:
+    ai_mode: str = field(default_factory=lambda: _env("AI_MODE", "mock").lower())
+    stt_provider: str = field(default_factory=lambda: _env("STT_PROVIDER", "mock").lower())
+    tts_provider: str = field(default_factory=lambda: _env("TTS_PROVIDER", "browser").lower())
+    llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "mock").lower())
+    sarvam_api_key: str = field(default_factory=lambda: _env("SARVAM_API_KEY"))
+    sarvam_stt_model: str = field(default_factory=lambda: _env("SARVAM_STT_MODEL", "saaras:v4"))
+    wispr_api_key: str = field(default_factory=lambda: _env("WISPR_API_KEY"))
+    llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY") or _env("ANTHROPIC_API_KEY"))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "claude-opus-5-5"))
+    database_url: str = field(default_factory=lambda: _env("DATABASE_URL", f"sqlite:///{APP_DIR.parent / 'data' / 'janwani.db'}"))
+    secret_key: str = field(default_factory=lambda: _env("SECRET_KEY", "dev-only-change-me"))
+    cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "*"))
+
+    def __post_init__(self) -> None:
+        # In mock mode, every provider is mock regardless of the other switches.
+        if self.ai_mode != "real":
+            self.ai_mode = "mock"
+            self.stt_provider = "mock"
+            self.llm_provider = "mock"
+            if self.tts_provider == "sarvam":
+                self.tts_provider = "browser"
+
+    @property
+    def mock(self) -> bool:
+        return self.ai_mode == "mock"
+
+
+settings = Settings()
+
+
+def reload_settings() -> Settings:
+    global settings
+    settings = Settings()
+    return settings

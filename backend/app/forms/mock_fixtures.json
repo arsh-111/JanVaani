@@ -1,0 +1,812 @@
+{
+ "_note": "Synthetic demo data only. '[noisy]' simulates a low-confidence recognition.",
+ "samples": {
+  "name": {
+   "mr": [
+    "माझं नाव सुनीता पाटील आहे"
+   ],
+   "hi": [
+    "मेरा नाम सुनीता पाटिल है"
+   ],
+   "en": [
+    "My name is Sunita Patil"
+   ]
+  },
+  "identifier": {
+   "mr": [
+    "नाही, आधार नंबर आत्ता नाही",
+    "आधार नंबर 1234 5678 9012"
+   ],
+   "hi": [
+    "नहीं, अभी नहीं",
+    "1234 5678 9012"
+   ],
+   "en": [
+    "skip",
+    "1234 5678 9012"
+   ]
+  },
+  "age": {
+   "mr": [
+    "मी बावन्न वर्षांची आहे",
+    "५२"
+   ],
+   "hi": [
+    "मेरी उम्र बावन साल है",
+    "52"
+   ],
+   "en": [
+    "I am fifty two years old",
+    "52"
+   ]
+  },
+  "sex": {
+   "mr": [
+    "स्त्री"
+   ],
+   "hi": [
+    "महिला"
+   ],
+   "en": [
+    "female"
+   ]
+  },
+  "health_insurance_scheme": {
+   "mr": [
+    "हो, आयुष्मान कार्ड आहे"
+   ],
+   "hi": [
+    "हाँ, आयुष्मान कार्ड है"
+   ],
+   "en": [
+    "yes, Ayushman card"
+   ]
+  },
+  "telephone": {
+   "mr": [
+    "९८७६५४३२१०",
+    "नऊ आठ सात सहा पाच चार तीन दोन एक शून्य"
+   ],
+   "hi": [
+    "9876543210"
+   ],
+   "en": [
+    "nine eight seven six five four three two one zero"
+   ]
+  },
+  "address": {
+   "mr": [
+    "माझा पत्ता घर क्रमांक १२, शिवापूर"
+   ],
+   "hi": [
+    "मेरा पता मकान नंबर 12, शिवापुर"
+   ],
+   "en": [
+    "House 12, Shivapur village"
+   ]
+  },
+  "a2_tobacco": {
+   "mr": [
+    "कधीच नाही",
+    "गुटखा",
+    "रोज गुटखा खाते"
+   ],
+   "hi": [
+    "कभी नहीं",
+    "गुटखा",
+    "रोज़ खैनी खाता हूँ"
+   ],
+   "en": [
+    "never",
+    "gutka",
+    "daily khaini"
+   ]
+  },
+  "a3_alcohol": {
+   "mr": [
+    "नाही, पीत नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "a4_waist": {
+   "mr": [
+    "कंबर ९२ सेंटीमीटर"
+   ],
+   "hi": [
+    "कमर 92 सेंटीमीटर"
+   ],
+   "en": [
+    "waist is 92 centimetres"
+   ]
+  },
+  "a5_activity": {
+   "mr": [
+    "नाही, फार चालणं होत नाही",
+    "रोज ३० मिनिटे चालते"
+   ],
+   "hi": [
+    "नहीं, ज़्यादा नहीं"
+   ],
+   "en": [
+    "no, not much"
+   ]
+  },
+  "a6_family_history": {
+   "mr": [
+    "हो, वडिलांना बीपी आहे"
+   ],
+   "hi": [
+    "हाँ, पिताजी को बीपी है"
+   ],
+   "en": [
+    "yes, my father has BP"
+   ]
+  },
+  "b1_breathless": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_cough_2wk": {
+   "mr": [
+    "हो, तीन आठवड्यांपासून खोकला आहे"
+   ],
+   "hi": [
+    "हाँ, तीन हफ्ते से खांसी है"
+   ],
+   "en": [
+    "yes, cough for three weeks"
+   ]
+  },
+  "b1_blood_sputum": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_fever_2wk": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_weight_loss": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_night_sweats": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_anti_tb_drugs": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_family_tb": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_tb_history": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_fits": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_mouth_opening": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_mouth_ulcer": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_voice_change": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_skin_patch": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_grip_difficulty": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b1_sensation_loss": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b2_breast_lump": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b2_nipple_discharge": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b2_breast_shape": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b2_bleeding_between": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b2_bleeding_menopause": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b2_bleeding_intercourse": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "b2_foul_discharge": {
+   "mr": [
+    "नाही"
+   ],
+   "hi": [
+    "नहीं"
+   ],
+   "en": [
+    "no"
+   ]
+  },
+  "c_cooking_fuel": {
+   "mr": [
+    "चुलीवर लाकूड आणि कधी गॅस"
+   ],
+   "hi": [
+    "लकड़ी और गैस"
+   ],
+   "en": [
+    "firewood and gas"
+   ]
+  },
+  "c_occupational": {
+   "mr": [
+    "नाही, असं काही नाही"
+   ],
+   "hi": [
+    "कोई नहीं"
+   ],
+   "en": [
+    "none"
+   ]
+  }
+ },
+ "wrong": {
+  "age": [
+   "hello",
+   "[noisy] बावन्न"
+  ],
+  "a4_waist": [
+   "३०० सेंटीमीटर"
+  ],
+  "telephone": [
+   "९८७६५"
+  ],
+  "a2_tobacco": [
+   "गुटखा"
+  ]
+ },
+ "demo_script": {
+  "_note": "Auto-play: each time a question (or re-ask) for a field arrives, the next utterance in its list is 'spoken'.",
+  "age": [
+   "hello",
+   "मी बावन्न वर्षांची आहे"
+  ],
+  "a2_tobacco": [
+   "गुटखा",
+   "कधी कधी, आधी जास्त खायचे"
+  ],
+  "a4_waist": [
+   "३०० सेंटीमीटर",
+   "कंबर ९२ सेंटीमीटर"
+  ]
+ },
+ "mixed": {
+  "_note": "Code-mixed / language-switching utterances (Marathi, Hindi, English, romanised).",
+  "name": [
+   "My name is सुनीता पाटील",
+   "मेरा नाम Sunita Patil है"
+  ],
+  "age": [
+   "मेरी age 52 years है",
+   "माझं वय fifty two आहे",
+   "meri umar 52 saal hai"
+  ],
+  "sex": [
+   "female आहे",
+   "मैं महिला हूँ"
+  ],
+  "health_insurance_scheme": [
+   "haan, Ayushman card है",
+   "हो, card आहे"
+  ],
+  "telephone": [
+   "mobile number 98765 43210",
+   "नौ आठ सात छह पांच चार तीन दो एक शून्य"
+  ],
+  "a2_tobacco": [
+   "daily गुटखा खाता हूँ",
+   "never, कधीच नाही"
+  ],
+  "a3_alcohol": [
+   "नहीं, I don't drink",
+   "no, पीत नाही"
+  ],
+  "a4_waist": [
+   "waist 92 cm है",
+   "कमर बानवे सेंटीमीटर"
+  ],
+  "a5_activity": [
+   "हाँ, daily 30 minutes walk करती हूँ",
+   "नाही, not much"
+  ],
+  "a6_family_history": [
+   "हाँ, पिताजी को sugar है",
+   "yes, वडिलांना BP आहे"
+  ],
+  "b1_cough_2wk": [
+   "हाँ, तीन हफ्ते से खांसी है",
+   "yes, three weeks cough आहे"
+  ],
+  "c_cooking_fuel": [
+   "लकड़ी and gas",
+   "firewood आणि गॅस"
+  ],
+  "c_occupational": [
+   "no, कुछ नहीं",
+   "none, काही नाही"
+  ],
+  "b1_breathless": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_blood_sputum": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_fever_2wk": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_weight_loss": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_night_sweats": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_anti_tb_drugs": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_family_tb": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_tb_history": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_fits": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_mouth_opening": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_mouth_ulcer": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_voice_change": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_skin_patch": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_grip_difficulty": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b1_sensation_loss": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b2_breast_lump": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b2_nipple_discharge": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b2_breast_shape": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b2_bleeding_between": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b2_bleeding_menopause": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b2_bleeding_intercourse": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ],
+  "b2_foul_discharge": [
+   "nahi",
+   "no, नहीं",
+   "नाही, never"
+  ]
+ },
+ "asha": {
+  "_note": "Manual (listen) mode: how an ASHA might actually ask, paraphrased, per language.",
+  "name": {
+   "mr": [
+    "तुमचं नाव काय?"
+   ],
+   "hi": [
+    "आपका नाम क्या है?"
+   ],
+   "en": [
+    "What is your name?"
+   ]
+  },
+  "identifier": {
+   "mr": [
+    "आधार कार्ड नंबर आहे का?"
+   ],
+   "hi": [
+    "आधार नंबर है क्या?"
+   ],
+   "en": [
+    "Do you have an Aadhaar number?"
+   ]
+  },
+  "age": {
+   "mr": [
+    "तुमचं वय किती?"
+   ],
+   "hi": [
+    "आपकी उम्र कितनी है?"
+   ],
+   "en": [
+    "How old are you?"
+   ]
+  },
+  "sex": {
+   "mr": [
+    "लिंग काय लिहू? स्त्री का?"
+   ],
+   "hi": [
+    "लिंग क्या लिखूं?"
+   ],
+   "en": [
+    "Should I write female?"
+   ]
+  },
+  "health_insurance_scheme": {
+   "mr": [
+    "आयुष्मान कार्ड आहे का?"
+   ],
+   "hi": [
+    "आयुष्मान कार्ड है क्या?"
+   ],
+   "en": [
+    "Do you have any health insurance?"
+   ]
+  },
+  "telephone": {
+   "mr": [
+    "तुमचा मोबाईल नंबर सांगा"
+   ],
+   "hi": [
+    "अपना मोबाइल नंबर बताइए"
+   ],
+   "en": [
+    "Tell me your mobile number"
+   ]
+  },
+  "address": {
+   "mr": [
+    "तुमचा पत्ता काय?"
+   ],
+   "hi": [
+    "आपका पता क्या है?"
+   ],
+   "en": [
+    "What is your address?"
+   ]
+  },
+  "a2_tobacco": {
+   "mr": [
+    "बिडी, तंबाखू, गुटखा खाता का?"
+   ],
+   "hi": [
+    "बीड़ी, तंबाकू, गुटखा लेते हैं क्या?"
+   ],
+   "en": [
+    "Do you smoke or chew tobacco?"
+   ]
+  },
+  "a3_alcohol": {
+   "mr": [
+    "रोज दारू पिता का?"
+   ],
+   "hi": [
+    "रोज़ शराब पीते हैं क्या?"
+   ],
+   "en": [
+    "Do you drink alcohol every day?"
+   ]
+  },
+  "a4_waist": {
+   "mr": [
+    "कंबरेचा घेर किती आला?"
+   ],
+   "hi": [
+    "कमर का माप कितना है?"
+   ],
+   "en": [
+    "What is the waist measurement?"
+   ]
+  },
+  "a5_activity": {
+   "mr": [
+    "आठवड्यात किती व्यायाम करता?"
+   ],
+   "hi": [
+    "हफ्ते में कितनी कसरत करते हैं?"
+   ],
+   "en": [
+    "How much exercise do you do in a week?"
+   ]
+  },
+  "a6_family_history": {
+   "mr": [
+    "घरात कोणाला बीपी, शुगर आहे का?"
+   ],
+   "hi": [
+    "घर में किसी को बीपी या शुगर है क्या?"
+   ],
+   "en": [
+    "Does anyone in your family have BP or diabetes?"
+   ]
+  },
+  "b1_breathless": {
+   "mr": [
+    "दम लागतो का?"
+   ],
+   "hi": [
+    "सांस फूलती है क्या?"
+   ],
+   "en": [
+    "Do you get breathless?"
+   ]
+  },
+  "b1_cough_2wk": {
+   "mr": [
+    "खोकला आहे का? किती दिवसांपासून?"
+   ],
+   "hi": [
+    "खांसी है क्या?"
+   ],
+   "en": [
+    "Do you have a cough?"
+   ]
+  },
+  "b1_fever_2wk": {
+   "mr": [
+    "ताप येतो का?"
+   ],
+   "hi": [
+    "बुखार आता है क्या?"
+   ],
+   "en": [
+    "Do you get fever?"
+   ]
+  },
+  "b1_night_sweats": {
+   "mr": [
+    "रात्री घाम येतो का?"
+   ],
+   "hi": [
+    "रात को पसीना आता है क्या?"
+   ],
+   "en": [
+    "Do you sweat at night?"
+   ]
+  },
+  "c_cooking_fuel": {
+   "mr": [
+    "स्वयंपाकाला काय वापरता?"
+   ],
+   "hi": [
+    "खाना किस पर बनाते हैं?"
+   ],
+   "en": [
+    "What do you use for cooking?"
+   ]
+  }
+ }
+}

@@ -1,0 +1,1833 @@
+{
+ "_about": "Translation memory, not the questionnaire. Questions come from the official PDF (app/pdfform); each PDF question is matched to the closest concept here for its stable id, spoken mr/hi/en prompts, synonyms and validation.",
+ "form_id": "cbac",
+ "version": "2018-ncd-tb",
+ "title": {
+  "en": "Community Based Assessment Checklist (CBAC) for Early Detection of NCDs and TB",
+  "hi": "एनसीडी और टीबी की शीघ्र पहचान के लिए समुदाय आधारित मूल्यांकन चेकलिस्ट (CBAC)",
+  "mr": "असंसर्गजन्य आजार व क्षयरोग लवकर ओळखण्यासाठी समुदाय आधारित मूल्यांकन तपासणी सूची (CBAC)"
+ },
+ "sections": [
+  {
+   "id": "general",
+   "title": {
+    "en": "General Information",
+    "hi": "सामान्य जानकारी",
+    "mr": "सामान्य माहिती"
+   },
+   "match": [
+    "general information",
+    "general details"
+   ]
+  },
+  {
+   "id": "personal",
+   "title": {
+    "en": "Personal Details",
+    "hi": "व्यक्तिगत विवरण",
+    "mr": "वैयक्तिक तपशील"
+   },
+   "match": [
+    "personal details",
+    "personal information"
+   ]
+  },
+  {
+   "id": "A",
+   "title": {
+    "en": "Part A: Risk Assessment",
+    "hi": "भाग A: जोखिम मूल्यांकन",
+    "mr": "भाग A: जोखीम मूल्यांकन"
+   },
+   "match": [
+    "part a",
+    "risk assessment"
+   ]
+  },
+  {
+   "id": "B1",
+   "title": {
+    "en": "Part B1: Early Detection (all)",
+    "hi": "भाग B1: शीघ्र पहचान (सभी)",
+    "mr": "भाग B1: लवकर निदान (सर्व)"
+   },
+   "match": [
+    "b1",
+    "women and men"
+   ]
+  },
+  {
+   "id": "B2",
+   "title": {
+    "en": "Part B2: Women only",
+    "hi": "भाग B2: केवल महिलाएँ",
+    "mr": "भाग B2: फक्त महिला"
+   },
+   "match": [
+    "b2",
+    "women only"
+   ]
+  },
+  {
+   "id": "C",
+   "title": {
+    "en": "Part C: Risk factors for COPD",
+    "hi": "भाग C: सीओपीडी के जोखिम कारक",
+    "mr": "भाग C: सीओपीडी जोखीम घटक"
+   },
+   "match": [
+    "part c"
+   ]
+  }
+ ],
+ "option_sets": {
+  "yes_no": [
+   {
+    "value": "Y",
+    "score": 0,
+    "label": {
+     "en": "Yes",
+     "hi": "हाँ",
+     "mr": "हो"
+    },
+    "synonyms": {
+     "mr": [
+      "हो",
+      "होय",
+      "हां",
+      "*आहे",
+      "*होता",
+      "*होती",
+      "*होते",
+      "*येते",
+      "*येतो",
+      "*जाणवते",
+      "हो आहे",
+      "हो ना"
+     ],
+     "hi": [
+      "हाँ",
+      "हां",
+      "हा",
+      "जी हाँ",
+      "जी हां",
+      "*है",
+      "*था",
+      "*थी",
+      "*होता है",
+      "बिल्कुल"
+     ],
+     "en": [
+      "yes",
+      "yeah",
+      "yep",
+      "haan",
+      "han",
+      "ho",
+      "hoy",
+      "true",
+      "correct",
+      "sure",
+      "*have",
+      "*has",
+      "*aahe",
+      "*ahe",
+      "*hai",
+      "haa",
+      "hoy na"
+     ]
+    }
+   },
+   {
+    "value": "N",
+    "score": 0,
+    "label": {
+     "en": "No",
+     "hi": "नहीं",
+     "mr": "नाही"
+    },
+    "synonyms": {
+     "mr": [
+      "नाही",
+      "नाय",
+      "कधीच नाही",
+      "अजिबात नाही",
+      "नको"
+     ],
+     "hi": [
+      "नहीं",
+      "नही",
+      "ना",
+      "जी नहीं",
+      "बिल्कुल नहीं",
+      "कभी नहीं"
+     ],
+     "en": [
+      "no",
+      "nope",
+      "nahi",
+      "nahin",
+      "nai",
+      "not",
+      "never",
+      "none",
+      "false",
+      "naahi",
+      "nako",
+      "naa",
+      "nahi hai",
+      "nahi aahe"
+     ]
+    }
+   }
+  ]
+ },
+ "commands": {
+  "next": {
+   "mr": [
+    "पुढचा",
+    "पुढचे",
+    "पुढील",
+    "पुढे"
+   ],
+   "hi": [
+    "अगला",
+    "आगे",
+    "अगले"
+   ],
+   "en": [
+    "next",
+    "skip",
+    "move on"
+   ]
+  },
+  "repeat": {
+   "mr": [
+    "पुन्हा विचारा",
+    "परत विचारा"
+   ],
+   "hi": [
+    "फिर से पूछो",
+    "दोबारा पूछो"
+   ],
+   "en": [
+    "repeat",
+    "say again"
+   ]
+  }
+ },
+ "fields": [
+  {
+   "id": "asha_name",
+   "section": "general",
+   "type": "text",
+   "required": true,
+   "prefill": "user.name",
+   "label": {
+    "en": "Name of ASHA",
+    "hi": "आशा का नाम",
+    "mr": "आशाचे नाव"
+   },
+   "prompts": {
+    "en": "What is the ASHA worker's name?",
+    "hi": "आशा कार्यकर्ता का नाम क्या है?",
+    "mr": "आशा कार्यकर्तीचे नाव काय आहे?"
+   },
+   "validation": {
+    "min_length": 2,
+    "max_length": 80
+   }
+  },
+  {
+   "id": "village",
+   "section": "general",
+   "type": "text",
+   "required": true,
+   "prefill": "user.village",
+   "label": {
+    "en": "Village/Ward",
+    "hi": "गाँव/वार्ड",
+    "mr": "गाव/वार्ड"
+   },
+   "prompts": {
+    "en": "Which village or ward is this?",
+    "hi": "यह कौन सा गाँव या वार्ड है?",
+    "mr": "हे कोणते गाव किंवा वार्ड आहे?"
+   },
+   "validation": {
+    "min_length": 2,
+    "max_length": 80
+   }
+  },
+  {
+   "id": "mpw_anm_name",
+   "section": "general",
+   "type": "text",
+   "required": true,
+   "prefill": "user.mpw_anm_name",
+   "label": {
+    "en": "Name of MPW/ANM",
+    "hi": "एमपीडब्ल्यू/एएनएम का नाम",
+    "mr": "एमपीडब्ल्यू/एएनएमचे नाव"
+   },
+   "prompts": {
+    "en": "What is the name of the MPW or ANM?",
+    "hi": "एमपीडब्ल्यू या एएनएम का नाम क्या है?",
+    "mr": "एमपीडब्ल्यू किंवा एएनएमचे नाव काय आहे?"
+   },
+   "validation": {
+    "min_length": 2,
+    "max_length": 80
+   }
+  },
+  {
+   "id": "sub_centre",
+   "section": "general",
+   "type": "text",
+   "required": true,
+   "prefill": "user.sub_centre",
+   "label": {
+    "en": "Sub Centre",
+    "hi": "उप केंद्र",
+    "mr": "उपकेंद्र"
+   },
+   "prompts": {
+    "en": "Which sub centre?",
+    "hi": "कौन सा उप केंद्र?",
+    "mr": "कोणते उपकेंद्र?"
+   },
+   "validation": {
+    "min_length": 2,
+    "max_length": 80
+   }
+  },
+  {
+   "id": "phc",
+   "section": "general",
+   "type": "text",
+   "required": true,
+   "prefill": "user.phc",
+   "label": {
+    "en": "PHC",
+    "hi": "प्राथमिक स्वास्थ्य केंद्र",
+    "mr": "प्राथमिक आरोग्य केंद्र"
+   },
+   "prompts": {
+    "en": "Which PHC?",
+    "hi": "कौन सा प्राथमिक स्वास्थ्य केंद्र?",
+    "mr": "कोणते प्राथमिक आरोग्य केंद्र?"
+   },
+   "validation": {
+    "min_length": 2,
+    "max_length": 80
+   }
+  },
+  {
+   "id": "date",
+   "section": "general",
+   "type": "date",
+   "required": true,
+   "prefill": "today",
+   "label": {
+    "en": "Date",
+    "hi": "दिनांक",
+    "mr": "दिनांक"
+   },
+   "prompts": {
+    "en": "What is today's date?",
+    "hi": "आज की तारीख क्या है?",
+    "mr": "आजची तारीख काय आहे?"
+   }
+  },
+  {
+   "id": "name",
+   "section": "personal",
+   "type": "text",
+   "required": true,
+   "label": {
+    "en": "Name",
+    "hi": "नाम",
+    "mr": "नाव"
+   },
+   "prompts": {
+    "en": "What is your full name?",
+    "hi": "आपका पूरा नाम क्या है?",
+    "mr": "तुमचे पूर्ण नाव काय आहे?"
+   },
+   "strip_phrases": {
+    "mr": [
+     "माझे नाव",
+     "माझं नाव",
+     "नाव",
+     "आहे"
+    ],
+    "hi": [
+     "मेरा नाम",
+     "नाम",
+     "है"
+    ],
+    "en": [
+     "my name is",
+     "i am",
+     "name is",
+     "this is",
+     "mazha naav",
+     "maza naav",
+     "majha naav",
+     "mazha nav",
+     "maza nav",
+     "mera naam",
+     "naav",
+     "naam"
+    ]
+   },
+   "validation": {
+    "min_length": 2,
+    "max_length": 80
+   }
+  },
+  {
+   "id": "identifier",
+   "section": "personal",
+   "type": "identifier",
+   "required": false,
+   "sensitive": true,
+   "label": {
+    "en": "Identifier (Aadhaar/UID/Voter ID)",
+    "hi": "पहचान (आधार/यूआईडी/मतदाता पहचान पत्र)",
+    "mr": "ओळख (आधार/यूआयडी/मतदार ओळखपत्र)"
+   },
+   "prompts": {
+    "en": "Do you have an Aadhaar or Voter ID number? You may skip this.",
+    "hi": "क्या आपके पास आधार या मतदाता पहचान संख्या है? चाहें तो छोड़ सकते हैं।",
+    "mr": "तुमचा आधार किंवा मतदार ओळखपत्र क्रमांक आहे का? हवे असल्यास वगळू शकता."
+   }
+  },
+  {
+   "id": "age",
+   "section": "personal",
+   "type": "int",
+   "required": true,
+   "label": {
+    "en": "Age",
+    "hi": "आयु",
+    "mr": "वय"
+   },
+   "prompts": {
+    "en": "What is your age in completed years?",
+    "hi": "आपकी उम्र कितने पूरे साल है?",
+    "mr": "तुमचे वय किती पूर्ण वर्षे आहे?"
+   },
+   "validation": {
+    "min": 0,
+    "max": 110,
+    "warn_below": 30
+   }
+  },
+  {
+   "id": "sex",
+   "section": "personal",
+   "type": "choice",
+   "required": true,
+   "label": {
+    "en": "Sex",
+    "hi": "लिंग",
+    "mr": "लिंग"
+   },
+   "prompts": {
+    "en": "Sex: female, male or other?",
+    "hi": "लिंग: महिला, पुरुष या अन्य?",
+    "mr": "लिंग: स्त्री, पुरुष की इतर?"
+   },
+   "options": [
+    {
+     "value": "F",
+     "score": 0,
+     "label": {
+      "en": "Female",
+      "hi": "महिला",
+      "mr": "स्त्री"
+     },
+     "synonyms": {
+      "mr": [
+       "स्त्री",
+       "महिला",
+       "बाई",
+       "मुलगी"
+      ],
+      "hi": [
+       "महिला",
+       "औरत",
+       "स्त्री",
+       "लड़की"
+      ],
+      "en": [
+       "female",
+       "woman",
+       "lady",
+       "f",
+       "girl"
+      ]
+     }
+    },
+    {
+     "value": "M",
+     "score": 0,
+     "label": {
+      "en": "Male",
+      "hi": "पुरुष",
+      "mr": "पुरुष"
+     },
+     "synonyms": {
+      "mr": [
+       "पुरुष",
+       "माणूस",
+       "मुलगा"
+      ],
+      "hi": [
+       "पुरुष",
+       "आदमी",
+       "मर्द",
+       "लड़का"
+      ],
+      "en": [
+       "male",
+       "man",
+       "m",
+       "boy",
+       "gent"
+      ]
+     }
+    },
+    {
+     "value": "O",
+     "score": 0,
+     "label": {
+      "en": "Other",
+      "hi": "अन्य",
+      "mr": "इतर"
+     },
+     "synonyms": {
+      "mr": [
+       "इतर",
+       "तृतीयपंथी"
+      ],
+      "hi": [
+       "अन्य",
+       "दूसरा",
+       "किन्नर"
+      ],
+      "en": [
+       "other",
+       "transgender",
+       "third gender"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "health_insurance_scheme",
+   "section": "personal",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "Any health insurance scheme",
+    "hi": "कोई स्वास्थ्य बीमा योजना",
+    "mr": "कोणतीही आरोग्य विमा योजना"
+   },
+   "prompts": {
+    "en": "Are you covered by any health insurance scheme?",
+    "hi": "क्या आप किसी स्वास्थ्य बीमा योजना में शामिल हैं?",
+    "mr": "तुम्ही कोणत्याही आरोग्य विमा योजनेत आहात का?"
+   }
+  },
+  {
+   "id": "telephone",
+   "section": "personal",
+   "type": "phone",
+   "required": true,
+   "label": {
+    "en": "Telephone No.",
+    "hi": "टेलीफोन नंबर",
+    "mr": "दूरध्वनी क्रमांक"
+   },
+   "prompts": {
+    "en": "What is your 10 digit mobile number?",
+    "hi": "आपका 10 अंकों का मोबाइल नंबर क्या है?",
+    "mr": "तुमचा 10 अंकी मोबाईल नंबर काय आहे?"
+   },
+   "validation": {
+    "pattern": "^[6-9][0-9]{9}$"
+   }
+  },
+  {
+   "id": "address",
+   "section": "personal",
+   "type": "text",
+   "required": true,
+   "label": {
+    "en": "Address",
+    "hi": "पता",
+    "mr": "पत्ता"
+   },
+   "prompts": {
+    "en": "What is your address?",
+    "hi": "आपका पता क्या है?",
+    "mr": "तुमचा पत्ता काय आहे?"
+   },
+   "strip_phrases": {
+    "mr": [
+     "माझा पत्ता",
+     "पत्ता",
+     "आहे"
+    ],
+    "hi": [
+     "मेरा पता",
+     "पता",
+     "है"
+    ],
+    "en": [
+     "my address is",
+     "address is",
+     "i live at",
+     "mazha patta",
+     "maza patta",
+     "mera pata"
+    ]
+   },
+   "validation": {
+    "min_length": 3,
+    "max_length": 200
+   }
+  },
+  {
+   "id": "a1_age",
+   "section": "A",
+   "type": "derived",
+   "derived_from": "age",
+   "required": false,
+   "scored": true,
+   "label": {
+    "en": "A1. Age (completed years)",
+    "hi": "A1. आयु (पूरे वर्ष)",
+    "mr": "A1. वय (पूर्ण वर्षे)"
+   },
+   "prompts": {
+    "en": "What is your age (complete years)?",
+    "hi": "आपकी उम्र (पूरे वर्ष) क्या है?",
+    "mr": "तुमचे वय (पूर्ण वर्षे) किती आहे?"
+   },
+   "bands": [
+    {
+     "min": 0,
+     "max": 29,
+     "score": 0,
+     "label": "<30"
+    },
+    {
+     "min": 30,
+     "max": 39,
+     "score": 0,
+     "label": "30-39"
+    },
+    {
+     "min": 40,
+     "max": 49,
+     "score": 1,
+     "label": "40-49"
+    },
+    {
+     "min": 50,
+     "max": 200,
+     "score": 2,
+     "label": ">=50"
+    }
+   ]
+  },
+  {
+   "id": "a2_tobacco",
+   "section": "A",
+   "type": "choice",
+   "required": true,
+   "scored": true,
+   "label": {
+    "en": "A2. Smoke or smokeless products (gutka, khaini)",
+    "hi": "A2. धूम्रपान या धुआँ रहित उत्पाद (गुटखा, खैनी)",
+    "mr": "A2. धूम्रपान किंवा धूररहित तंबाखू (गुटखा, खैनी)"
+   },
+   "prompts": {
+    "en": "Do you smoke or consume smokeless products such as gutka or khaini?",
+    "hi": "क्या आप धूम्रपान करते हैं या गुटखा, खैनी जैसे धुआँ रहित उत्पाद खाते हैं?",
+    "mr": "तुम्ही धूम्रपान करता का किंवा गुटखा, खैनी सारखी तंबाखू खाता का?"
+   },
+   "qualifiers": {
+    "smokeless": {
+     "mr": [
+      "गुटखा",
+      "खैनी",
+      "तंबाखू",
+      "मिश्री",
+      "मावा",
+      "खर्रा"
+     ],
+     "hi": [
+      "गुटखा",
+      "खैनी",
+      "तंबाकू",
+      "पान मसाला",
+      "जर्दा"
+     ],
+     "en": [
+      "gutka",
+      "gutkha",
+      "khaini",
+      "tobacco",
+      "zarda",
+      "chewing"
+     ]
+    },
+    "smoke": {
+     "mr": [
+      "बिडी",
+      "विडी",
+      "सिगारेट",
+      "चिलीम"
+     ],
+     "hi": [
+      "बीड़ी",
+      "बीडी",
+      "सिगरेट",
+      "हुक्का"
+     ],
+     "en": [
+      "bidi",
+      "beedi",
+      "cigarette",
+      "smoke",
+      "hookah"
+     ]
+    }
+   },
+   "qualifier_implies_use": true,
+   "options": [
+    {
+     "value": "never",
+     "score": 0,
+     "label": {
+      "en": "Never",
+      "hi": "कभी नहीं",
+      "mr": "कधीच नाही"
+     },
+     "synonyms": {
+      "mr": [
+       "कधीच नाही",
+       "कधी नाही",
+       "नाही",
+       "अजिबात नाही",
+       "नाय"
+      ],
+      "hi": [
+       "कभी नहीं",
+       "नहीं",
+       "नही",
+       "बिल्कुल नहीं"
+      ],
+      "en": [
+       "never",
+       "no",
+       "nahi",
+       "not at all",
+       "none"
+      ]
+     }
+    },
+    {
+     "value": "past_or_sometimes",
+     "score": 1,
+     "label": {
+      "en": "Used to consume in the past / Sometimes now",
+      "hi": "पहले लेते थे / कभी-कभी अब",
+      "mr": "पूर्वी घेत होतो / कधीकधी आता"
+     },
+     "synonyms": {
+      "mr": [
+       "कधीकधी",
+       "कधी कधी",
+       "पूर्वी",
+       "आधी",
+       "सोडले",
+       "सोडली",
+       "क्वचित"
+      ],
+      "hi": [
+       "कभी कभी",
+       "कभी-कभी",
+       "पहले",
+       "छोड़ दिया",
+       "छोड़ दी",
+       "कभी कभार"
+      ],
+      "en": [
+       "sometimes",
+       "past",
+       "occasionally",
+       "used to",
+       "quit",
+       "rarely",
+       "earlier"
+      ]
+     }
+    },
+    {
+     "value": "daily",
+     "score": 2,
+     "label": {
+      "en": "Daily",
+      "hi": "रोज़",
+      "mr": "दररोज"
+     },
+     "synonyms": {
+      "mr": [
+       "रोज",
+       "दररोज",
+       "रोजच",
+       "दिवसातून",
+       "नेहमी"
+      ],
+      "hi": [
+       "रोज़",
+       "रोज",
+       "हर दिन",
+       "रोजाना",
+       "रोज़ाना",
+       "हमेशा"
+      ],
+      "en": [
+       "daily",
+       "every day",
+       "everyday",
+       "roj",
+       "always",
+       "regularly"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "a3_alcohol",
+   "section": "A",
+   "type": "yesno",
+   "required": true,
+   "scored": true,
+   "options_ref": "yes_no",
+   "score_map": {
+    "Y": 1,
+    "N": 0
+   },
+   "label": {
+    "en": "A3. Consume alcohol daily",
+    "hi": "A3. रोज़ शराब का सेवन",
+    "mr": "A3. दररोज दारूचे सेवन"
+   },
+   "prompts": {
+    "en": "Do you consume alcohol daily?",
+    "hi": "क्या आप रोज़ शराब पीते हैं?",
+    "mr": "तुम्ही दररोज दारू पिता का?"
+   },
+   "extra_synonyms": {
+    "Y": {
+     "mr": [
+      "रोज",
+      "दररोज",
+      "*पितो",
+      "*पिते"
+     ],
+     "hi": [
+      "रोज़",
+      "रोज",
+      "*पीता हूँ",
+      "*पीता हूं"
+     ],
+     "en": [
+      "daily",
+      "every day"
+     ]
+    },
+    "N": {
+     "mr": [
+      "पीत नाही",
+      "कधीकधी"
+     ],
+     "hi": [
+      "नहीं पीता",
+      "कभी कभी"
+     ],
+     "en": [
+      "occasionally",
+      "sometimes",
+      "don't drink"
+     ]
+    }
+   }
+  },
+  {
+   "id": "a4_waist",
+   "section": "A",
+   "type": "number",
+   "required": true,
+   "scored": true,
+   "unit": "cm",
+   "label": {
+    "en": "A4. Measurement of waist (cm)",
+    "hi": "A4. कमर का माप (सेमी)",
+    "mr": "A4. कंबरेचा घेर (सेमी)"
+   },
+   "prompts": {
+    "en": "What is the waist measurement in centimetres?",
+    "hi": "कमर का माप कितने सेंटीमीटर है?",
+    "mr": "कंबरेचा घेर किती सेंटीमीटर आहे?"
+   },
+   "validation": {
+    "min": 40,
+    "max": 200
+   },
+   "bands_by_sex": {
+    "F": [
+     {
+      "max": 80,
+      "score": 0,
+      "label": "<=80"
+     },
+     {
+      "max": 90,
+      "score": 1,
+      "label": "81-90"
+     },
+     {
+      "max": 999,
+      "score": 2,
+      "label": ">90"
+     }
+    ],
+    "M": [
+     {
+      "max": 90,
+      "score": 0,
+      "label": "<=90"
+     },
+     {
+      "max": 100,
+      "score": 1,
+      "label": "91-100"
+     },
+     {
+      "max": 999,
+      "score": 2,
+      "label": ">100"
+     }
+    ],
+    "O": [
+     {
+      "max": 90,
+      "score": 0,
+      "label": "<=90"
+     },
+     {
+      "max": 100,
+      "score": 1,
+      "label": "91-100"
+     },
+     {
+      "max": 999,
+      "score": 2,
+      "label": ">100"
+     }
+    ]
+   }
+  },
+  {
+   "id": "a5_activity",
+   "section": "A",
+   "type": "choice",
+   "required": true,
+   "scored": true,
+   "numeric_threshold": {
+    "value": 150,
+    "gte": "ge150",
+    "lt": "lt150"
+   },
+   "label": {
+    "en": "A5. Physical activity of at least 150 minutes per week",
+    "hi": "A5. प्रति सप्ताह कम से कम 150 मिनट शारीरिक गतिविधि",
+    "mr": "A5. आठवड्यात किमान 150 मिनिटे शारीरिक हालचाल"
+   },
+   "prompts": {
+    "en": "Do you undertake any physical activities for a minimum of 150 minutes in a week?",
+    "hi": "क्या आप सप्ताह में कम से कम 150 मिनट शारीरिक गतिविधि करते हैं?",
+    "mr": "तुम्ही आठवड्यातून किमान 150 मिनिटे शारीरिक हालचाल किंवा व्यायाम करता का?"
+   },
+   "options": [
+    {
+     "value": "ge150",
+     "score": 0,
+     "label": {
+      "en": "At least 150 minutes a week",
+      "hi": "कम से कम 150 मिनट",
+      "mr": "किमान 150 मिनिटे"
+     },
+     "synonyms": {
+      "mr": [
+       "हो",
+       "होय",
+       "करतो",
+       "करते",
+       "रोज चालतो",
+       "रोज चालते",
+       "शेतात काम"
+      ],
+      "hi": [
+       "हाँ",
+       "हां",
+       "करता हूँ",
+       "करती हूँ",
+       "रोज़ चलता"
+      ],
+      "en": [
+       "yes",
+       "yeah",
+       "haan",
+       "i do",
+       "regularly",
+       "every day"
+      ]
+     }
+    },
+    {
+     "value": "lt150",
+     "score": 1,
+     "label": {
+      "en": "Less than 150 minutes a week",
+      "hi": "150 मिनट से कम",
+      "mr": "150 मिनिटांपेक्षा कमी"
+     },
+     "synonyms": {
+      "mr": [
+       "नाही",
+       "कमी",
+       "जास्त नाही",
+       "नाय"
+      ],
+      "hi": [
+       "नहीं",
+       "नही",
+       "कम",
+       "ज़्यादा नहीं"
+      ],
+      "en": [
+       "no",
+       "less",
+       "not much",
+       "nahi",
+       "rarely"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "a6_family_history",
+   "section": "A",
+   "type": "yesno",
+   "required": true,
+   "scored": true,
+   "options_ref": "yes_no",
+   "score_map": {
+    "Y": 2,
+    "N": 0
+   },
+   "label": {
+    "en": "A6. Family history (parents/siblings) of high BP, diabetes or heart disease",
+    "hi": "A6. परिवार (माता-पिता/भाई-बहन) में उच्च रक्तचाप, मधुमेह या हृदय रोग",
+    "mr": "A6. कुटुंबात (आई-वडील/भावंडे) उच्च रक्तदाब, मधुमेह किंवा हृदयविकार"
+   },
+   "prompts": {
+    "en": "Does anyone in your family (parents or siblings) have high blood pressure, diabetes or heart disease?",
+    "hi": "क्या आपके परिवार में (माता-पिता या भाई-बहन) किसी को उच्च रक्तचाप, मधुमेह या हृदय रोग है?",
+    "mr": "तुमच्या कुटुंबात (आई-वडील किंवा भावंडे) कोणाला उच्च रक्तदाब, मधुमेह किंवा हृदयविकार आहे का?"
+   },
+   "extra_synonyms": {
+    "Y": {
+     "mr": [
+      "*बीपी",
+      "*शुगर",
+      "*मधुमेह",
+      "*डायबिटीज"
+     ],
+     "hi": [
+      "*बीपी",
+      "*शुगर",
+      "*डायबिटीज"
+     ],
+     "en": [
+      "*bp",
+      "*sugar",
+      "*diabetes",
+      "*heart"
+     ]
+    }
+   }
+  },
+  {
+   "id": "b1_breathless",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "Shortness of breath (difficulty in breathing)",
+    "hi": "सांस फूलना (सांस लेने में तकलीफ)",
+    "mr": "दम लागणे (श्वास घेण्यास त्रास)"
+   },
+   "prompts": {
+    "en": "Do you have shortness of breath or difficulty in breathing?",
+    "hi": "क्या आपको सांस फूलने या सांस लेने में तकलीफ होती है?",
+    "mr": "तुम्हाला दम लागतो का किंवा श्वास घेण्यास त्रास होतो का?"
+   }
+  },
+  {
+   "id": "b1_cough_2wk",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "flags": [
+    "tb_star"
+   ],
+   "label": {
+    "en": "Coughing more than 2 weeks*",
+    "hi": "2 सप्ताह से अधिक खांसी*",
+    "mr": "2 आठवड्यांपेक्षा जास्त खोकला*"
+   },
+   "prompts": {
+    "en": "Have you been coughing for more than 2 weeks?",
+    "hi": "क्या आपको 2 सप्ताह से अधिक समय से खांसी है?",
+    "mr": "तुम्हाला 2 आठवड्यांपेक्षा जास्त खोकला आहे का?"
+   }
+  },
+  {
+   "id": "b1_blood_sputum",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "flags": [
+    "tb_star"
+   ],
+   "label": {
+    "en": "Blood in sputum*",
+    "hi": "बलगम में खून*",
+    "mr": "थुंकीत रक्त*"
+   },
+   "prompts": {
+    "en": "Is there blood in your sputum?",
+    "hi": "क्या बलगम में खून आता है?",
+    "mr": "थुंकीत रक्त येते का?"
+   }
+  },
+  {
+   "id": "b1_fever_2wk",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "flags": [
+    "tb_star"
+   ],
+   "label": {
+    "en": "Fever for more than 2 weeks*",
+    "hi": "2 सप्ताह से अधिक बुखार*",
+    "mr": "2 आठवड्यांपेक्षा जास्त ताप*"
+   },
+   "prompts": {
+    "en": "Have you had fever for more than 2 weeks?",
+    "hi": "क्या आपको 2 सप्ताह से अधिक समय से बुखार है?",
+    "mr": "तुम्हाला 2 आठवड्यांपेक्षा जास्त ताप आहे का?"
+   }
+  },
+  {
+   "id": "b1_weight_loss",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "flags": [
+    "tb_star"
+   ],
+   "label": {
+    "en": "Loss of weight*",
+    "hi": "वज़न कम होना*",
+    "mr": "वजन कमी होणे*"
+   },
+   "prompts": {
+    "en": "Have you lost weight recently?",
+    "hi": "क्या हाल में आपका वज़न कम हुआ है?",
+    "mr": "अलीकडे तुमचे वजन कमी झाले आहे का?"
+   }
+  },
+  {
+   "id": "b1_night_sweats",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "flags": [
+    "tb_star"
+   ],
+   "label": {
+    "en": "Night sweats*",
+    "hi": "रात में पसीना आना*",
+    "mr": "रात्री घाम येणे*"
+   },
+   "prompts": {
+    "en": "Do you have night sweats?",
+    "hi": "क्या आपको रात में पसीना आता है?",
+    "mr": "तुम्हाला रात्री घाम येतो का?"
+   }
+  },
+  {
+   "id": "b1_anti_tb_drugs",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "flags": [
+    "tb_dstar"
+   ],
+   "label": {
+    "en": "Are you currently taking anti-TB drugs**",
+    "hi": "क्या आप अभी टीबी की दवा ले रहे हैं**",
+    "mr": "तुम्ही सध्या क्षयरोगाची औषधे घेत आहात का**"
+   },
+   "prompts": {
+    "en": "Are you currently taking anti-TB drugs?",
+    "hi": "क्या आप अभी टीबी की दवा ले रहे हैं?",
+    "mr": "तुम्ही सध्या क्षयरोगाची (टीबी) औषधे घेत आहात का?"
+   }
+  },
+  {
+   "id": "b1_family_tb",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "flags": [
+    "tb_dstar"
+   ],
+   "label": {
+    "en": "Anyone in family currently suffering from TB**",
+    "hi": "परिवार में किसी को अभी टीबी है**",
+    "mr": "कुटुंबात कोणाला सध्या क्षयरोग आहे**"
+   },
+   "prompts": {
+    "en": "Is anyone in your family currently suffering from TB?",
+    "hi": "क्या आपके परिवार में किसी को अभी टीबी है?",
+    "mr": "तुमच्या कुटुंबात कोणाला सध्या क्षयरोग (टीबी) आहे का?"
+   }
+  },
+  {
+   "id": "b1_tb_history",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "flags": [
+    "tb_star"
+   ],
+   "label": {
+    "en": "History of TB*",
+    "hi": "टीबी का इतिहास*",
+    "mr": "पूर्वी क्षयरोग झाला होता*"
+   },
+   "prompts": {
+    "en": "Have you ever had TB in the past?",
+    "hi": "क्या आपको पहले कभी टीबी हुई थी?",
+    "mr": "तुम्हाला पूर्वी कधी क्षयरोग (टीबी) झाला होता का?"
+   }
+  },
+  {
+   "id": "b1_fits",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "History of fits",
+    "hi": "दौरे पड़ने का इतिहास",
+    "mr": "फिट/झटके येण्याचा इतिहास"
+   },
+   "prompts": {
+    "en": "Have you ever had fits?",
+    "hi": "क्या आपको कभी दौरे पड़े हैं?",
+    "mr": "तुम्हाला कधी फिट किंवा झटके आले आहेत का?"
+   }
+  },
+  {
+   "id": "b1_mouth_opening",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "Difficulty in opening mouth",
+    "hi": "मुंह खोलने में कठिनाई",
+    "mr": "तोंड उघडण्यास त्रास"
+   },
+   "prompts": {
+    "en": "Do you have difficulty in opening your mouth?",
+    "hi": "क्या आपको मुंह खोलने में कठिनाई होती है?",
+    "mr": "तुम्हाला तोंड उघडण्यास त्रास होतो का?"
+   }
+  },
+  {
+   "id": "b1_mouth_ulcer",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "Ulcers/patch/growth in the mouth not healed in two weeks",
+    "hi": "मुंह में छाला/धब्बा/गांठ जो 2 सप्ताह में ठीक नहीं हुई",
+    "mr": "तोंडात 2 आठवड्यांत बरा न झालेला व्रण/चट्टा/गाठ"
+   },
+   "prompts": {
+    "en": "Do you have any ulcer, patch or growth in the mouth that has not healed in two weeks?",
+    "hi": "क्या मुंह में कोई छाला, धब्बा या गांठ है जो दो सप्ताह में ठीक नहीं हुई?",
+    "mr": "तोंडात दोन आठवड्यांत बरा न झालेला व्रण, चट्टा किंवा गाठ आहे का?"
+   }
+  },
+  {
+   "id": "b1_voice_change",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "Any change in the tone of your voice",
+    "hi": "आवाज़ में बदलाव",
+    "mr": "आवाजात बदल"
+   },
+   "prompts": {
+    "en": "Has there been any change in the tone of your voice?",
+    "hi": "क्या आपकी आवाज़ में कोई बदलाव आया है?",
+    "mr": "तुमच्या आवाजात काही बदल झाला आहे का?"
+   }
+  },
+  {
+   "id": "b1_skin_patch",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "Any patch or discoloration on skin with loss of sensation",
+    "hi": "त्वचा पर कोई धब्बा या रंग बदलना",
+    "mr": "त्वचेवर चट्टा किंवा रंग बदल"
+   },
+   "prompts": {
+    "en": "Is there any patch or discoloration on your skin?",
+    "hi": "क्या आपकी त्वचा पर कोई धब्बा या रंग बदला है?",
+    "mr": "तुमच्या त्वचेवर कोणता चट्टा किंवा रंग बदल आहे का?"
+   }
+  },
+  {
+   "id": "b1_grip_difficulty",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "Difficulty in holding objects with fingers",
+    "hi": "उंगलियों से चीज़ें पकड़ने में कठिनाई",
+    "mr": "बोटांनी वस्तू धरण्यास त्रास"
+   },
+   "prompts": {
+    "en": "Do you have difficulty holding objects with your fingers?",
+    "hi": "क्या आपको उंगलियों से चीज़ें पकड़ने में कठिनाई होती है?",
+    "mr": "तुम्हाला बोटांनी वस्तू धरण्यास त्रास होतो का?"
+   }
+  },
+  {
+   "id": "b1_sensation_loss",
+   "section": "B1",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "label": {
+    "en": "Loss of sensation to cold/hot objects in palm or sole",
+    "hi": "हथेली या तलवे में ठंडा/गर्म महसूस न होना",
+    "mr": "तळहात किंवा तळपायाला थंड/गरम न जाणवणे"
+   },
+   "prompts": {
+    "en": "Have you lost the feeling of hot or cold in your palms or soles?",
+    "hi": "क्या हथेली या तलवे में ठंडा या गर्म महसूस नहीं होता?",
+    "mr": "तळहात किंवा तळपायाला थंड किंवा गरम जाणवत नाही का?"
+   }
+  },
+  {
+   "id": "b2_breast_lump",
+   "section": "B2",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "applies_if": {
+    "field": "sex",
+    "equals": "F"
+   },
+   "label": {
+    "en": "Lump in the breast",
+    "hi": "स्तन में गांठ",
+    "mr": "स्तनात गाठ"
+   },
+   "prompts": {
+    "en": "Have you noticed a lump in the breast?",
+    "hi": "क्या आपने स्तन में कोई गांठ महसूस की है?",
+    "mr": "तुम्हाला स्तनात गाठ जाणवली आहे का?"
+   }
+  },
+  {
+   "id": "b2_nipple_discharge",
+   "section": "B2",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "applies_if": {
+    "field": "sex",
+    "equals": "F"
+   },
+   "label": {
+    "en": "Blood stained discharge from the nipple",
+    "hi": "निप्पल से खून वाला स्राव",
+    "mr": "स्तनाग्रातून रक्तमिश्रित स्राव"
+   },
+   "prompts": {
+    "en": "Is there any blood-stained discharge from the nipple?",
+    "hi": "क्या निप्पल से खून वाला स्राव आता है?",
+    "mr": "स्तनाग्रातून रक्तमिश्रित स्राव येतो का?"
+   }
+  },
+  {
+   "id": "b2_breast_shape",
+   "section": "B2",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "applies_if": {
+    "field": "sex",
+    "equals": "F"
+   },
+   "label": {
+    "en": "Change in shape and size of breast",
+    "hi": "स्तन के आकार में बदलाव",
+    "mr": "स्तनाच्या आकारात बदल"
+   },
+   "prompts": {
+    "en": "Any change in the shape or size of the breast?",
+    "hi": "क्या स्तन के आकार या माप में कोई बदलाव है?",
+    "mr": "स्तनाच्या आकारात किंवा मापात काही बदल आहे का?"
+   }
+  },
+  {
+   "id": "b2_bleeding_between",
+   "section": "B2",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "applies_if": {
+    "field": "sex",
+    "equals": "F"
+   },
+   "label": {
+    "en": "Bleeding between periods",
+    "hi": "माहवारी के बीच रक्तस्राव",
+    "mr": "दोन पाळ्यांच्या मध्ये रक्तस्राव"
+   },
+   "prompts": {
+    "en": "Do you have bleeding between periods?",
+    "hi": "क्या माहवारी के बीच में रक्तस्राव होता है?",
+    "mr": "दोन पाळ्यांच्या मध्ये रक्तस्राव होतो का?"
+   }
+  },
+  {
+   "id": "b2_bleeding_menopause",
+   "section": "B2",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "applies_if": {
+    "field": "sex",
+    "equals": "F"
+   },
+   "label": {
+    "en": "Bleeding after menopause",
+    "hi": "रजोनिवृत्ति के बाद रक्तस्राव",
+    "mr": "पाळी बंद झाल्यानंतर रक्तस्राव"
+   },
+   "prompts": {
+    "en": "Any bleeding after menopause?",
+    "hi": "क्या माहवारी बंद होने के बाद रक्तस्राव हुआ है?",
+    "mr": "पाळी बंद झाल्यानंतर रक्तस्राव झाला आहे का?"
+   }
+  },
+  {
+   "id": "b2_bleeding_intercourse",
+   "section": "B2",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "applies_if": {
+    "field": "sex",
+    "equals": "F"
+   },
+   "label": {
+    "en": "Bleeding after intercourse",
+    "hi": "संभोग के बाद रक्तस्राव",
+    "mr": "संभोगानंतर रक्तस्राव"
+   },
+   "prompts": {
+    "en": "Any bleeding after intercourse?",
+    "hi": "क्या संभोग के बाद रक्तस्राव होता है?",
+    "mr": "संभोगानंतर रक्तस्राव होतो का?"
+   }
+  },
+  {
+   "id": "b2_foul_discharge",
+   "section": "B2",
+   "type": "yesno",
+   "required": true,
+   "options_ref": "yes_no",
+   "applies_if": {
+    "field": "sex",
+    "equals": "F"
+   },
+   "label": {
+    "en": "Foul smelling vaginal discharge",
+    "hi": "योनि से दुर्गंधयुक्त स्राव",
+    "mr": "योनीतून दुर्गंधीयुक्त स्राव"
+   },
+   "prompts": {
+    "en": "Is there any foul-smelling vaginal discharge?",
+    "hi": "क्या योनि से दुर्गंध वाला स्राव होता है?",
+    "mr": "योनीतून दुर्गंधीयुक्त स्राव होतो का?"
+   }
+  },
+  {
+   "id": "c_cooking_fuel",
+   "section": "C",
+   "type": "multi",
+   "required": true,
+   "label": {
+    "en": "Type of fuel used for cooking",
+    "hi": "खाना पकाने का ईंधन",
+    "mr": "स्वयंपाकासाठी वापरले जाणारे इंधन"
+   },
+   "prompts": {
+    "en": "What fuel do you use for cooking: firewood, crop residue, cow dung cake, coal, kerosene, or LPG?",
+    "hi": "खाना पकाने के लिए कौन सा ईंधन इस्तेमाल करते हैं: लकड़ी, फसल अवशेष, उपले, कोयला, मिट्टी का तेल या गैस?",
+    "mr": "स्वयंपाकासाठी कोणते इंधन वापरता: लाकूड, पिकांचे अवशेष, शेणाच्या गोवऱ्या, कोळसा, रॉकेल की गॅस?"
+   },
+   "options": [
+    {
+     "value": "firewood",
+     "score": 0,
+     "label": {
+      "en": "Firewood",
+      "hi": "लकड़ी",
+      "mr": "लाकूड"
+     },
+     "synonyms": {
+      "mr": [
+       "लाकूड",
+       "लाकडं",
+       "लाकडे",
+       "सरपण",
+       "चूल"
+      ],
+      "hi": [
+       "लकड़ी",
+       "लकडी",
+       "चूल्हा"
+      ],
+      "en": [
+       "firewood",
+       "wood",
+       "lakdi"
+      ]
+     }
+    },
+    {
+     "value": "crop_residue",
+     "score": 0,
+     "label": {
+      "en": "Crop residue",
+      "hi": "फसल अवशेष",
+      "mr": "पिकांचे अवशेष"
+     },
+     "synonyms": {
+      "mr": [
+       "पिकांचे अवशेष",
+       "पाचट",
+       "तुराट्या",
+       "कडबा"
+      ],
+      "hi": [
+       "फसल अवशेष",
+       "पराली",
+       "भूसा"
+      ],
+      "en": [
+       "crop residue",
+       "straw",
+       "stubble"
+      ]
+     }
+    },
+    {
+     "value": "cow_dung",
+     "score": 0,
+     "label": {
+      "en": "Cow dung cake",
+      "hi": "उपले",
+      "mr": "शेणाच्या गोवऱ्या"
+     },
+     "synonyms": {
+      "mr": [
+       "गोवऱ्या",
+       "गोवरी",
+       "शेण",
+       "शेणी"
+      ],
+      "hi": [
+       "उपले",
+       "कंडे",
+       "गोबर"
+      ],
+      "en": [
+       "cow dung",
+       "dung cake",
+       "dung"
+      ]
+     }
+    },
+    {
+     "value": "coal",
+     "score": 0,
+     "label": {
+      "en": "Coal",
+      "hi": "कोयला",
+      "mr": "कोळसा"
+     },
+     "synonyms": {
+      "mr": [
+       "कोळसा"
+      ],
+      "hi": [
+       "कोयला"
+      ],
+      "en": [
+       "coal",
+       "charcoal"
+      ]
+     }
+    },
+    {
+     "value": "kerosene",
+     "score": 0,
+     "label": {
+      "en": "Kerosene",
+      "hi": "मिट्टी का तेल",
+      "mr": "रॉकेल"
+     },
+     "synonyms": {
+      "mr": [
+       "रॉकेल",
+       "केरोसीन",
+       "घासलेट"
+      ],
+      "hi": [
+       "मिट्टी का तेल",
+       "केरोसिन",
+       "किरासन"
+      ],
+      "en": [
+       "kerosene",
+       "kerosine"
+      ]
+     }
+    },
+    {
+     "value": "lpg",
+     "score": 0,
+     "label": {
+      "en": "LPG / none of these",
+      "hi": "गैस / इनमें से कोई नहीं",
+      "mr": "गॅस / यापैकी नाही"
+     },
+     "synonyms": {
+      "mr": [
+       "गॅस",
+       "सिलेंडर",
+       "एलपीजी",
+       "यापैकी नाही"
+      ],
+      "hi": [
+       "गैस",
+       "सिलेंडर",
+       "एलपीजी",
+       "इनमें से कोई नहीं"
+      ],
+      "en": [
+       "gas",
+       "lpg",
+       "cylinder",
+       "electric",
+       "none of these"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "c_occupational",
+   "section": "C",
+   "type": "multi",
+   "required": true,
+   "label": {
+    "en": "Occupational exposure",
+    "hi": "व्यावसायिक संपर्क",
+    "mr": "व्यावसायिक संपर्क"
+   },
+   "prompts": {
+    "en": "Are you exposed at work to crop residue burning, burning of garbage or leaves, or smoke, gas and dust from industries like brick kilns or glass factories?",
+    "hi": "क्या काम पर आपका सामना फसल जलाने, कचरा या पत्ते जलाने, या ईंट भट्ठे, कांच कारखाने जैसे उद्योगों के धुएं, गैस और धूल से होता है?",
+    "mr": "कामाच्या ठिकाणी पीक जाळणे, कचरा किंवा पाने जाळणे, किंवा वीटभट्टी, काच कारखाना यांसारख्या उद्योगांचा धूर, वायू व धूळ यांच्याशी संपर्क येतो का?"
+   },
+   "options": [
+    {
+     "value": "crop_burning",
+     "score": 0,
+     "label": {
+      "en": "Crop residue burning",
+      "hi": "फसल अवशेष जलाना",
+      "mr": "पिकांचे अवशेष जाळणे"
+     },
+     "synonyms": {
+      "mr": [
+       "पीक जाळणे",
+       "पाचट जाळणे",
+       "शेत जाळणे"
+      ],
+      "hi": [
+       "फसल जलाना",
+       "पराली जलाना"
+      ],
+      "en": [
+       "crop burning",
+       "stubble burning",
+       "burning crop"
+      ]
+     }
+    },
+    {
+     "value": "garbage_burning",
+     "score": 0,
+     "label": {
+      "en": "Burning of garbage / leaves",
+      "hi": "कचरा / पत्ते जलाना",
+      "mr": "कचरा / पाने जाळणे"
+     },
+     "synonyms": {
+      "mr": [
+       "कचरा",
+       "पाने जाळणे",
+       "पालापाचोळा"
+      ],
+      "hi": [
+       "कचरा",
+       "पत्ते जलाना"
+      ],
+      "en": [
+       "garbage",
+       "leaves",
+       "trash"
+      ]
+     }
+    },
+    {
+     "value": "industry",
+     "score": 0,
+     "label": {
+      "en": "Industries with smoke, gas and dust (brick kilns, glass factories)",
+      "hi": "धुआं, गैस, धूल वाले उद्योग (ईंट भट्ठा, कांच कारखाना)",
+      "mr": "धूर, वायू, धूळ असलेले उद्योग (वीटभट्टी, काच कारखाना)"
+     },
+     "synonyms": {
+      "mr": [
+       "वीटभट्टी",
+       "भट्टी",
+       "कारखाना",
+       "कंपनी",
+       "धूळ"
+      ],
+      "hi": [
+       "ईंट भट्ठा",
+       "भट्ठा",
+       "कारखाना",
+       "फैक्ट्री",
+       "धूल"
+      ],
+      "en": [
+       "brick kiln",
+       "kiln",
+       "factory",
+       "industry",
+       "dust",
+       "mine"
+      ]
+     }
+    },
+    {
+     "value": "none",
+     "score": 0,
+     "exclusive": true,
+     "label": {
+      "en": "None",
+      "hi": "कोई नहीं",
+      "mr": "काहीही नाही"
+     },
+     "synonyms": {
+      "mr": [
+       "नाही",
+       "काहीही नाही",
+       "काही नाही",
+       "नाय"
+      ],
+      "hi": [
+       "नहीं",
+       "कोई नहीं",
+       "नही"
+      ],
+      "en": [
+       "no",
+       "none",
+       "nothing",
+       "nahi"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

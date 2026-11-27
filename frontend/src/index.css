@@ -1,0 +1,4 @@
+@import "tailwindcss";
+
+html { font-family: "Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }

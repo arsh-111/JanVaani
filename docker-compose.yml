@@ -1,0 +1,24 @@
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      AI_MODE: ${AI_MODE:-mock}
+      STT_PROVIDER: ${STT_PROVIDER:-mock}
+      DATABASE_URL: sqlite:////data/janwani.db
+      FORM_STORE: /data/forms   # an official PDF uploaded in the app is kept here
+    volumes:
+      - janwani-data:/data
+    restart: unless-stopped
+  frontend:
+    build: ./frontend
+    ports:
+      - "${PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  janwani-data:

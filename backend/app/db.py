@@ -1,0 +1,164 @@
+"""SQLAlchemy models (SQLite). Raw transcripts, machine extractions, human-confirmed answers, corrections and the
+audit log are kept in separate tables so it is always clear what the machine heard vs what the ASHA confirmed."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, select)
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+
+from .config import settings
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    role: Mapped[str] = mapped_column(String(16))  # asha | supervisor
+    full_name: Mapped[str] = mapped_column(String(120))
+    profile: Mapped[dict] = mapped_column(JSON, default=dict)  # village, phc, sub_centre, mpw_anm_name
+
+
+class Record(Base):
+    __tablename__ = "records"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(16), default="in_progress")  # in_progress | review | submitted
+    language: Mapped[str] = mapped_column(String(8), default="mr")
+    answers: Mapped[dict] = mapped_column(JSON, default=dict)  # current working values (machine or edited)
+    field_meta: Mapped[dict] = mapped_column(JSON, default=dict)  # per field: status, confidence, transcript, attempts
+    flags: Mapped[list] = mapped_column(JSON, default=list)  # noisy | manual_entry | contradiction | needs_review
+    state: Mapped[dict] = mapped_column(JSON, default=dict)  # session pointer etc. (resume after reconnect)
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Transcript(Base):
+    __tablename__ = "transcripts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    record_id: Mapped[str] = mapped_column(ForeignKey("records.id"), index=True)
+    field_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    speaker: Mapped[str] = mapped_column(String(16), default="family")
+    provider: Mapped[str] = mapped_column(String(16), default="mock")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ExtractedAnswer(Base):
+    __tablename__ = "extracted_answers"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    record_id: Mapped[str] = mapped_column(ForeignKey("records.id"), index=True)
+    field_id: Mapped[str] = mapped_column(String(64))
+    value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    method: Mapped[str] = mapped_column(String(16), default="rule")  # rule | llm | manual
+    status: Mapped[str] = mapped_column(String(16), default="ok")
+    transcript_id: Mapped[int | None] = mapped_column(ForeignKey("transcripts.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ConfirmedAnswer(Base):
+    __tablename__ = "confirmed_answers"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    record_id: Mapped[str] = mapped_column(ForeignKey("records.id"), index=True)
+    field_id: Mapped[str] = mapped_column(String(64))
+    value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    confirmed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Correction(Base):
+    __tablename__ = "corrections"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    record_id: Mapped[str] = mapped_column(ForeignKey("records.id"), index=True)
+    field_id: Mapped[str] = mapped_column(String(64))
+    old_value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    new_value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    action: Mapped[str] = mapped_column(String(32))  # login | session_start | save | edit | submit | login_failed
+    record_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+_engine = None
+SessionLocal: sessionmaker | None = None
+
+
+def init_db(url: str | None = None) -> None:
+    global _engine, SessionLocal
+    url = url or settings.database_url
+    if url.startswith("sqlite:///") and ":memory:" not in url:
+        Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+    _engine = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {})
+    SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
+    Base.metadata.create_all(_engine)
+    with SessionLocal() as db:
+        seed(db)
+
+
+def get_db() -> Session:
+    assert SessionLocal is not None, "init_db() not called"
+    return SessionLocal()
+
+
+# ------------------------------------------------------------------ passwords
+def hash_password(pw: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(8)
+    digest = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 100_000).hex()
+    return f"{salt}${digest}"
+
+
+def verify_password(pw: str, stored: str) -> bool:
+    salt, _ = stored.split("$", 1)
+    return secrets.compare_digest(hash_password(pw, salt), stored)
+
+
+SEED_USERS = [
+    # Synthetic demo users only.
+    {"username": "asha", "password": os.environ.get("DEMO_ASHA_PASSWORD", "asha123"), "role": "asha",
+     "full_name": "Sunita Demo (ASHA)",
+     "profile": {"name": "Sunita Demo", "village": "Shivapur (demo)", "phc": "Wadgaon PHC (demo)",
+                 "sub_centre": "Shivapur SC (demo)", "mpw_anm_name": "Rekha Demo (ANM)"}},
+    {"username": "supervisor", "password": os.environ.get("DEMO_SUPERVISOR_PASSWORD", "super123"), "role": "supervisor",
+     "full_name": "Anil Demo (Supervisor)", "profile": {"name": "Anil Demo"}},
+]
+
+
+def seed(db: Session) -> None:
+    for u in SEED_USERS:
+        if db.scalar(select(User).where(User.username == u["username"])) is None:
+            db.add(User(username=u["username"], password_hash=hash_password(u["password"]), role=u["role"],
+                        full_name=u["full_name"], profile=u["profile"]))
+    db.commit()
+
+
+def audit(db: Session, action: str, user_id: int | None = None, record_id: str | None = None, **detail: Any) -> None:
+    db.add(AuditLog(user_id=user_id, action=action, record_id=record_id, detail=json.loads(json.dumps(detail, default=str))))
+    db.commit()

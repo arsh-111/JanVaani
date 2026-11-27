@@ -1,0 +1,38 @@
+export interface User { id: number; username: string; role: "asha" | "supervisor"; full_name: string; profile: Record<string, string> }
+
+const TOKEN_KEY = "janwani.token";
+const USER_KEY = "janwani.user";
+
+export const auth = {
+  get token(): string | null { return localStorage.getItem(TOKEN_KEY); },
+  get user(): User | null {
+    try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; }
+  },
+  save(token: string, user: User) { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); },
+  clear() { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); },
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, public detail: any) {
+    super(typeof detail === "string" ? detail : detail?.message || `HTTP ${status}`);
+  }
+}
+
+export async function api<T = any>(path: string, opts: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const headers: Record<string, string> = { ...(opts.headers as Record<string, string>) };
+  if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
+  let body = opts.body;
+  if (opts.json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.json); }
+  const r = await fetch(path, { ...opts, headers, body });
+  const data = r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new ApiError(r.status, (data as any)?.detail ?? data);
+  return data as T;
+}
+
+export function wsUrl(path: string): string {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${location.host}${path}`;
+}
+
+export const pdfUrl = (recordId: string, v: number, lang: string, download = false) =>
+  `/api/records/${recordId}/pdf?token=${encodeURIComponent(auth.token || "")}&lang=${lang}&v=${v}${download ? "&dl=1" : ""}`;

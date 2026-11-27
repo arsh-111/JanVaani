@@ -1,0 +1,474 @@
+"""Janwani API: FastAPI + WebSocket session endpoint."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
+from sqlalchemy import select
+
+from . import providers, scoring
+from .auth import current_user, make_token, require_role, user_from_token, user_public
+from .config import settings
+from .db import (AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
+                 init_db, verify_password)
+from .forms import FORMS_DIR, LANGS, active_dir, applicable_fields, load_form, phrases, public_form
+from .pdf import render_record
+from .session import InterviewSession, display_value
+from .validation import age_band_score, validate_field, validate_record, warnings_for
+
+logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("janwani")
+SESSIONS: dict[str, InterviewSession] = {}
+AUDIO_DIR = Path(settings.database_url.removeprefix("sqlite:///")).parent / "audio" if settings.database_url.startswith("sqlite:///") else Path("data/audio")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    form = load_form()  # generated from the official PDF (python -m app.pdfform ingest)
+    log.info("Form: %s (%d questions) from %s", form["version"], len(form["fields"]),
+             form.get("source", {}).get("filename", "?"))
+    log.info("Janwani up: AI_MODE=%s STT=%s LLM=%s", settings.ai_mode, providers.stt_status(), providers.llm_status())
+    yield
+
+
+app = FastAPI(title="Janwani API", version="1.0.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_methods=["*"],
+                   allow_headers=["*"])
+
+
+@app.exception_handler(Exception)
+async def unhandled(request: Request, exc: Exception):  # never crash the UI with a stack trace
+    log.exception("unhandled error on %s", request.url.path)
+    return JSONResponse(status_code=500, content={"detail": f"Internal error: {type(exc).__name__}"})
+
+
+# ------------------------------------------------------------------ meta
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    stt, llm, tts = providers.stt_status(), providers.llm_status(), providers.tts_status()
+    warnings = [w for w in (stt["warning"], llm["warning"], tts["warning"]) if w]
+    return {"status": "ok", "ai_mode": settings.ai_mode, "mock": settings.mock, "stt": stt, "llm": llm, "tts": tts,
+            "warnings": warnings, "languages": list(LANGS),
+            "keys_set": {"SARVAM_API_KEY": bool(settings.sarvam_api_key), "WISPR_API_KEY": bool(settings.wispr_api_key),
+                         "LLM_API_KEY": bool(settings.llm_api_key)}}
+
+
+@app.get("/api/form")
+def get_form() -> dict[str, Any]:
+    return public_form()
+
+
+# ------------------------------------------------------------------ official form PDF (questionnaire source)
+def _form_info() -> dict[str, Any]:
+    form = load_form()
+    report_path = active_dir() / "report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+    secs = {s["id"]: s["title"]["en"] for s in form["sections"]}
+    return {
+        "version": form["version"], "title": form["title"], "source": form.get("source", {}),
+        "uploaded": active_dir() != FORMS_DIR / "active", "scoring": form.get("scoring", {}), "rules": form.get("rules", {}),
+        "summary": report.get("summary"), "pages": report.get("pages", []), "warnings": report.get("warnings", []),
+        "questions": [{"id": f["id"], "section": secs.get(f["section"], f["section"]), "type": f["type"],
+                       "label": f["label"]["en"], "prompt": f.get("prompts", {}),
+                       "page": f.get("pdf", {}).get("page", -1) + 1, "generated": bool(f.get("generated")),
+                       "options": [{"label": o["label"]["en"], "score": o.get("score"), "on_pdf": o.get("on_pdf", True)}
+                                   for o in f.get("options", [])] if f["type"] in ("choice", "multi") or f.get("scored") else [],
+                       "applies_if": f.get("applies_if")}
+                      for f in form["fields"]],
+    }
+
+
+@app.get("/api/forms/official")
+def official_form(user: User = Depends(current_user)) -> dict[str, Any]:
+    """What the app read from the official PDF: questions, options, scores, pages."""
+    return _form_info()
+
+
+@app.post("/api/forms/official")
+async def upload_official_form(request: Request, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Upload the official form PDF (raw application/pdf body). The questionnaire is rebuilt from it and new
+    interviews ask its questions and fill this PDF."""
+    from .pdfform.store import FormPdfError, ingest
+    from .pdfform.translate import sarvam_translator
+
+    data = await request.body()
+    name = (request.headers.get("x-filename") or "form.pdf").replace("/", "_")[:120]
+    try:
+        report = await run_in_threadpool(ingest, data, name, None, sarvam_translator())
+    except FormPdfError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    with get_db() as db:
+        audit(db, "form_upload", user.id, None, filename=name, sha256=report["source"]["sha256"],
+              questions=report["summary"]["questions"])
+    return {**_form_info(), "report": report}
+
+
+@app.delete("/api/forms/official")
+def reset_official_form(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    from .pdfform.store import reset_to_bundled
+
+    reset_to_bundled()
+    with get_db() as db:
+        audit(db, "form_reset", user.id, None)
+    return _form_info()
+
+
+@app.get("/api/forms/official/{kind}.pdf")
+def official_form_pdf(kind: str, request: Request, token: str | None = Query(default=None)) -> Response:
+    """template = the PDF as uploaded; sample = filled with a synthetic record; overlay = every detected answer
+    place drawn on it; grid = coordinate grid (calibration)."""
+    auth = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+    if not user_from_token(token or auth):
+        raise HTTPException(status_code=401, detail="Not logged in")
+    if kind == "template":
+        data = (active_dir() / "template.pdf").read_bytes()
+    elif kind == "sample":
+        from .pdfform.fill import render_record as fill, sample_answers
+
+        data = fill(sample_answers(), {"record_id": "SAMPLE", "confirmed_by": "(synthetic sample data)"})
+    elif kind in ("overlay", "grid"):
+        from .pdfform import debug
+
+        data = debug.overlay() if kind == "overlay" else debug.grid()
+    else:
+        raise HTTPException(status_code=404, detail="Unknown PDF")
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="cbac-{kind}.pdf"', "Cache-Control": "no-store"})
+
+
+@app.get("/api/i18n/{lang}")
+def get_phrases(lang: str) -> dict[str, str]:
+    return phrases(lang)
+
+
+@app.get("/api/mock/fixtures")
+def mock_fixtures() -> dict[str, Any]:
+    return json.loads((FORMS_DIR / "mock_fixtures.json").read_text(encoding="utf-8"))
+
+
+# ------------------------------------------------------------------ auth
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn) -> dict[str, Any]:
+    with get_db() as db:
+        user = db.scalar(select(User).where(User.username == body.username.strip().lower()))
+        if not user or not verify_password(body.password, user.password_hash):
+            audit(db, "login_failed", None, username=body.username)
+            raise HTTPException(status_code=401, detail="Wrong username or password")
+        audit(db, "login", user.id)
+        return {"token": make_token(user), "user": user_public(user)}
+
+
+@app.get("/api/auth/me")
+def me(user: User = Depends(current_user)) -> dict[str, Any]:
+    return user_public(user)
+
+
+# ------------------------------------------------------------------ sessions / records
+class SessionIn(BaseModel):
+    lang: str = "mr"
+
+
+@app.post("/api/sessions")
+def create_session(body: SessionIn, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
+    with get_db() as db:
+        rec = Record(created_by=user.id, language=body.lang if body.lang in LANGS else "mr")
+        db.add(rec)
+        db.commit()
+        audit(db, "session_start", user.id, rec.id, lang=rec.language, stt=providers.stt_status()["active"])
+        return {"record_id": rec.id, "ws_path": f"/ws/session/{rec.id}", "stt": providers.stt_status(),
+                "tts": providers.tts_status(), "mock": settings.mock}
+
+
+def _load_record(record_id: str, user: User) -> Record:
+    with get_db() as db:
+        rec = db.get(Record, record_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Record not found")
+        if user.role != "supervisor" and rec.created_by != user.id:
+            raise HTTPException(status_code=403, detail="Not your record")
+        return rec
+
+
+def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
+    lang = lang or rec.language
+    answers = rec.answers or {}
+    form = load_form()["by_id"]
+    with get_db() as db:
+        transcripts = db.scalars(select(Transcript).where(Transcript.record_id == rec.id).order_by(Transcript.id)).all()
+        extracted = db.scalars(select(ExtractedAnswer).where(ExtractedAnswer.record_id == rec.id)
+                               .order_by(ExtractedAnswer.id)).all()
+    last_extracted = {e.field_id: {"value": e.value, "confidence": e.confidence, "method": e.method} for e in extracted}
+    items = []
+    for f in applicable_fields(answers):
+        meta = (rec.field_meta or {}).get(f["id"], {})
+        items.append({"field_id": f["id"], "section": f["section"], "label": f["label"][lang], "type": f["type"],
+                      "value": answers.get(f["id"]), "display": display_value(f, answers.get(f["id"]), lang),
+                      "transcript": meta.get("transcript", ""), "confidence": meta.get("confidence"),
+                      "status": meta.get("status", "pending"), "method": meta.get("method"),
+                      "extracted": last_extracted.get(f["id"]), "sensitive": bool(f.get("sensitive")),
+                      "options": [{"value": o["value"], "label": o["label"][lang]} for o in f.get("options", [])]})
+    issues = validate_record(answers)
+    return {"id": rec.id, "status": rec.status, "locked": rec.locked, "language": rec.language, "answers": answers,
+            "items": items, "issues": [i.model_dump() for i in issues], "flags": rec.flags or [],
+            "warnings": [w.model_dump() for w in warnings_for(answers)], "score": scoring.compute(answers),
+            "created_at": rec.created_at.isoformat() if rec.created_at else None,
+            "submitted_at": rec.submitted_at.isoformat() if rec.submitted_at else None,
+            "transcripts": [{"text": t.text, "speaker": t.speaker, "field_id": t.field_id, "confidence": t.confidence}
+                            for t in transcripts][-200:]}
+
+
+@app.get("/api/records")
+def list_records(flagged: bool = False, user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    with get_db() as db:
+        q = select(Record).order_by(Record.created_at.desc())
+        if user.role != "supervisor":
+            q = q.where(Record.created_by == user.id)
+        recs = db.scalars(q).all()
+        users = {u.id: u.full_name for u in db.scalars(select(User)).all()}
+    out = []
+    for r in recs:
+        flags = list(r.flags or [])
+        if flagged and not flags:
+            continue
+        out.append({"id": r.id, "status": r.status, "flags": flags, "name": (r.answers or {}).get("name"),
+                    "asha": users.get(r.created_by), "score": scoring.compute(r.answers or {})["total"],
+                    "created_at": r.created_at.isoformat() if r.created_at else None, "locked": r.locked})
+    return out
+
+
+@app.get("/api/records/{record_id}")
+def get_record(record_id: str, lang: str | None = None, user: User = Depends(current_user)) -> dict[str, Any]:
+    return record_view(_load_record(record_id, user), lang)
+
+
+class PatchIn(BaseModel):
+    answers: dict[str, Any]
+    lang: str | None = None
+
+
+@app.patch("/api/records/{record_id}")
+async def patch_record(record_id: str, body: PatchIn, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
+    rec = _load_record(record_id, user)
+    if rec.locked:
+        raise HTTPException(status_code=409, detail="Record is submitted and locked")
+    form = load_form()["by_id"]
+    errors = []
+    with get_db() as db:
+        rec = db.get(Record, record_id)
+        answers = dict(rec.answers or {})
+        meta = {k: dict(v) for k, v in (rec.field_meta or {}).items()}
+        for fid, value in body.answers.items():
+            if fid not in form or form[fid]["type"] == "derived":
+                continue
+            coerced, issues = validate_field(fid, value, {**answers})
+            if issues and not (issues[0].code == "missing" and value in (None, "")):
+                errors.extend(i.model_dump() for i in issues)
+                continue
+            if answers.get(fid) != coerced:
+                db.add(Correction(record_id=rec.id, field_id=fid, old_value=answers.get(fid), new_value=coerced,
+                                  user_id=user.id))
+                answers[fid] = coerced
+                meta.setdefault(fid, {})
+                meta[fid].update(status="edited", confidence=1.0, method="manual", value=coerced)
+        answers["a1_age"] = age_band_score(answers.get("age"))
+        if answers.get("sex") not in (None, "F"):
+            for f in load_form()["fields"]:
+                if f["section"] == "B2":
+                    answers.pop(f["id"], None)
+        rec.answers, rec.field_meta = answers, meta
+        db.commit()
+        audit(db, "edit", user.id, rec.id, fields=list(body.answers.keys()), rejected=len(errors))
+    sess = SESSIONS.get(record_id)
+    if sess:
+        sess.answers, sess.meta = dict(answers), meta
+    view = record_view(_load_record(record_id, user), body.lang)
+    view["patch_errors"] = errors
+    return view
+
+
+@app.post("/api/records/{record_id}/submit")
+def submit_record(record_id: str, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
+    rec = _load_record(record_id, user)
+    if rec.locked:
+        raise HTTPException(status_code=409, detail="Already submitted")
+    issues = validate_record(rec.answers or {})
+    if issues:
+        raise HTTPException(status_code=422, detail={"message": "Fix these before submitting",
+                                                     "issues": [i.model_dump() for i in issues]})
+    with get_db() as db:
+        rec = db.get(Record, record_id)
+        for fid, value in (rec.answers or {}).items():
+            db.add(ConfirmedAnswer(record_id=rec.id, field_id=fid, value=value, confirmed_by=user.id))
+        rec.locked = True
+        rec.status = "submitted"
+        rec.submitted_at = datetime.now(timezone.utc)
+        db.commit()
+        audit(db, "submit", user.id, rec.id, score=scoring.compute(rec.answers)["total"])
+    SESSIONS.pop(record_id, None)
+    return record_view(_load_record(record_id, user))
+
+
+@app.get("/api/records/{record_id}/pdf")
+def record_pdf(record_id: str, request: Request, token: str | None = Query(default=None),
+               lang: str | None = None) -> Response:
+    # <iframe> can't send an Authorization header, so the token may come as a query param.
+    auth = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+    user = user_from_token(token or auth)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not logged in")
+    rec = _load_record(record_id, user)
+    with get_db() as db:
+        creator = db.get(User, rec.created_by)
+    meta = {"record_id": rec.id[:8], "confirmed_by": creator.full_name if rec.locked and creator else "(not yet submitted)",
+            "submitted_at": rec.submitted_at.strftime("%Y-%m-%d %H:%M UTC") if rec.submitted_at else ""}
+    pdf = render_record(rec.answers or {}, meta, lang or rec.language)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="cbac-{rec.id[:8]}.pdf"', "Cache-Control": "no-store"})
+
+
+@app.post("/api/records/{record_id}/audio")
+async def upload_audio(record_id: str, request: Request, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
+    """Offline drafts: the browser keeps PCM audio in IndexedDB and uploads it here when back online."""
+    _load_record(record_id, user)
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    data = await request.body()
+    path = AUDIO_DIR / f"{record_id}-{int(datetime.now().timestamp())}.pcm"
+    path.write_bytes(data)
+    with get_db() as db:
+        audit(db, "save", user.id, record_id, audio_bytes=len(data))
+    return {"stored": len(data)}
+
+
+@app.get("/api/tts")
+async def tts(text: str, lang: str = "mr") -> Response:
+    if providers.tts_status()["active"] != "sarvam":
+        raise HTTPException(status_code=404, detail="Server TTS not enabled; use browser speechSynthesis")
+    try:
+        audio = await providers.make_tts().synthesize(text, lang)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"TTS failed: {type(e).__name__}")
+    if not audio:
+        raise HTTPException(status_code=502, detail="TTS returned no audio")
+    return Response(audio, media_type="audio/wav")
+
+
+@app.get("/api/audit")
+def audit_list(user: User = Depends(require_role("supervisor"))) -> list[dict[str, Any]]:
+    with get_db() as db:
+        rows = db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(200)).all()
+        return [{"id": r.id, "user_id": r.user_id, "action": r.action, "record_id": r.record_id, "detail": r.detail,
+                 "created_at": r.created_at.isoformat()} for r in rows]
+
+
+# ------------------------------------------------------------------ websocket
+@app.websocket("/ws/session/{record_id}")
+async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str = "mr", conv: str = "auto",
+                     mode: str = "manual") -> None:
+    await ws.accept()
+    user = user_from_token(token)
+    if not user:
+        await ws.send_json({"type": "error", "message": "Not logged in"})
+        await ws.close(code=4401)
+        return
+    try:
+        rec = _load_record(record_id, user)
+    except HTTPException as e:
+        await ws.send_json({"type": "error", "message": e.detail})
+        await ws.close(code=4403)
+        return
+    if rec.locked:
+        await ws.send_json({"type": "error", "message": "Record already submitted"})
+        await ws.close()
+        return
+
+    send_lock = asyncio.Lock()
+
+    async def emit(event: dict[str, Any]) -> None:
+        async with send_lock:
+            try:
+                await ws.send_json(event)
+            except Exception:
+                pass
+
+    status = providers.stt_status()
+    stt = providers.make_stt(status["active"])
+    sess = InterviewSession(record_id, user, emit, stt, providers.make_llm(), lang, conv, mode)
+    SESSIONS[record_id] = sess
+    await emit({"type": "session", "record_id": record_id, "stt": status, "llm": providers.llm_status(),
+                "tts": providers.tts_status(), "mock": settings.mock})
+    if status["warning"]:
+        await emit({"type": "provider_warning", "message": status["warning"]})
+    try:
+        await stt.start(sess.stt_language(), sess.on_stt)
+    except Exception as e:  # real STT unreachable -> tell the browser to use its own STT, then manual entry
+        log.warning("STT start failed: %s", e)
+        await emit({"type": "stt_error", "message": f"{stt.name} STT unavailable ({type(e).__name__}); "
+                                                     "falling back to browser speech recognition", "fallback": "browser"})
+        stt = providers.make_stt("browser")
+        sess.stt = stt
+        await stt.start(sess.stt_language(), sess.on_stt)
+    await sess.start()
+
+    try:
+        while True:
+            msg = await ws.receive()
+            stt = sess.stt  # the session may have reconnected STT in a new language
+            if msg.get("type") == "websocket.disconnect":
+                break
+            if msg.get("bytes") is not None:
+                if stt.accepts_audio:
+                    await stt.send_audio(msg["bytes"])
+                continue
+            data = json.loads(msg.get("text") or "{}")
+            kind = data.get("type")
+            if kind in ("utterance", "browser_transcript"):
+                if kind == "browser_transcript" and stt.name != "browser":
+                    stt = providers.make_stt("browser")  # client fell back to Web Speech
+                    sess.stt = stt
+                    await stt.start(sess.stt_language(), sess.on_stt)
+                await stt.send_text(data.get("text", ""), data.get("confidence"), data.get("final", True))
+            elif kind == "speech_end":
+                await stt.speech_end()
+            elif kind == "manual":
+                await sess.manual(data["field_id"], data.get("value"))
+            elif kind == "skip":
+                await sess.skip(data["field_id"])
+            elif kind == "goto":
+                await sess.goto(data["field_id"])
+            elif kind in ("conv_lang", "lang"):  # conversation language: auto | mr | hi | en
+                await sess.set_conv_mode(data.get("mode") or data.get("lang", "auto"))
+            elif kind == "mode":  # manual (listen to ASHA <-> family) | auto (Janwani asks)
+                await sess.set_interview_mode(data.get("mode", "manual"))
+            elif kind == "relabel":  # ASHA corrects who said an utterance
+                await sess.relabel(int(data["transcript_id"]), data.get("speaker", "family"))
+            elif kind == "finish":
+                await sess.finish()
+            elif kind == "ping":
+                await emit({"type": "pong"})
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        log.exception("session error")
+        await emit({"type": "error", "message": f"Session error: {type(e).__name__}"})
+    finally:
+        await sess.stt.stop()
+        sess.save()
+        with get_db() as db:
+            audit(db, "save", user.id, record_id, phase=sess.phase)
