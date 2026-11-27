@@ -7,5 +7,7 @@ RUN npm run build
 
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY docker/security-headers.sh /docker-entrypoint.d/40-security-headers.sh
+RUN chmod +x /docker-entrypoint.d/40-security-headers.sh && mkdir -p /etc/nginx/snippets
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80

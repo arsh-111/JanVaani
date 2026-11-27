@@ -17,8 +17,8 @@
   --color-rv-ink: #7a4a05;
   --color-bad: #f7dcd4;
   --color-bad-ink: #8f2a17;
-  --font-serif: "Fraunces", Georgia, "Noto Serif Devanagari", "Noto Sans Devanagari", serif;
-  --font-sans: "DM Sans", "Noto Sans", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Fraunces Variable", "Fraunces", Georgia, "Noto Sans Devanagari", serif;
+  --font-sans: "DM Sans Variable", "DM Sans", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 :root { color-scheme: only light; }

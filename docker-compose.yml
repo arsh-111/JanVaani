@@ -9,11 +9,16 @@ services:
       STT_PROVIDER: ${STT_PROVIDER:-mock}
       DATABASE_URL: sqlite:////data/janwani.db
       FORM_STORE: /data/forms   # an official PDF uploaded in the app is kept here
+      STT_SEND_SILENCE_FILTER: ${STT_SEND_SILENCE_FILTER:-true}  # false = stream all mic audio to STT, as before
+      TTS_CACHE_ENABLED: ${TTS_CACHE_ENABLED:-true}              # false = live TTS for every question, as before
     volumes:
       - janwani-data:/data
     restart: unless-stopped
   frontend:
     build: ./frontend
+    environment:
+      APP_ENV: ${APP_ENV:-development}          # production: HSTS (behind HTTPS) + CSP enforced by default
+      SECURITY_CSP_MODE: ${SECURITY_CSP_MODE:-} # off | report-only | enforce (empty = by APP_ENV)
     ports:
       - "${PORT:-8080}:80"
     depends_on:

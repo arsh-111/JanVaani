@@ -41,7 +41,7 @@ export function Mark({ size = 40 }: { size?: number }) {
 
 /** Two adults facing each other: the family member answering (left, raised hand) and the ASHA asking (right, ID card, tablet). */
 function Illustration({ lang }: { lang: Lang }) {
-  const font = "DM Sans, Noto Sans Devanagari, sans-serif";
+  const font = "DM Sans Variable, DM Sans, Noto Sans Devanagari, sans-serif";
   return (
     <svg viewBox="0 0 640 380" className="mx-auto block h-auto w-full max-w-[640px]" aria-hidden="true">
       <circle cx="320" cy="250" r="190" fill="var(--color-line)" opacity=".6" />

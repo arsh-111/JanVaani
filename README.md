@@ -41,6 +41,13 @@ The microphone needs **HTTPS or localhost**.
 
 Keys are read only on the server; the browser never receives them. A missing key never crashes the app: `/api/health` reports "key not set" (for developers; the UI does not show configuration warnings to users), and the app falls back (see below).
 
+**Security headers (nginx, `frontend/docker/security-headers.sh`, generated at container start):**
+* On every response: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=()`, `Cross-Origin-Opener-Policy: same-origin`.
+* `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self'` (no `unsafe-inline`/`unsafe-eval`: the build has no inline scripts or style tags; React sets styles through the DOM, which CSP allows), `img-src 'self' data: blob:`, `font-src 'self'`, `media-src 'self' blob: data:` (spoken questions play from a blob URL), `connect-src 'self' ws://<host> wss://<host>` (our API and live-interview WebSocket only; Sarvam/Anthropic are called by the server, never the browser), `frame-src 'self'` (PDF preview iframe), `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, reports to `/api/csp-report` (logged without paths, queries or samples).
+* PDFs (`/api/records/{id}/pdf`, `/api/forms/official/*.pdf`) get `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'` instead, so only our own preview can frame them.
+* `SECURITY_CSP_MODE=off|report-only|enforce` (default: `enforce` when `APP_ENV=production`, otherwise `report-only`). `Strict-Transport-Security` only when `APP_ENV=production` (run that behind HTTPS).
+* Fonts are self-hosted (Fraunces, DM Sans, Noto Sans Devanagari via `@fontsource`, OFL): the app makes no request to Google or any other third party.
+
 ## Architecture
 
 ```mermaid

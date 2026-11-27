@@ -5,10 +5,12 @@ import asyncio
 import json
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -376,6 +378,45 @@ async def tts(text: str, lang: str = "mr", if_none_match: str | None = Header(de
     headers = ({"ETag": f'"{key}"', "Cache-Control": "private, no-cache", "X-TTS-Cache": status} if key
                else {"Cache-Control": "no-store", "X-TTS-Cache": status})
     return Response(audio, media_type="audio/wav", headers=headers)
+
+
+_csp_log = logging.getLogger("janwani.csp")
+_csp_seen: dict[str, float] = {}
+
+
+def _origin_only(uri: Any) -> str:
+    """'https://x.y/path?token=..' -> 'https://x.y'; keywords like 'inline' / 'eval' stay as they are."""
+    u = str(uri or "")[:300]
+    if "://" not in u:
+        return u.split("?")[0][:40]
+    scheme, rest = u.split("://", 1)
+    return f"{scheme}://{rest.split('/')[0].split('?')[0]}"
+
+
+@app.post("/api/csp-report", status_code=204)
+async def csp_report(request: Request) -> Response:
+    """Content-Security-Policy violation reports from the browser. Logged without paths, queries (tokens) or
+    sample code; identical reports are logged at most once a minute."""
+    body = await request.body()
+    if len(body) > 16_384:
+        return Response(status_code=413)
+    try:
+        data = json.loads(body or b"{}")
+    except ValueError:
+        return Response(status_code=204)
+    reports = data if isinstance(data, list) else [data]
+    for item in reports[:10]:
+        r = item.get("csp-report") or item.get("body") or item if isinstance(item, dict) else {}
+        directive = str(r.get("effective-directive") or r.get("effectiveDirective") or r.get("violated-directive") or "?")[:60]
+        blocked = _origin_only(r.get("blocked-uri") or r.get("blockedURL"))
+        page = urlparse(str(r.get("document-uri") or r.get("documentURL") or "")).path[:80]
+        key = f"{directive}|{blocked}|{page}"
+        now = time.time()
+        if now - _csp_seen.get(key, 0) > 60:
+            _csp_seen[key] = now
+            _csp_log.warning("csp violation directive=%s blocked=%s page=%s disposition=%s", directive, blocked, page,
+                             str(r.get("disposition") or "")[:12])
+    return Response(status_code=204)
 
 
 @app.get("/api/audit")
