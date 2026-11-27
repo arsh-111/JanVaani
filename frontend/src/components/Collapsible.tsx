@@ -7,18 +7,18 @@ export function Collapsible({ title, badge, actions, testId, defaultOpen = false
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   return (
-    <section data-testid={testId} className="rounded-xl border border-slate-200 bg-white">
+    <section data-testid={testId} className="jw-card">
       <div className="flex items-center justify-between gap-2 pr-2">
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={id}
           data-testid={testId ? `${testId}-toggle` : undefined}
-          className="flex min-h-12 flex-1 items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700">
+          className="flex min-h-12 flex-1 items-center gap-2 rounded-[18px] px-4 text-left text-sm font-semibold text-ink">
           <span aria-hidden className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}>▸</span>
           {title}
-          {badge != null && <span className="rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-600">{badge}</span>}
+          {badge != null && <span className="jw-tag bg-line text-ink">{badge}</span>}
         </button>
         {open && actions}
       </div>
-      {open && <div id={id} className="px-2 pb-2">{children}</div>}
+      {open && <div id={id} className="px-3 pb-3">{children}</div>}
     </section>
   );
 }

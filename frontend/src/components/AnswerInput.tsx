@@ -13,7 +13,7 @@ export function AnswerInput({ fieldType, options, lang, onSubmit, initial }: {
       <div className="flex flex-wrap gap-2">
         {options.map((o) => (
           <button key={o.value} type="button" onClick={() => onSubmit(o.value)}
-            className="min-h-12 min-w-24 rounded-xl border-2 border-sky-700 bg-white px-4 text-base font-semibold text-sky-800 active:bg-sky-100">
+            className="jw-btn jw-outline min-h-12 min-w-24 bg-card px-5 text-base">
             {o.labels?.[lang] ?? o.label}
           </button>
         ))}
@@ -24,14 +24,14 @@ export function AnswerInput({ fieldType, options, lang, onSubmit, initial }: {
     return (
       <div className="flex flex-col gap-2">
         {options.map((o) => (
-          <label key={o.value} className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-300 bg-white px-3">
-            <input type="checkbox" className="h-5 w-5" checked={multi.includes(o.value)}
+          <label key={o.value} className="flex min-h-12 items-center gap-3 rounded-xl border-[1.5px] border-line bg-card px-3 hover:border-clay">
+            <input type="checkbox" className="h-5 w-5 accent-[#c8553d]" checked={multi.includes(o.value)}
               onChange={(e) => setMulti(e.target.checked ? [...multi, o.value] : multi.filter((v) => v !== o.value))} />
             {o.labels?.[lang] ?? o.label}
           </label>
         ))}
         <button type="button" disabled={!multi.length} onClick={() => onSubmit(multi)}
-          className="min-h-12 rounded-xl bg-sky-700 px-4 font-semibold text-white disabled:opacity-40">{t(lang, "submitAnswer")}</button>
+          className="jw-btn jw-primary min-h-12">{t(lang, "submitAnswer")}</button>
       </div>
     );
   }
@@ -40,8 +40,8 @@ export function AnswerInput({ fieldType, options, lang, onSubmit, initial }: {
     <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSubmit(text.trim()); }}>
       <input autoFocus value={text} onChange={(e) => setText(e.target.value)} inputMode={inputMode}
         type={fieldType === "date" ? "date" : "text"}
-        className="min-h-12 flex-1 rounded-xl border border-slate-300 px-3 text-base" aria-label="answer" />
-      <button className="min-h-12 rounded-xl bg-sky-700 px-4 font-semibold text-white">{t(lang, "submitAnswer")}</button>
+        className="jw-input min-w-0 flex-1" aria-label="answer" />
+      <button className="jw-btn jw-primary min-h-12 shrink-0">{t(lang, "submitAnswer")}</button>
     </form>
   );
 }

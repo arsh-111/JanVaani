@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, pdfUrl } from "../lib/api";
-import { t, type Lang } from "../lib/i18n";
+import { t, type Key, type Lang } from "../lib/i18n";
 import { ConfidenceBadge } from "./Conversation";
+import { Panel, PanelHeader } from "./Panel";
 import type { Issue, Score } from "../lib/sessionMachine";
 
 interface Item {
@@ -61,33 +62,29 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted }: {
 
   const issuesBy = new Map((rec?.issues ?? []).map((i) => [i.field_id, i]));
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-900/60 sm:p-4" role="dialog" aria-modal="true" aria-label={t(lang, "review")}>
-      <div className="flex max-h-full w-full max-w-4xl flex-col bg-white sm:rounded-2xl shadow-2xl">
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <h2 className="text-lg font-bold">{t(lang, "review")}</h2>
-          <button onClick={onClose} className="min-h-12 min-w-12 text-2xl text-slate-500" aria-label={t(lang, "close")}>×</button>
-        </div>
-        {!rec ? <p className="p-6">…</p> : (
-          <div className="overflow-y-auto px-4 py-3">
+    <Panel label={t(lang, "review")} onClose={onClose} width="max-w-4xl" testId="review-modal">
+        <PanelHeader title={t(lang, "review")} onClose={onClose} closeLabel={t(lang, "close")} />
+        {!rec ? <p className="p-6 text-muted">…</p> : (
+          <div className="overflow-y-auto px-5 py-4">
             <div className="mb-3 grid gap-2 sm:grid-cols-2">
-              <div className={`rounded-xl p-3 ${rec.score.high_risk ? "bg-rose-50 border border-rose-200" : "bg-emerald-50 border border-emerald-200"}`}>
-                <div className="text-sm text-slate-600">{t(lang, "score")}</div>
-                <div className="text-3xl font-bold" data-testid="score-total">{rec.score.total}</div>
+              <div className={`rounded-2xl p-4 ${rec.score.high_risk ? "bg-bad text-bad-ink" : "bg-ok text-ok-ink"}`}>
+                <div className="text-sm font-semibold">{t(lang, "score")}</div>
+                <div className="jw-serif text-4xl font-bold" data-testid="score-total">{rec.score.total}</div>
               </div>
-              <div className="rounded-xl border border-slate-200 p-3 text-sm">
+              <div className="rounded-2xl border-[1.5px] border-line p-4 text-sm">
                 <div className="font-semibold">{t(lang, "actions")}</div>
-                {rec.score.actions.length === 0 ? <p className="text-slate-500">—</p> :
+                {rec.score.actions.length === 0 ? <p className="text-muted">—</p> :
                   <ul className="list-disc pl-5">{rec.score.actions.map((a) => <li key={a}>{ACTION_TEXT[a]?.[lang] ?? a}</li>)}</ul>}
               </div>
             </div>
-            {rec.warnings.map((w) => <p key={w.field_id} className="mb-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">⚠ {t(lang, "warnOutside")}</p>)}
+            {rec.warnings.map((w) => <p key={w.field_id} className="mb-2 rounded-xl bg-rv px-3 py-2 text-sm text-rv-ink">⚠ {t(lang, "warnOutside")}</p>)}
             {rec.issues.length > 0 && (
-              <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+              <div className="mb-3 rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink">
                 <b>{t(lang, "issues")}:</b> {rec.issues.map((i) => i.message).join("; ")}
               </div>
             )}
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-white text-left text-xs uppercase text-slate-500">
+              <thead className="sticky top-0 bg-card text-left text-[11px] uppercase tracking-wide text-muted">
                 <tr><th className="py-2">{t(lang, "field")}</th><th className="hidden sm:table-cell">{t(lang, "heard")}</th><th>{t(lang, "value")}</th><th>{t(lang, "confidence")}</th></tr>
               </thead>
               <tbody>
@@ -95,16 +92,16 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted }: {
                   const issue = issuesBy.get(it.field_id);
                   const flag = ["manual", "manual_pending", "needs_review", "skipped_by_worker", "edited"].includes(it.status) ? it.status : null;
                   return (
-                    <tr key={it.field_id} className={`border-t align-top ${issue ? "bg-rose-50" : ""}`}>
-                      <td className="py-2 pr-2"><span className="text-[10px] text-slate-400">{it.section}</span><div>{it.label}</div></td>
-                      <td className="hidden sm:table-cell py-2 pr-2 text-slate-500 italic">{it.transcript}</td>
+                    <tr key={it.field_id} className={`border-t border-line align-top ${issue ? "bg-bad/50" : ""}`}>
+                      <td className="py-2 pr-2"><span className="text-[10px] text-muted">{it.section}</span><div>{it.label}</div></td>
+                      <td className="hidden sm:table-cell py-2 pr-2 text-muted italic">{it.transcript}</td>
                       <td className="py-2 pr-2">
                         {editing && !rec.locked ? <Editor item={it} value={it.field_id in draft ? draft[it.field_id] : it.value}
                           onChange={(v) => setDraft({ ...draft, [it.field_id]: v })} /> : <span className="font-medium">{mask(it)}</span>}
-                        {flag && <span className="ml-1 rounded bg-slate-200 px-1 text-[10px]">{flag}</span>}
-                        {issue && <div className="text-xs text-rose-700">{issue.message}</div>}
+                        {flag && <span className={`jw-tag ml-1 ${flag === "needs_review" || flag === "manual_pending" ? "bg-rv text-rv-ink" : "bg-line text-ink"}`} data-status={flag}>{t(lang, `st_${flag}` as Key)}</span>}
+                        {issue && <div className="text-xs text-bad-ink">{issue.message}</div>}
                       </td>
-                      <td className="py-2"><ConfidenceBadge value={it.confidence} /></td>
+                      <td className="py-2"><ConfidenceBadge value={it.confidence} lang={lang} /></td>
                     </tr>
                   );
                 })}
@@ -112,31 +109,30 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted }: {
             </table>
           </div>
         )}
-        {error && <p className="mx-4 mb-2 rounded bg-rose-100 p-2 text-sm text-rose-900" role="alert">{error}</p>}
-        <div className="grid grid-cols-3 gap-2 border-t p-3">
+        {error && <p className="mx-5 mb-2 rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
+        <div className="grid grid-cols-1 gap-2 border-t-[1.5px] border-line p-4 sm:grid-cols-3">
           {rec?.locked ? (
             <>
-              <p className="col-span-2 self-center text-sm font-semibold text-emerald-700">{t(lang, "submitted")}</p>
+              <p className="self-center text-sm font-semibold text-ok-ink sm:col-span-2">{t(lang, "submitted")}</p>
               <a href={pdfUrl(recordId, Date.now(), lang)} download={`cbac-${recordId.slice(0, 8)}.pdf`}
-                className="flex min-h-12 items-center justify-center rounded-xl bg-emerald-700 font-semibold text-white">{t(lang, "download")}</a>
+                className="jw-btn jw-primary min-h-12">{t(lang, "download")}</a>
             </>
           ) : (
             <>
-              {editing ? <button disabled={busy} onClick={save} className="min-h-12 rounded-xl bg-sky-700 font-semibold text-white">{t(lang, "save")}</button>
-                : <button onClick={() => setEditing(true)} className="min-h-12 rounded-xl border-2 border-sky-700 font-semibold text-sky-800">{t(lang, "modify")}</button>}
-              <button onClick={onPdf} className="min-h-12 rounded-xl border border-slate-300 font-semibold">{t(lang, "regenerate")}</button>
+              {editing ? <button disabled={busy} onClick={save} className="jw-btn jw-primary min-h-12">{t(lang, "save")}</button>
+                : <button onClick={() => setEditing(true)} className="jw-btn jw-outline min-h-12">{t(lang, "modify")}</button>}
+              <button onClick={onPdf} className="jw-btn jw-ghost min-h-12">{t(lang, "regenerate")}</button>
               <button disabled={busy || editing || (rec?.issues.length ?? 1) > 0} onClick={submit}
-                className="min-h-12 rounded-xl bg-emerald-700 font-semibold text-white disabled:opacity-40">{t(lang, "submit")}</button>
+                className="jw-btn jw-primary min-h-12" data-testid="confirm-save">{t(lang, "submit")}</button>
             </>
           )}
         </div>
-      </div>
-    </div>
+    </Panel>
   );
 }
 
 function Editor({ item, value, onChange }: { item: Item; value: unknown; onChange: (v: unknown) => void }) {
-  const cls = "min-h-12 w-full rounded-lg border border-slate-300 px-2";
+  const cls = "jw-input";
   if (item.type === "choice" || item.type === "yesno") {
     return (
       <select className={cls} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value || null)} aria-label={item.label}>
@@ -151,7 +147,7 @@ function Editor({ item, value, onChange }: { item: Item; value: unknown; onChang
       <div className="flex flex-col">
         {item.options.map((o) => (
           <label key={o.value} className="flex min-h-10 items-center gap-2">
-            <input type="checkbox" checked={arr.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...arr, o.value] : arr.filter((x) => x !== o.value))} />
+            <input type="checkbox" className="h-5 w-5 accent-[#c8553d]" checked={arr.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...arr, o.value] : arr.filter((x) => x !== o.value))} />
             {o.label}
           </label>
         ))}

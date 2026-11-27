@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, auth, type User } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
+import { Panel } from "./Panel";
 
 export function LoginDialog({ lang, onDone, onClose }: { lang: Lang; onDone: (u: User) => void; onClose: () => void }) {
   const [username, setU] = useState("");
@@ -15,21 +16,21 @@ export function LoginDialog({ lang, onDone, onClose }: { lang: Lang; onDone: (u:
     } catch (e) { setError((e as Error).message); }
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3" role="dialog" aria-modal="true" aria-label={t(lang, "login")}>
-      <form className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onSubmit={(e) => { e.preventDefault(); void login(username, password); }}>
-        <h2 className="mb-1 text-lg font-bold">{t(lang, "login")}</h2>
-        <p className="mb-3 text-sm text-slate-500">{t(lang, "loginNeeded")}</p>
-        <input className="mb-2 min-h-12 w-full rounded-xl border px-3" placeholder={t(lang, "username")} value={username} onChange={(e) => setU(e.target.value)} autoComplete="username" />
-        <input className="mb-2 min-h-12 w-full rounded-xl border px-3" placeholder={t(lang, "password")} type="password" value={password} onChange={(e) => setP(e.target.value)} autoComplete="current-password" />
-        {error && <p className="mb-2 text-sm text-rose-700" role="alert">{error}</p>}
-        <button className="min-h-12 w-full rounded-xl bg-sky-700 font-semibold text-white">{t(lang, "login")}</button>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => login("asha", "asha123")} className="min-h-12 rounded-xl border-2 border-sky-700 text-sm font-semibold text-sky-800">{t(lang, "demoAsha")}</button>
-          <button type="button" onClick={() => login("supervisor", "super123")} className="min-h-12 rounded-xl border border-slate-300 text-sm font-semibold">{t(lang, "demoSupervisor")}</button>
+    <Panel label={t(lang, "login")} onClose={onClose} width="max-w-[400px]">
+      <form className="flex flex-col gap-3 overflow-y-auto p-6" onSubmit={(e) => { e.preventDefault(); void login(username, password); }}>
+        <h2 className="jw-serif text-2xl font-medium">{t(lang, "login")}</h2>
+        <p className="text-sm text-muted">{t(lang, "loginNeeded")}</p>
+        <input className="jw-input" data-autofocus placeholder={t(lang, "username")} aria-label={t(lang, "username")} value={username} onChange={(e) => setU(e.target.value)} autoComplete="username" />
+        <input className="jw-input" placeholder={t(lang, "password")} aria-label={t(lang, "password")} type="password" value={password} onChange={(e) => setP(e.target.value)} autoComplete="current-password" />
+        {error && <p className="rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
+        <button className="jw-btn jw-primary min-h-12 w-full">{t(lang, "login")}</button>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => login("asha", "asha123")} className="jw-btn jw-outline px-2 text-sm">{t(lang, "demoAsha")}</button>
+          <button type="button" onClick={() => login("supervisor", "super123")} className="jw-btn jw-outline px-2 text-sm">{t(lang, "demoSupervisor")}</button>
         </div>
-        <p className="mt-2 text-xs text-slate-400">Synthetic demo users: asha / asha123, supervisor / super123</p>
-        <button type="button" onClick={onClose} className="mt-2 min-h-12 w-full text-sm text-slate-500">{t(lang, "close")}</button>
+        <p className="text-xs text-muted">{t(lang, "demoUsers")}</p>
+        <button type="button" onClick={onClose} className="jw-btn min-h-11 text-sm text-ink underline underline-offset-4">{t(lang, "close")}</button>
       </form>
-    </div>
+    </Panel>
   );
 }

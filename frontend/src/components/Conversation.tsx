@@ -3,19 +3,19 @@ import { badgeFor, type Message, type Texts } from "../lib/sessionMachine";
 import { t, type Lang } from "../lib/i18n";
 
 const STYLE: Record<string, string> = {
-  asha: "bg-sky-50 border-sky-300 self-start",
-  family: "bg-white border-slate-300 self-end",
-  janwani: "bg-amber-50 border-amber-200 self-start",
+  asha: "bg-card border-line self-start rounded-[18px_18px_18px_4px]",
+  family: "bg-[#fbe9dc] border-clay/60 self-end rounded-[18px_18px_4px_18px]",
+  janwani: "bg-rv/50 border-rv self-start rounded-[18px_18px_18px_4px]",
   filler: "bg-transparent border-transparent self-center",
 };
-const BADGE: Record<string, string> = {
-  green: "bg-emerald-100 text-emerald-800", amber: "bg-amber-100 text-amber-800", red: "bg-rose-100 text-rose-800",
-};
+const BADGE: Record<string, string> = { green: "bg-ok text-ok-ink", amber: "bg-rv text-rv-ink", red: "bg-bad text-bad-ink" };
 
-export function ConfidenceBadge({ value }: { value?: number | null }) {
+/** Confidence from the backend. High = soft green %; amber/red = "Needs a look" (when a screen language is given). */
+export function ConfidenceBadge({ value, lang }: { value?: number | null; lang?: Lang }) {
   const b = badgeFor(value);
   if (b === "none") return null;
-  return <span className={`ml-2 rounded px-1.5 py-0.5 text-[11px] font-semibold ${BADGE[b]}`}>{Math.round((value ?? 0) * 100)}%</span>;
+  const pct = `${Math.round((value ?? 0) * 100)}%`;
+  return <span className={`jw-tag ml-2 ${BADGE[b]}`} data-testid="confidence-tag">{lang && b !== "green" ? `${t(lang, "needsLook")} · ${pct}` : pct}</span>;
 }
 
 /** Detected language of an utterance, e.g. "MR" or "HI+EN" (code-mixed). */
@@ -23,26 +23,26 @@ export function LangTag({ tag, mixed }: { tag?: string; mixed?: boolean }) {
   if (!tag || tag === "?") return null;
   return (
     <span data-testid="lang-tag" title={mixed ? "code-mixed" : "detected language"}
-      className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-bold ${mixed ? "bg-fuchsia-100 text-fuchsia-800" : "bg-slate-200 text-slate-700"}`}>
+      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${mixed ? "bg-clay/40 text-ink" : "bg-line text-ink"}`}>
       {tag}
     </span>
   );
 }
 
-export function Conversation({ messages, partial, lang, fieldLabels = {}, onRelabel }: {
+export function Conversation({ messages, partial, lang, fieldLabels = {}, onRelabel, className = "h-80" }: {
   messages: Message[]; partial: string | null; lang: Lang;
-  fieldLabels?: Record<string, Texts>; onRelabel?: (tid: number, speaker: "asha" | "family") => void;
+  fieldLabels?: Record<string, Texts>; onRelabel?: (tid: number, speaker: "asha" | "family") => void; className?: string;
 }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }, [messages.length, partial]);
   const label = (s: string) => t(lang, s === "asha" ? "asha" : s === "family" ? "family" : "janwani");
   const fl = (fid?: string | null, own?: Texts) => (fid ? (own ?? fieldLabels[fid])?.[lang] ?? fid : "");
   return (
-    <div className="h-80 overflow-y-auto rounded-xl border border-slate-200 bg-slate-100/60 p-3 flex flex-col gap-2" aria-live="polite">
-      {messages.length === 0 && !partial && <p className="text-slate-400 text-sm m-auto">…</p>}
+    <div className={`flex flex-col gap-2.5 overflow-y-auto p-4 ${className}`} aria-live="polite">
+      {messages.length === 0 && !partial && <p className="m-auto text-sm text-muted">…</p>}
       {messages.map((m) => {
         if (m.speaker === "filler") {
-          return <div key={m.id} className="self-center text-xs italic text-slate-400" data-testid="filler">“{m.text}”</div>;
+          return <div key={m.id} className="self-center text-xs italic text-muted" data-testid="filler">“{m.text}”</div>;
         }
         // Spoken prompts keep the language they were spoken in, with a translation in the screen language.
         // Extracted values (no spoken language) are simply shown in the screen language.
@@ -52,44 +52,40 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
         const canFix = onRelabel && m.tid != null && (m.speaker === "asha" || m.speaker === "family");
         return (
           <div key={m.id} data-testid={`msg-${m.speaker}`}
-            className={`max-w-[85%] rounded-xl border px-3 py-2 text-[15px] ${STYLE[m.speaker]}`}>
-            <div className="flex flex-wrap items-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            className={`jw-fade max-w-[85%] border-[1.5px] px-4 py-2.5 text-[15px] leading-relaxed ${STYLE[m.speaker]}`}>
+            <div className="flex flex-wrap items-center text-[11px] font-semibold uppercase tracking-wide text-muted">
               {canFix ? (
                 <button type="button" title={t(lang, "tapToFix")} data-testid="speaker-toggle"
                   onClick={() => onRelabel!(m.tid!, m.speaker === "asha" ? "family" : "asha")}
-                  className={`-my-1 min-h-8 rounded-full px-2 underline decoration-dotted underline-offset-2 ${m.speaker === "asha" ? "text-sky-800" : "text-slate-700"}`}>
+                  className={`-my-1 -ml-2 min-h-8 rounded-full px-2 underline decoration-dotted underline-offset-2 hover:bg-sand ${m.speaker === "asha" ? "text-terra-dark" : "text-ink"}`}>
                   {label(m.speaker)} ⇄
                 </button>
               ) : <span>{label(m.speaker)}</span>}
               {m.speaker !== "janwani" && <LangTag tag={m.langTag} mixed={m.mixed} />}
               {m.speaker === "janwani" && spoken && <LangTag tag={String(m.lang).toUpperCase()} />}
-              {m.speaker !== "janwani" || m.badge ? <ConfidenceBadge value={m.confidence} /> : null}
+              {m.speaker !== "janwani" || m.badge ? <ConfidenceBadge value={m.confidence} lang={lang} /> : null}
             </div>
-            <div className="text-slate-900">{main}</div>
-            {translation && <div className="mt-0.5 text-[13px] text-slate-500" data-testid="translation">↳ {translation}</div>}
+            <div className="text-ink">{main}</div>
+            {translation && <div className="mt-0.5 text-[13px] text-muted" data-testid="translation">↳ {translation}</div>}
             {m.speaker === "asha" && m.askedField && (
-              <div className="mt-1 inline-block rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-semibold text-sky-900" data-testid="asked-chip">
-                ❓ {fl(m.askedField)}
-              </div>
+              <div className="jw-tag mt-1.5 bg-line text-ink" data-testid="asked-chip">❓ {fl(m.askedField)}</div>
             )}
             {m.speaker === "family" && m.mappedTo && !m.unmapped && (
-              <div className="mt-1 inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900" data-testid="mapped-chip">
+              <div className="jw-tag mt-1.5 bg-ok text-ok-ink" data-testid="mapped-chip">
                 → {fl(m.mappedTo)}{m.volunteered ? ` · ${t(lang, "volunteered")}` : ""}
               </div>
             )}
             {m.speaker === "family" && m.unmapped && (
-              <div className="mt-1 inline-block rounded bg-slate-200 px-1.5 py-0.5 text-[11px] text-slate-600" data-testid="unmapped-chip">
-                {t(lang, "notMapped")}
-              </div>
+              <div className="jw-tag mt-1.5 bg-line font-normal text-muted" data-testid="unmapped-chip">{t(lang, "notMapped")}</div>
             )}
             {m.speaker === "janwani" && m.fieldLabels && (
-              <div className="mt-0.5 text-[11px] text-amber-900/80">{t(lang, "answerFor")}: {fl(m.mappedTo, m.fieldLabels)}</div>
+              <div className="mt-0.5 text-[11px] text-rv-ink">{t(lang, "answerFor")}: {fl(m.mappedTo, m.fieldLabels)}</div>
             )}
           </div>
         );
       })}
       {partial && (
-        <div className="max-w-[85%] self-center rounded-xl border border-dashed border-slate-300 bg-white/70 px-3 py-2 text-[15px] text-slate-400 italic">
+        <div className="max-w-[85%] self-center rounded-2xl border-[1.5px] border-dashed border-line bg-card/70 px-4 py-2 text-[15px] italic text-muted">
           <div className="text-[11px] font-semibold uppercase tracking-wide">…</div>
           {partial}
         </div>
