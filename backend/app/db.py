@@ -97,6 +97,33 @@ class Correction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class AshaPhone(Base):
+    """A phone number a supervisor registered for an ASHA. Only these numbers can sign up; `user_id` is set once
+    the ASHA has created her account (login ID + password)."""
+    __tablename__ = "asha_phones"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    phone: Mapped[str] = mapped_column(String(16), unique=True, index=True)  # +91XXXXXXXXXX
+    full_name: Mapped[str] = mapped_column(String(120))
+    profile: Mapped[dict] = mapped_column(JSON, default=dict)  # village, phc, sub_centre, mpw_anm_name
+    invited_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class OtpCode(Base):
+    """One-time code sent by SMS. Only an HMAC of the code is stored; single use, short-lived, few attempts."""
+    __tablename__ = "otp_codes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    phone: Mapped[str] = mapped_column(String(16), index=True)
+    purpose: Mapped[str] = mapped_column(String(16))  # signup | reset
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # account/password set
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -129,15 +156,25 @@ def get_db() -> Session:
 
 
 # ------------------------------------------------------------------ passwords
-def hash_password(pw: str, salt: str | None = None) -> str:
-    salt = salt or secrets.token_hex(8)
-    digest = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 100_000).hex()
-    return f"{salt}${digest}"
+PBKDF2_ITERATIONS = int(os.environ.get("PBKDF2_ITERATIONS", "600000"))  # OWASP guidance for PBKDF2-HMAC-SHA256
+
+
+def hash_password(pw: str, salt: str | None = None, iterations: int = PBKDF2_ITERATIONS) -> str:
+    """'pbkdf2$<iterations>$<salt>$<hex>'. Older hashes ('<salt>$<hex>', 100k iterations) still verify."""
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), iterations).hex()
+    return f"pbkdf2${iterations}${salt}${digest}"
 
 
 def verify_password(pw: str, stored: str) -> bool:
-    salt, _ = stored.split("$", 1)
-    return secrets.compare_digest(hash_password(pw, salt), stored)
+    try:
+        if stored.startswith("pbkdf2$"):
+            _, it, salt, _ = stored.split("$", 3)
+            return secrets.compare_digest(hash_password(pw, salt, int(it)), stored)
+        salt, digest = stored.split("$", 1)  # legacy format
+        return secrets.compare_digest(hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 100_000).hex(), digest)
+    except (ValueError, TypeError):
+        return False
 
 
 SEED_USERS = [

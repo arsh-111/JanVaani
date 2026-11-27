@@ -25,7 +25,8 @@ def _unb64(s: str) -> bytes:
 
 
 def make_token(user: User) -> str:
-    body = _b64(json.dumps({"uid": user.id, "role": user.role, "exp": int(time.time()) + TOKEN_TTL}).encode())
+    pv = int((user.profile or {}).get("pw_version", 0))  # a password reset invalidates older tokens
+    body = _b64(json.dumps({"uid": user.id, "role": user.role, "pv": pv, "exp": int(time.time()) + TOKEN_TTL}).encode())
     sig = _b64(hmac.new(settings.secret_key.encode(), body.encode(), hashlib.sha256).digest())
     return f"{body}.{sig}"
 
@@ -44,10 +45,13 @@ def read_token(token: str) -> dict[str, Any] | None:
 
 def user_from_token(token: str | None) -> User | None:
     data = read_token(token or "")
-    if not data:
+    if not data or "uid" not in data:
         return None
     with get_db() as db:
-        return db.get(User, data["uid"])
+        user = db.get(User, data["uid"])
+    if user is None or int(data.get("pv", 0)) != int((user.profile or {}).get("pw_version", 0)):
+        return None  # password changed since this token was issued
+    return user
 
 
 def current_user(authorization: str | None = Header(default=None)) -> User:

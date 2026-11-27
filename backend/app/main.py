@@ -19,10 +19,10 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from . import audiogate, providers, review, scoring, speechstatus, ttscache
+from . import accounts, audiogate, providers, review, scoring, speechstatus, ttscache
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
-from .db import (AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
+from .db import (AshaPhone, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
                  init_db, verify_password)
 from .forms import FORMS_DIR, LANGS, active_dir, applicable_fields, load_form, load_layout, phrases, public_form
 from .pdf import render_record
@@ -188,13 +188,142 @@ class LoginIn(BaseModel):
 
 @app.post("/api/auth/login")
 def login(body: LoginIn) -> dict[str, Any]:
+    """Login ID + password only (not the phone number). 5 wrong passwords in 15 min lock that ID for 15 min."""
+    login_id = body.username.strip().lower()
+    fails = [t for t in _login_fails.get(login_id, []) if t > time.time() - 900]
+    _login_fails[login_id] = fails
+    if len(fails) >= 5:
+        raise HTTPException(status_code=429, detail={"code": "login_locked", "wait": int(fails[0] + 900 - time.time())})
     with get_db() as db:
-        user = db.scalar(select(User).where(User.username == body.username.strip().lower()))
+        user = db.scalar(select(User).where(User.username == login_id))
         if not user or not verify_password(body.password, user.password_hash):
-            audit(db, "login_failed", None, username=body.username)
+            fails.append(time.time())
+            audit(db, "login_failed", None, username=login_id[:64])
             raise HTTPException(status_code=401, detail="Wrong username or password")
+        _login_fails.pop(login_id, None)
         audit(db, "login", user.id)
         return {"token": make_token(user), "user": user_public(user)}
+
+
+_login_fails: dict[str, list[float]] = {}
+_otp_ip: dict[str, list[float]] = {}
+
+
+# ------------------------------------------------------------------ sign-up / forgotten password (mobile OTP)
+class OtpIn(BaseModel):
+    phone: str
+    purpose: str  # signup | reset
+
+
+class OtpVerifyIn(OtpIn):
+    code: str
+
+
+class SignupIn(BaseModel):
+    ticket: str
+    login_id: str
+    password: str
+    confirm: str
+
+
+class ResetIn(BaseModel):
+    ticket: str
+    password: str
+    confirm: str
+
+
+@app.exception_handler(accounts.AccountError)
+async def account_error(request: Request, exc: accounts.AccountError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content={"detail": {"code": exc.code, **exc.info}})
+
+
+@app.post("/api/auth/otp")
+def auth_otp(body: OtpIn, request: Request) -> dict[str, Any]:
+    ip = request.client.host if request.client else "?"
+    hits = [t for t in _otp_ip.get(ip, []) if t > time.time() - 3600]
+    if len(hits) >= int(os.environ.get("OTP_MAX_PER_IP_HOUR", "30")):
+        raise accounts.AccountError("otp_too_many", 429)
+    _otp_ip[ip] = hits + [time.time()]
+    with get_db() as db:
+        out = accounts.request_otp(db, body.phone, body.purpose)
+        audit(db, "otp_requested", None, purpose=body.purpose, phone=out["phone"])
+    return out
+
+
+@app.post("/api/auth/otp/verify")
+def auth_otp_verify(body: OtpVerifyIn) -> dict[str, Any]:
+    with get_db() as db:
+        return {"ticket": accounts.verify_otp(db, body.phone, body.purpose, body.code)}
+
+
+@app.post("/api/auth/signup")
+def auth_signup(body: SignupIn) -> dict[str, Any]:
+    with get_db() as db:
+        user = accounts.signup(db, body.ticket, body.login_id, body.password, body.confirm)
+        audit(db, "signup", user.id)
+        return {"ok": True, "login_id": user.username}
+
+
+@app.post("/api/auth/password-reset")
+def auth_password_reset(body: ResetIn) -> dict[str, Any]:
+    with get_db() as db:
+        user = accounts.reset_password(db, body.ticket, body.password, body.confirm)
+        audit(db, "password_reset", user.id)
+        return {"ok": True}
+
+
+# ------------------------------------------------------------------ supervisor: ASHA phone numbers
+class AshaPhoneIn(BaseModel):
+    phone: str
+    full_name: str
+    village: str | None = None
+    phc: str | None = None
+    sub_centre: str | None = None
+
+
+def _phone_row(p: AshaPhone, users: dict[int, str]) -> dict[str, Any]:
+    return {"id": p.id, "phone": p.phone, "full_name": p.full_name, "profile": p.profile or {},
+            "login_id": users.get(p.user_id) if p.user_id else None, "registered": bool(p.user_id),
+            "created_at": p.created_at.isoformat() if p.created_at else None}
+
+
+@app.get("/api/asha-phones")
+def list_asha_phones(user: User = Depends(require_role("supervisor"))) -> list[dict[str, Any]]:
+    with get_db() as db:
+        users = {u.id: u.username for u in db.scalars(select(User)).all()}
+        return [_phone_row(p, users) for p in db.scalars(select(AshaPhone).order_by(AshaPhone.id.desc())).all()]
+
+
+@app.post("/api/asha-phones", status_code=201)
+def add_asha_phone(body: AshaPhoneIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    phone = accounts.normalize_phone(body.phone)
+    name = body.full_name.strip()
+    if not 2 <= len(name) <= 120:
+        raise accounts.AccountError("name_invalid")
+    profile = {k: v.strip() for k, v in {"village": body.village, "phc": body.phc, "sub_centre": body.sub_centre}.items()
+               if v and v.strip()}
+    with get_db() as db:
+        if db.scalar(select(AshaPhone).where(AshaPhone.phone == phone)):
+            raise accounts.AccountError("phone_exists", 409)
+        p = AshaPhone(phone=phone, full_name=name, profile=profile, invited_by=user.id)
+        db.add(p)
+        db.commit()
+        audit(db, "asha_phone_added", user.id, phone=accounts.masked(phone))
+        return _phone_row(p, {})
+
+
+@app.delete("/api/asha-phones/{entry_id}", status_code=204)
+def remove_asha_phone(entry_id: int, user: User = Depends(require_role("supervisor"))) -> Response:
+    with get_db() as db:
+        p = db.get(AshaPhone, entry_id)
+        if not p:
+            raise HTTPException(status_code=404, detail="Not found")
+        if p.user_id:
+            raise accounts.AccountError("phone_has_account", 409)  # an ASHA with an account is not removed here
+        db.delete(p)
+        db.commit()
+        audit(db, "asha_phone_removed", user.id, phone=accounts.masked(p.phone))
+    return Response(status_code=204)
 
 
 @app.get("/api/auth/me")

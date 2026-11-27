@@ -7,6 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("AI_MODE", "mock")
 os.environ["PYTHONUTF8"] = "1"
+os.environ.setdefault("PBKDF2_ITERATIONS", "1000")  # fast tests; production uses 600k
 # Never pick up an official PDF uploaded on this machine: tests run against the bundled (generated) form.
 os.environ["FORM_STORE"] = str(Path(__file__).resolve().parent / ".form_store_unused")
 
