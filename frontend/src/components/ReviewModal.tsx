@@ -22,7 +22,7 @@ const ACTION_TEXT: Record<string, Record<Lang, string>> = {
   tb_tracing: { en: "Tracing of all family members by ANM/MPW.", hi: "एएनएम/एमपीडब्ल्यू द्वारा परिवार के सभी सदस्यों की ट्रेसिंग।", mr: "एएनएम/एमपीडब्ल्यूमार्फत कुटुंबातील सर्व सदस्यांचा शोध." },
 };
 
-function mask(item: Item): string {
+export function mask(item: Pick<Item, "sensitive" | "value" | "display">): string {
   if (item.sensitive && typeof item.value === "string" && item.value.length > 4) return "XXXX-XXXX-" + item.value.slice(-4);
   return item.display || "—";
 }
@@ -134,7 +134,7 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
   );
 }
 
-function Editor({ item, value, onChange }: { item: Item; value: unknown; onChange: (v: unknown) => void }) {
+export function Editor({ item, value, onChange }: { item: Pick<Item, "type" | "label" | "options">; value: unknown; onChange: (v: unknown) => void }) {
   const cls = "jw-input";
   if (item.type === "choice" || item.type === "yesno") {
     return (

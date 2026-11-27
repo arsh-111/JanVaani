@@ -40,7 +40,7 @@ MAX_CLARIFY = 2  # per field, then needs review
 CONF_REJECT = 0.60  # below: do not extract, ask to repeat
 CONF_GREEN = 0.80
 QUESTION_MATCH = 0.72  # fuzzy ratio for "the ASHA just asked question X"
-DONE_STATUSES = {"ok", "manual", "prefilled", "skipped", "edited"}
+DONE_STATUSES = {"ok", "manual", "prefilled", "skipped", "edited", "reviewed"}
 SWITCH_AFTER = 2  # auto mode: switch conversation language after 2 consecutive family utterances in a new language
 STRONG_SWITCH = 3  # ...or at once if a single utterance has >= 3 marker words of that language
 CONV_MODES = ("auto", *LANGS)

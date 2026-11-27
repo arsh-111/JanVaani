@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from . import audiogate, providers, scoring, ttscache
+from . import audiogate, providers, review, scoring, ttscache
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
 from .db import (AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
@@ -247,6 +247,10 @@ def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
                       "extracted": last_extracted.get(f["id"]), "sensitive": bool(f.get("sensitive")),
                       "options": [{"value": o["value"], "label": o["label"][lang]} for o in f.get("options", [])]})
     issues = validate_record(answers)
+    reasons = {o["field_id"]: o["reason"] for o in review.open_items(answers, rec.field_meta or {})}
+    for it in items:
+        it["needs_look"] = reasons.get(it["field_id"])
+        it["reviewed_by"] = (rec.field_meta or {}).get(it["field_id"], {}).get("reviewed_by")
     return {"id": rec.id, "status": rec.status, "locked": rec.locked, "language": rec.language, "answers": answers,
             "items": items, "issues": [i.model_dump() for i in issues], "flags": rec.flags or [],
             "warnings": [w.model_dump() for w in warnings_for(answers)], "score": scoring.compute(answers),
@@ -257,7 +261,11 @@ def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
 
 
 @app.get("/api/records")
-def list_records(flagged: bool = False, user: User = Depends(current_user)) -> list[dict[str, Any]]:
+def list_records(flagged: bool = False, view: str | None = None,
+                 user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    """view: "review" (answers still need a look; = flagged=true), "all" (no abandoned drafts) or "drafts"
+    (started and abandoned more than a day ago)."""
+    view = view or ("review" if flagged else "all")
     with get_db() as db:
         q = select(Record).order_by(Record.created_at.desc())
         if user.role != "supervisor":
@@ -267,11 +275,14 @@ def list_records(flagged: bool = False, user: User = Depends(current_user)) -> l
     out = []
     for r in recs:
         flags = list(r.flags or [])
-        if flagged and not flags:
+        draft = review.is_draft(r.status, r.updated_at)
+        to_review = len(review.open_items(r.answers or {}, r.field_meta or {})) if not draft else 0
+        if (view == "drafts") != draft or (view == "review" and not to_review):
             continue
         out.append({"id": r.id, "status": r.status, "flags": flags, "name": (r.answers or {}).get("name"),
                     "asha": users.get(r.created_by), "score": scoring.compute(r.answers or {})["total"],
-                    "created_at": r.created_at.isoformat() if r.created_at else None, "locked": r.locked})
+                    "created_at": r.created_at.isoformat() if r.created_at else None, "locked": r.locked,
+                    "to_review": to_review, "draft": draft})
     return out
 
 
@@ -323,6 +334,48 @@ async def patch_record(record_id: str, body: PatchIn, user: User = Depends(requi
     view = record_view(_load_record(record_id, user), body.lang)
     view["patch_errors"] = errors
     return view
+
+
+class ReviewIn(BaseModel):
+    field_id: str
+    action: str  # confirm | correct
+    value: Any = None
+    lang: str | None = None
+
+
+@app.post("/api/records/{record_id}/review")
+def review_answer(record_id: str, body: ReviewIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Supervisor confirms an answer as heard, or corrects it. Allowed on submitted records; audited."""
+    f = review.field(body.field_id)
+    if not f or body.action not in ("confirm", "correct"):
+        raise HTTPException(status_code=422, detail="Unknown question or action")
+    with get_db() as db:
+        rec = db.get(Record, record_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Record not found")
+        answers = dict(rec.answers or {})
+        meta = {k: dict(v) for k, v in (rec.field_meta or {}).items()}
+        if body.action == "confirm":
+            if review._empty(answers.get(body.field_id)) and f.get("required"):
+                raise HTTPException(status_code=422, detail="Nothing to confirm: enter the answer instead")
+            review.mark_reviewed(meta, body.field_id, user.id, "confirm", answers.get(body.field_id))
+        else:
+            coerced, issues = validate_field(body.field_id, body.value, dict(answers))
+            if issues:
+                raise HTTPException(status_code=422, detail={"issues": [i.model_dump() for i in issues]})
+            if answers.get(body.field_id) != coerced:
+                db.add(Correction(record_id=rec.id, field_id=body.field_id, old_value=answers.get(body.field_id),
+                                  new_value=coerced, user_id=user.id))
+            answers[body.field_id] = coerced
+            answers["a1_age"] = age_band_score(answers.get("age"))
+            review.mark_reviewed(meta, body.field_id, user.id, "correct", coerced)
+        rec.answers, rec.field_meta = answers, meta
+        db.commit()
+        audit(db, f"review_{body.action}", user.id, rec.id, field=body.field_id)
+    sess = SESSIONS.get(record_id)
+    if sess:
+        sess.answers, sess.meta = dict(answers), meta
+    return record_view(_load_record(record_id, user), body.lang)
 
 
 @app.post("/api/records/{record_id}/submit")
