@@ -331,7 +331,7 @@ def _place(it: dict[str, Any], f: dict[str, Any], report: dict[str, Any]) -> dic
             taken.add(o["value"])
             o.pop("on_pdf", None)
             lay["options"][o["value"]] = po["rects"]
-        for o in opts:  # options the official form does not print (e.g. LPG, none) stay answerable, circle nothing
+        for o in opts:  # options the official form does not print (e.g. LPG, none) stay answerable; fill writes them at the end of the line and rings them
             if o["value"] not in taken:
                 o["on_pdf"] = False
         return lay

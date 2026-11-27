@@ -182,6 +182,29 @@ def test_fills_the_official_pdf_in_place():
     assert "92 cm" in p2.get_text("text", clip=pymupdf.Rect(lay["a4_waist"]["note_rect"]))
 
 
+def test_unprinted_circle_options_are_written_and_ringed():
+    """LPG (fuel) and 'none' (exposure) are not printed on the CBAC: the answer is written after the line and ringed."""
+    from app.pdfform.fill import free_after_options, render_record
+
+    lay = load_layout()
+    doc = pymupdf.open(stream=render_record({"c_cooking_fuel": ["lpg"], "c_occupational": ["none"]}, {"id": "t"}), filetype="pdf")
+    p3 = doc[3]
+    tpl3 = pymupdf.open(BUNDLED_DIR / "template.pdf")[3]
+    for fid, word in (("c_cooking_fuel", "LPG"), ("c_occupational", "None")):
+        area = free_after_options(tpl3, lay[fid])
+        assert area is not None and area.x0 > max(r[2] for rs in lay[fid]["options"].values() for r in rs if r[1] >= area.y0 - 1)
+        assert word in p3.get_text("text", clip=area)
+        ink = [w for w in p3.get_text("words", clip=area)]
+        cx = (min(w[0] for w in ink) + max(w[2] for w in ink)) / 2
+        cy = (min(w[1] for w in ink) + max(w[3] for w in ink)) / 2
+        assert any(abs(ox - cx) < 3 and r.contains(pymupdf.Point(cx, cy)) for ox, oy, r in _ovals(p3)), fid
+    # nothing printed got ringed
+    for fid in ("c_cooking_fuel", "c_occupational"):
+        for rs in lay[fid]["options"].values():
+            c = pymupdf.Point((rs[0][0] + rs[0][2]) / 2, (rs[0][1] + rs[0][3]) / 2)
+            assert not any(r.contains(c) for _, _, r in _ovals(p3))
+
+
 def test_debug_pdfs_render():
     from app.pdfform import debug
 

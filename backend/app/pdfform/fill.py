@@ -76,6 +76,39 @@ def ring_words(page: pymupdf.Page, rect, width: float = 1.0, max_extra: float = 
     page.draw_oval(pymupdf.Rect(cx - a, cy - b, cx + a, cy + b), color=INK, width=width)
 
 
+def free_after_options(page: pymupdf.Page, lay: dict[str, Any]) -> pymupdf.Rect | None:
+    """Blank space on the line of the last printed option, after the last printed word (or `extra_rect` in the layout)."""
+    if lay.get("extra_rect"):
+        return pymupdf.Rect(lay["extra_rect"])
+    rects = [pymupdf.Rect(r) for rs in lay["options"].values() for r in rs]
+    if not rects:
+        return None
+    last = max(rects, key=lambda r: (r.y0, r.x1))
+    cy = (last.y0 + last.y1) / 2
+    words = [w for w in page.get_text("words") if w[1] < cy < w[3]]
+    x_end = max([w[2] for w in words] + [last.x1])
+    area = pymupdf.Rect(x_end + 8, last.y0, page.rect.width - 24, last.y1)
+    return area if area.width >= 24 else None
+
+
+def write_and_ring(page: pymupdf.Page, w: "_Writer", lay: dict[str, Any], text: str) -> None:
+    """Mark an answer the paper does not print, as a person would by hand: write it and draw a ring around it."""
+    area = free_after_options(page, lay)
+    if area is None:
+        return
+    size = 9.5
+    width = pymupdf.get_text_length(text, fontname="helv", fontsize=size) * 1.15 + 8  # Noto Sans runs wider
+    if width > area.width - 24:
+        size = max(6.5, size * (area.width - 24) / width)
+        width = pymupdf.get_text_length(text, fontname="helv", fontsize=size) * 1.15 + 8
+    r = pymupdf.Rect(area.x0 + 12, area.y0, min(area.x0 + 12 + width, area.x1 - 10), area.y1)
+    w.text(page, r, text, size=size)
+    ink = [wd for wd in page.get_text("words", clip=r) if wd[0] >= r.x0 - 1]
+    if ink:  # ring what was actually written, padded so the ellipse clears the first and last letters
+        r = pymupdf.Rect(min(x[0] for x in ink) - 3, r.y0, max(x[2] for x in ink) + 3, r.y1)
+    ring_words(page, r, max_extra=min(12, 0.18 * r.width + 3))
+
+
 def _label(f: dict[str, Any], value: Any) -> str:
     return next((o["label"]["en"] for o in f.get("options", []) if o["value"] == value), str(value))
 
@@ -161,9 +194,16 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
             if value in ("Y", "N"):
                 w.text(page, lay["rect"], _label(f, value), size=9.5, align="center", bold=value == "Y")
         elif kind == "circle":
+            unprinted = []
             for v in value or []:
-                for r in lay["options"].get(v, []):
-                    ring_words(page, r)
+                rects = lay["options"].get(v)
+                if rects:
+                    for r in rects:
+                        ring_words(page, r)
+                else:  # e.g. LPG / none: not printed on the form -> written at the end of the line and ringed
+                    unprinted.append(_label(f, v))
+            if unprinted:
+                write_and_ring(page, w, lay, ", ".join(unprinted))
         elif kind == "scored":
             if f["type"] == "number" and value is not None and lay.get("note_rect"):
                 unit = f" {f['unit']}" if f.get("unit") else ""
