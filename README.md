@@ -299,6 +299,17 @@ The LLM call sends the `server-side-fallback` beta header with `fallbacks: "defa
 
 **Not verified:** Sarvam and Wispr with *valid* keys, and the Claude LLM path. No keys were available, so these adapters follow the docs but have not been exercised end to end.
 
+## Accounts: sign-up and forgotten password by mobile OTP
+
+* **Supervisor first:** *ASHA mobile numbers* (supervisor screen) lists the numbers allowed to sign up. Only these numbers can create an account, once.
+* **Sign up (ASHA):** *Create account* → mobile number → **one** OTP → choose a login ID + password + confirm → back to *Log in*.
+* **Forgot password:** mobile number → **one** OTP → new password + confirm → a "password changed" SMS → *Log in*. It never reveals whether a number has an account, and it logs out the ASHA's other devices.
+* **Log in** is by **login ID** + password only (not the phone number). 5 wrong passwords lock that login ID for 15 minutes.
+* **Password rules:** at least 8 characters, a letter and a number, not a common password, not containing the login ID or phone number (live checklist; the server enforces the same rules). Stored with PBKDF2-SHA256, 600k iterations.
+* **OTP:** 6 digits, valid 5 min, 5 tries, 45 s before resending, 5 per hour per number, per-IP limit; a new code cancels the old one; only an HMAC of the code is stored.
+* **SMS:** `SMS_PROVIDER=mock` (default) writes the message to the server log only, for development, and is refused when `APP_ENV=production`. A real provider (MSG91, Twilio, …) plugs into `accounts.send_sms`; in India it needs DLT registration (sender ID + approved templates).
+* API: `POST /api/auth/otp {phone, purpose: signup|reset}`, `POST /api/auth/otp/verify` → `{ticket}`, `POST /api/auth/signup {ticket, login_id, password, confirm}`, `POST /api/auth/password-reset {ticket, password, confirm}`; supervisor: `GET/POST /api/asha-phones`, `DELETE /api/asha-phones/{id}` (only numbers without an account).
+
 ## In the field
 
 * **Stop** asks once: *Review now* marks every unanswered question for review and opens the review (submit still needs the required answers; fill them in with *Modify*), or *Continue interview*.

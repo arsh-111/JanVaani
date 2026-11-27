@@ -11,7 +11,7 @@ import { AnswerInput } from "./components/AnswerInput";
 import { Collapsible } from "./components/Collapsible";
 import { Conversation } from "./components/Conversation";
 import { FormPages } from "./components/FormPages";
-import { LoginDialog } from "./components/LoginDialog";
+import { LoginDialog, type LoginMode } from "./components/LoginDialog";
 import { MockPanel, type Fixtures } from "./components/MockPanel";
 import { Panel, PanelHeader } from "./components/Panel";
 import { ProgressBar } from "./components/ProgressBar";
@@ -33,6 +33,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(auth.user);
   const [fixtures, setFixtures] = useState<Fixtures | null>(null);
   const [showLogin, setShowLogin] = useState(false);
+  const [loginMode, setLoginMode] = useState<LoginMode>("login");
   const [showReview, setShowReview] = useState(false);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [micDenied, setMicDenied] = useState(false);
@@ -335,8 +336,8 @@ export default function App() {
   if (!user) {
     return (
       <div className="min-h-screen bg-sand text-ink">
-        <Welcome lang={lang} setLang={setLang} onLogin={() => setShowLogin(true)} />
-        {showLogin && <LoginDialog lang={lang} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
+        <Welcome lang={lang} setLang={setLang} onLogin={(m = "login") => { setLoginMode(m); setShowLogin(true); }} />
+        {showLogin && <LoginDialog lang={lang} initialMode={loginMode} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
       </div>
     );
   }
@@ -574,7 +575,7 @@ export default function App() {
           onSubmitted={() => { dispatch({ type: "submitted" }); stopAudio(); ws.current?.close(); }}
           onDownloaded={() => { setShowReview(false); setPanel(null); dispatch({ type: "reset" }); }} />
       )}
-      {showLogin && <LoginDialog lang={lang} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
+      {showLogin && <LoginDialog lang={lang} initialMode={loginMode} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
     </div>
   );
 }

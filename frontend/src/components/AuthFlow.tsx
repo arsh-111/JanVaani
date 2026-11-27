@@ -1,0 +1,126 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { t, type Lang } from "../lib/i18n";
+import { authError, checkPassword, passwordOk } from "../lib/password";
+
+type Purpose = "signup" | "reset";
+type Step = "phone" | "otp" | "password";
+
+/** Sign up (only numbers a supervisor registered) or forgotten password, with ONE OTP:
+ *  mobile number -> OTP -> (login ID +) new password + confirm -> back to log in. */
+export function AuthFlow({ purpose, lang, onDone, onBack }: {
+  purpose: Purpose; lang: Lang; onDone: (loginId?: string) => void; onBack: () => void;
+}) {
+  const [step, setStep] = useState<Step>("phone");
+  const [phone, setPhone] = useState("");
+  const [shownPhone, setShownPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [ticket, setTicket] = useState("");
+  const [loginId, setLoginId] = useState("");
+  const [pw, setPw] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+  const [devCode, setDevCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const id = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setError(null);
+    try { await fn(); } catch (e) { setError(authError(lang, e)); } finally { setBusy(false); }
+  };
+  const sendOtp = () => run(async () => {
+    const r = await api<{ resend_after: number; phone: string; dev_code?: string }>("/api/auth/otp", { method: "POST", json: { phone, purpose } });
+    setShownPhone(r.phone); setWait(r.resend_after); setCode(""); setDevCode(r.dev_code ?? null); setStep("otp");
+  });
+  const verify = () => run(async () => {
+    const r = await api<{ ticket: string }>("/api/auth/otp/verify", { method: "POST", json: { phone, purpose, code } });
+    setTicket(r.ticket); setStep("password");
+  });
+  const finish = () => run(async () => {
+    if (purpose === "signup") {
+      const r = await api<{ login_id: string }>("/api/auth/signup", { method: "POST", json: { ticket, login_id: loginId, password: pw, confirm } });
+      onDone(r.login_id);
+    } else {
+      await api("/api/auth/password-reset", { method: "POST", json: { ticket, password: pw, confirm } });
+      onDone();
+    }
+  });
+
+  const rules = checkPassword(pw, confirm, purpose === "signup" ? loginId : "", phone);
+  const canSave = passwordOk(rules) && (purpose === "reset" || /^[a-z][a-z0-9._-]{2,31}$/.test(loginId.trim().toLowerCase()));
+  return (
+    <div className="flex flex-col gap-3 overflow-y-auto p-6" data-testid={`auth-${purpose}`}>
+      <h2 className="jw-serif text-2xl font-medium">{t(lang, purpose === "signup" ? "signupTitle" : "resetTitle")}</h2>
+      {step === "phone" && (
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void sendOtp(); }}>
+          <label className="flex flex-col gap-1">
+            <span className="jw-label">{t(lang, "phoneLabel")}</span>
+            <input className="jw-input" data-autofocus inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+              placeholder="98765 43210" data-testid="auth-phone" aria-describedby="phone-help" />
+          </label>
+          <p id="phone-help" className="-mt-1 text-xs text-muted">{t(lang, purpose === "signup" ? "phoneHelpSignup" : "phoneHelpReset")}</p>
+          <button disabled={busy || phone.replace(/\D/g, "").length < 10} className="jw-btn jw-primary min-h-12" data-testid="send-otp">{t(lang, "sendOtp")}</button>
+        </form>
+      )}
+      {step === "otp" && (
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void verify(); }}>
+          <p className="text-sm text-ink" data-testid="otp-sent">{t(lang, "otpSentTo", { phone: shownPhone })}</p>
+          {devCode && <p className="rounded-xl bg-line px-3 py-2 text-xs text-muted" data-testid="dev-code">DEV · OTP {devCode}</p>}
+          <label className="flex flex-col gap-1">
+            <span className="jw-label">{t(lang, "otpLabel")}</span>
+            <input className="jw-input text-center text-2xl tracking-[0.5em]" data-autofocus inputMode="numeric" autoComplete="one-time-code"
+              maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} data-testid="auth-otp" />
+          </label>
+          <button disabled={busy || code.length !== 6} className="jw-btn jw-primary min-h-12" data-testid="verify-otp">{t(lang, "verifyOtp")}</button>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <button type="button" disabled={busy || wait > 0} onClick={() => void sendOtp()} data-testid="resend-otp"
+              className="min-h-11 font-semibold text-terra-dark disabled:text-muted">
+              {wait > 0 ? t(lang, "resendIn", { s: wait }) : t(lang, "resendOtp")}
+            </button>
+            <button type="button" onClick={() => { setStep("phone"); setError(null); }} className="min-h-11 text-muted underline underline-offset-4">{t(lang, "changeNumber")}</button>
+          </div>
+        </form>
+      )}
+      {step === "password" && (
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (canSave) void finish(); }}>
+          {purpose === "signup" && (
+            <label className="flex flex-col gap-1">
+              <span className="jw-label">{t(lang, "chooseLoginId")}</span>
+              <input className="jw-input" data-autofocus autoComplete="username" autoCapitalize="none" value={loginId}
+                onChange={(e) => setLoginId(e.target.value.toLowerCase())} data-testid="auth-login-id" />
+              <span className="text-xs text-muted">{t(lang, "loginIdHelp")}</span>
+            </label>
+          )}
+          <label className="flex flex-col gap-1">
+            <span className="jw-label">{t(lang, "newPassword")}</span>
+            <input className="jw-input" type={show ? "text" : "password"} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} data-testid="auth-password" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="jw-label">{t(lang, "confirmPassword")}</span>
+            <input className="jw-input" type={show ? "text" : "password"} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="auth-confirm" />
+          </label>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" className="h-5 w-5 accent-[#c8553d]" checked={show} onChange={(e) => setShow(e.target.checked)} /> {t(lang, "showPassword")}
+          </label>
+          <ul className="grid gap-1 text-sm" data-testid="password-rules" aria-live="polite">
+            {([["len", "rule_len"], ["letter", "rule_letter"], ["digit", "rule_digit"], ["common", "rule_common"], ["personal", "rule_personal"], ["match", "rule_match"]] as const).map(([k, label]) => (
+              <li key={k} className={rules[k] ? "text-ok-ink" : "text-muted"} data-ok={rules[k]}>{rules[k] ? "✓" : "○"} {t(lang, label)}</li>
+            ))}
+          </ul>
+          <button disabled={busy || !canSave} className="jw-btn jw-primary min-h-12" data-testid="auth-save">
+            {t(lang, purpose === "signup" ? "createAccount" : "savePassword")}
+          </button>
+        </form>
+      )}
+      {error && <p className="rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert" data-testid="auth-error">{error}</p>}
+      <button type="button" onClick={onBack} className="jw-btn min-h-11 text-sm text-ink underline underline-offset-4" data-testid="back-to-login">{t(lang, "backToLogin")}</button>
+    </div>
+  );
+}

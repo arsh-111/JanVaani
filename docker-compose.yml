@@ -11,6 +11,8 @@ services:
       FORM_STORE: /data/forms   # an official PDF uploaded in the app is kept here
       STT_SEND_SILENCE_FILTER: ${STT_SEND_SILENCE_FILTER:-true}  # false = stream all mic audio to STT, as before
       TTS_CACHE_ENABLED: ${TTS_CACHE_ENABLED:-true}              # false = live TTS for every question, as before
+      APP_ENV: ${APP_ENV:-development}                           # production refuses the mock SMS provider
+      SMS_PROVIDER: ${SMS_PROVIDER:-mock}                         # mock = OTP written to the server log only (development)
     volumes:
       - janwani-data:/data
     restart: unless-stopped

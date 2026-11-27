@@ -1,7 +1,7 @@
 import { LANGS, t, type Lang } from "../lib/i18n";
 
 /** Logged-out landing: illustration, headline, screen-language chips and one Log in button (opens the existing login modal). */
-export function Welcome({ lang, setLang, onLogin }: { lang: Lang; setLang: (l: Lang) => void; onLogin: () => void }) {
+export function Welcome({ lang, setLang, onLogin }: { lang: Lang; setLang: (l: Lang) => void; onLogin: (mode?: "login" | "signup") => void }) {
   return (
     <main className="jw-fade mx-auto grid min-h-screen w-full max-w-6xl content-center items-center gap-6 px-5 py-8 lg:grid-cols-[1.15fr_1fr] lg:gap-12">
       <div className="mx-auto w-full max-w-[420px] lg:max-w-none"><Illustration lang={lang} /></div>
@@ -22,7 +22,10 @@ export function Welcome({ lang, setLang, onLogin }: { lang: Lang; setLang: (l: L
             </button>
           ))}
         </div>
-        <button type="button" onClick={onLogin} data-testid="welcome-login" className="jw-btn jw-primary min-h-14 rounded-2xl px-12 text-[17px]">{t(lang, "login")}</button>
+        <div className="flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+          <button type="button" onClick={() => onLogin("login")} data-testid="welcome-login" className="jw-btn jw-primary min-h-14 rounded-2xl px-12 text-[17px]">{t(lang, "login")}</button>
+          <button type="button" onClick={() => onLogin("signup")} data-testid="welcome-signup" className="jw-btn jw-outline min-h-14 rounded-2xl px-6 text-[15px]">{t(lang, "createAccount")}</button>
+        </div>
         <p className="max-w-md text-xs text-muted">{t(lang, "disclaimer")}</p>
       </div>
     </main>
