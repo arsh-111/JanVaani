@@ -122,23 +122,17 @@ class SarvamSTT(STTProvider):
             self.reader.cancel()
 
 
-# One voice per language (bulbul:v3 speakers Sarvam recommends for that language; female, like the ASHA), a
-# slightly unhurried pace for Marathi/Hindi, and a little more expressiveness than the default so questions sound
-# conversational rather than read out. Override with SARVAM_TTS_SPEAKER_MR / _HI / _EN, SARVAM_TTS_PACE_<LANG>,
-# SARVAM_TTS_TEMPERATURE.
-VOICES = {
-    "mr": {"speaker": "ritu", "pace": 0.95},
-    "hi": {"speaker": "priya", "pace": 0.95},
-    "en": {"speaker": "ishita", "pace": 1.0},
-}
-
-
+# Sarvam's default bulbul:v3 voice, as originally used. A voice can still be chosen per language without code
+# changes (SARVAM_TTS_SPEAKER_MR / _HI / _EN, SARVAM_TTS_PACE_<LANG>, SARVAM_TTS_TEMPERATURE); unset = default.
 def voice_for(lang: str) -> dict[str, Any]:
-    v = dict(VOICES.get(lang, VOICES["en"]))
     key = lang.upper()
-    v["speaker"] = os.environ.get(f"SARVAM_TTS_SPEAKER_{key}", v["speaker"]).strip().lower()
-    v["pace"] = float(os.environ.get(f"SARVAM_TTS_PACE_{key}", v["pace"]))
-    v["temperature"] = float(os.environ.get("SARVAM_TTS_TEMPERATURE", 0.7))
+    v: dict[str, Any] = {}
+    if os.environ.get(f"SARVAM_TTS_SPEAKER_{key}"):
+        v["speaker"] = os.environ[f"SARVAM_TTS_SPEAKER_{key}"].strip().lower()
+    if os.environ.get(f"SARVAM_TTS_PACE_{key}"):
+        v["pace"] = float(os.environ[f"SARVAM_TTS_PACE_{key}"])
+    if os.environ.get("SARVAM_TTS_TEMPERATURE"):
+        v["temperature"] = float(os.environ["SARVAM_TTS_TEMPERATURE"])
     return v
 
 
@@ -152,7 +146,6 @@ class SarvamTTS(TTSProvider):
     def request_body(self, text: str, lang: str) -> dict[str, Any]:
         return {"text": text[:2500], "language_code": BCP47.get(lang, "en-IN"),
                 "model": os.environ.get("SARVAM_TTS_MODEL", "bulbul:v3"),
-                "enable_preprocessing": True,  # numbers, dates and English words read naturally
                 **voice_for(lang)}
 
     async def synthesize(self, text: str, lang: str) -> bytes | None:

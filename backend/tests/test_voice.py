@@ -1,4 +1,4 @@
-"""How Janwani sounds: a different Sarvam voice per language, and questions spoken with that language's natural
+"""How Janwani sounds: Sarvam's default voice (configurable per language), and questions spoken with that language's natural
 lead-ins (greeting, connectors, "let's continue in Hindi") while the screen and the form keep the plain wording."""
 import json
 
@@ -8,12 +8,9 @@ from app.providers.sarvam import SarvamTTS, voice_for
 from .test_integration import client, login, read_until  # noqa: F401  (fixture re-use)
 
 
-def test_each_language_has_its_own_sarvam_voice():
-    voices = {lang: voice_for(lang) for lang in ("mr", "hi", "en")}
-    assert len({v["speaker"] for v in voices.values()}) == 3
+def test_sarvam_uses_its_default_voice_unless_configured():
     body = SarvamTTS("k").request_body("तुमचे वय किती?", "mr")
-    assert body["language_code"] == "mr-IN" and body["speaker"] == voices["mr"]["speaker"]
-    assert body["enable_preprocessing"] is True and 0.5 <= body["pace"] <= 2.0 and 0.01 <= body["temperature"] <= 1.0
+    assert body == {"text": "तुमचे वय किती?", "language_code": "mr-IN", "model": "bulbul:v3"}
 
 
 def test_voice_can_be_overridden_per_language(monkeypatch):
