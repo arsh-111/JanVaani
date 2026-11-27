@@ -168,7 +168,8 @@ export default function App() {
       if ((ev.type === "reask" || ev.type === "manual_entry") && !ev.silent) void say(ev.text, ev.lang);
       if (ev.type === "question") {
         setSilenceMsg(null); setTyping(false);
-        if (ev.source === "janwani") void say(ev.text, ev.lang); // auto mode: actually ask the question aloud
+        // auto mode: ask aloud, with the natural lead-in for that language ("बरं.", "अच्छा जी।", "Alright, next one.")
+        if (ev.source === "janwani") void say(ev.spoken?.[ev.lang] ?? ev.text, ev.lang);
       }
       if (ev.type === "mode") setMode(ev.mode);
       if (ev.type === "language" && ev.switched) setSwitchMsg(t(langRef.current, modeRef.current === "manual" ? "switchedListen" : "switched", { lang: langName(ev.active) }));

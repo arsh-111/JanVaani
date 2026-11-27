@@ -30,6 +30,7 @@ The microphone needs **HTTPS or localhost**.
 | `AI_MODE` | `mock` | `mock` uses deterministic providers. `real` uses the providers set below. |
 | `STT_PROVIDER` | `mock` | `sarvam` \| `wispr` \| `browser` \| `mock` |
 | `TTS_PROVIDER` | `browser` | `browser` (speechSynthesis) \| `sarvam` (bulbul:v3, through `/api/tts`) |
+| `SARVAM_TTS_SPEAKER_MR` / `_HI` / `_EN` | `ritu` / `priya` / `ishita` | Sarvam voice per language (bulbul:v3 speakers Sarvam recommends for that language). `SARVAM_TTS_PACE_<LANG>` (0.95 / 0.95 / 1.0) and `SARVAM_TTS_TEMPERATURE` (0.7, expressiveness) tune delivery |
 | `SARVAM_API_KEY` | – | Sarvam STT (realtime WS, `saaras:v4`) and TTS |
 | `SARVAM_STT_MODEL` / `SARVAM_STT_MODE` | `saaras:v4` / `codemix` | Override if the Sarvam docs change |
 | `WISPR_API_KEY` | – | Optional Wispr Flow adapter (experimental, exclusive access) |
@@ -269,7 +270,7 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 | STT | Sarvam realtime WS `wss://api.sarvam.ai/speech-to-text-realtime/ws` (`saaras:v4`, mr-IN/hi-IN/en-IN, 16 kHz linear16, base64 `audio_input`) | key missing / provider error → **browser Web Speech** (Chrome, keyless, needs internet) → **manual entry screen** (also used when the mic is denied) |
 | STT (optional) | Wispr Flow WS (dictation-oriented, exclusive access; one socket per utterance, commit on end of speech) | same as above |
 | Extraction | Deterministic rules (free, offline) | LLM only when unsure; if the LLM is missing or fails → field marked *needs review* |
-| TTS | Browser speechSynthesis (free; uses mr-IN/hi-IN voices if the device has them) | Sarvam `bulbul:v3` via `/api/tts` if enabled |
+| TTS | Browser speechSynthesis (free; uses mr-IN/hi-IN voices if the device has them) | Sarvam `bulbul:v3` via `/api/tts` if enabled: a different voice per language, numbers read naturally. In *Janwani asks* mode each question is spoken with a natural lead-in in its language (a greeting first; then e.g. "बरं.", "अच्छा जी।", "Alright, next one."; "let's continue in Hindi" after a switch). The screen and the form keep the plain wording |
 | Network | – | Offline banner. Drafts, queued messages and offline audio go to IndexedDB and sync on reconnect (`/api/records/{id}/audio`). |
 
 **Cost control:**

@@ -14,6 +14,8 @@ export interface QuestionEv {
   lang?: L; texts?: Texts; labels?: Texts;
   options: Option[]; field_type: string; reask: boolean;
   mode?: InterviewMode; source?: "janwani" | "asha" | "worker";
+  /** auto mode: what Janwani says aloud (natural lead-in + the question), per language */
+  spoken?: Texts;
 }
 export interface ReaskEv {
   type: "reask"; field_id: string; kind: "reask" | "clarify" | "low_confidence"; code: string; message: string;

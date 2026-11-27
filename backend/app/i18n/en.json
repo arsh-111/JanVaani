@@ -16,5 +16,8 @@
   "refer_mo": "Refer to the nearest facility where a Medical Officer is available.",
   "tb_sputum": "Sputum sample collection and transport to the nearest TB testing centre.",
   "tb_tracing": "Tracing of all family members to be done by ANM/MPW.",
-  "key_not_set": "API key not set for {provider}; falling back to {fallback}."
+  "key_not_set": "API key not set for {provider}; falling back to {fallback}.",
+  "lead_first": "Hello! Let's begin with a few quick questions.",
+  "lead_next": "Okay.|Alright, next one.|Thank you.|Great, moving on.|Got it.",
+  "lead_switch": "Sure, let's continue in English."
 }

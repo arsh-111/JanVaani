@@ -122,6 +122,26 @@ class SarvamSTT(STTProvider):
             self.reader.cancel()
 
 
+# One voice per language (bulbul:v3 speakers Sarvam recommends for that language; female, like the ASHA), a
+# slightly unhurried pace for Marathi/Hindi, and a little more expressiveness than the default so questions sound
+# conversational rather than read out. Override with SARVAM_TTS_SPEAKER_MR / _HI / _EN, SARVAM_TTS_PACE_<LANG>,
+# SARVAM_TTS_TEMPERATURE.
+VOICES = {
+    "mr": {"speaker": "ritu", "pace": 0.95},
+    "hi": {"speaker": "priya", "pace": 0.95},
+    "en": {"speaker": "ishita", "pace": 1.0},
+}
+
+
+def voice_for(lang: str) -> dict[str, Any]:
+    v = dict(VOICES.get(lang, VOICES["en"]))
+    key = lang.upper()
+    v["speaker"] = os.environ.get(f"SARVAM_TTS_SPEAKER_{key}", v["speaker"]).strip().lower()
+    v["pace"] = float(os.environ.get(f"SARVAM_TTS_PACE_{key}", v["pace"]))
+    v["temperature"] = float(os.environ.get("SARVAM_TTS_TEMPERATURE", 0.7))
+    return v
+
+
 class SarvamTTS(TTSProvider):
     name = "sarvam"
     server_side = True
@@ -129,12 +149,22 @@ class SarvamTTS(TTSProvider):
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key
 
+    def request_body(self, text: str, lang: str) -> dict[str, Any]:
+        return {"text": text[:2500], "language_code": BCP47.get(lang, "en-IN"),
+                "model": os.environ.get("SARVAM_TTS_MODEL", "bulbul:v3"),
+                "enable_preprocessing": True,  # numbers, dates and English words read naturally
+                **voice_for(lang)}
+
     async def synthesize(self, text: str, lang: str) -> bytes | None:
+        body = self.request_body(text, lang)
         async with httpx.AsyncClient(timeout=15) as client:
             r = await client.post("https://api.sarvam.ai/text-to-speech",
-                                  headers={"api-subscription-key": self.api_key},
-                                  json={"text": text[:2500], "language_code": BCP47.get(lang, "en-IN"),
-                                        "model": os.environ.get("SARVAM_TTS_MODEL", "bulbul:v3")})
+                                  headers={"api-subscription-key": self.api_key}, json=body)
+            if r.status_code == 400 and "speaker" in r.text.lower():  # unknown voice for this model: default voice
+                log.warning("Sarvam TTS rejected speaker %r; using the default voice", body.get("speaker"))
+                body.pop("speaker", None)
+                r = await client.post("https://api.sarvam.ai/text-to-speech",
+                                      headers={"api-subscription-key": self.api_key}, json=body)
             r.raise_for_status()
             audios = r.json().get("audios") or []
             return base64.b64decode(audios[0]) if audios else None

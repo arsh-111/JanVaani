@@ -95,6 +95,8 @@ class InterviewSession:
         self.lang = lang if lang in LANGS else "mr"  # active conversation language (prompts, TTS re-asks, STT)
         self.conv_mode = conv_mode if conv_mode in CONV_MODES else "auto"  # "auto" follows the respondent
         self._pending_lang: tuple[str | None, int] = (None, 0)
+        self._spoken_n = 0  # questions Janwani has read out (auto mode): picks the greeting / lead-in
+        self._switch_note = False  # say "let's continue in <language>" before the next spoken question
         self.mode = mode if mode in INTERVIEW_MODES else "manual"
         self.answers: dict[str, Any] = {}
         self.meta: dict[str, dict[str, Any]] = {}
@@ -154,6 +156,34 @@ class InterviewSession:
             if self.m(fid)["status"] not in DONE_STATUSES | {"needs_review", "manual_pending", "skipped_by_worker"}:
                 return fid
         return None
+
+    def spoken(self, fid: str, reask: bool = False) -> dict[str, str]:
+        """How Janwani says a question aloud (auto mode): the form wording with a natural lead-in in each language
+        (a greeting first, then varied connectors such as "बरं." / "अच्छा जी।" / "Alright, next one."), and a short
+        "let's continue in <language>" after a language switch. The screen and the form keep the plain wording."""
+        f = load_form()["by_id"][fid]
+        out = {}
+        for lang in LANGS:
+            if self._switch_note:
+                lead = phrase(lang, "lead_switch")
+            elif reask:
+                lead = ""
+            elif self._spoken_n == 0:
+                lead = phrase(lang, "lead_first")
+            else:
+                leads = [x for x in phrase(lang, "lead_next").split("|") if x]
+                lead = leads[(self._spoken_n - 1) % len(leads)] if leads else ""
+            out[lang] = f"{lead} {f['prompts'][lang]}".strip()
+        return out
+
+    def ask_event(self, fid: str, reask: bool = False) -> dict[str, Any]:
+        """A question Janwani itself is about to ask aloud (auto mode): the question event plus its spoken text."""
+        ev = self.question_event(fid, reask=reask)
+        if ev["source"] == "janwani":
+            ev["spoken"] = self.spoken(fid, reask)
+            self._spoken_n += 1
+            self._switch_note = False
+        return ev
 
     def question_event(self, fid: str, reask: bool = False, source: str | None = None) -> dict[str, Any]:
         f = load_form()["by_id"][fid]
@@ -233,6 +263,7 @@ class InterviewSession:
             self._pending_lang = (None, 0)
             self.save()
             await self.emit(self.language_event(True, previous, det))
+            self._switch_note = True  # the next question starts with "let's continue in <language>"
             self._restart_pending = True  # reconnect STT in the new language once this answer is handled
 
     async def start(self) -> None:
@@ -265,7 +296,7 @@ class InterviewSession:
             self.pointer = self.next_field()
         self.save()
         if self.pointer:
-            await self.emit(self.question_event(self.pointer))
+            await self.emit(self.ask_event(self.pointer))
         else:
             await self.finish()
 
@@ -292,7 +323,7 @@ class InterviewSession:
         self.phase = "asking"
         self.save()
         if self.pointer:
-            await self.emit(self.question_event(self.pointer))
+            await self.emit(self.ask_event(self.pointer))
         else:
             await self.finish()
 
@@ -355,7 +386,7 @@ class InterviewSession:
                 await self.emit(self.progress())
             await self.advance()
         elif self.pointer:
-            await self.emit(self.question_event(self.pointer, reask=True))
+            await self.emit(self.ask_event(self.pointer, reask=True))
 
     async def _turn(self, text: str, confidence: float, provider: str, stt_lang: str | None) -> None:
         cls = classify(text)
@@ -436,7 +467,7 @@ class InterviewSession:
         if mode == "auto":  # Janwani takes over asking, starting with the open or next question
             self.pointer = self.pointer or self.next_field()
             if self.pointer:
-                await self.emit(self.question_event(self.pointer))
+                await self.emit(self.ask_event(self.pointer))
             else:
                 await self.finish()
         else:
@@ -636,7 +667,8 @@ class InterviewSession:
         await self.emit(self.language_event(self.lang != previous, previous))
         await self.restart_stt()
         if self.pointer and self.phase not in ("review", "submitted"):
-            await self.emit(self.question_event(self.pointer, reask=self.lang != previous))
+            self._switch_note = self.lang != previous
+            await self.emit(self.ask_event(self.pointer, reask=self.lang != previous))
 
 
 def now_iso() -> str:
