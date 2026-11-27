@@ -1,0 +1,6 @@
+{
+  "_about": "Fixed sentences the browser itself speaks (frontend i18n 'silence'). Cached like the questions. Kept in sync by the frontend test speechStatic.test.ts.",
+  "en": ["Could not hear anything, please say it again."],
+  "hi": ["सुनाई नहीं दिया, कृपया फिर से बताइए।"],
+  "mr": ["ऐकू आले नाही, पुन्हा सांगा."]
+}

@@ -1,4 +1,5 @@
 // Browser speech: Web Speech API recognition (keyless "real" fallback, Chrome) and speechSynthesis TTS.
+import { auth } from "./api";
 import { bcp47, type Lang } from "./i18n";
 
 type Rec = any;
@@ -68,7 +69,9 @@ export async function speak(text: string, lang: Lang): Promise<void> {
 async function play(text: string, lang: Lang, me: { abort: AbortController; audio?: HTMLAudioElement }, live: () => boolean): Promise<void> {
   if (ttsMode === "sarvam") {
     try {
-      const r = await fetch(`/api/tts?lang=${lang}&text=${encodeURIComponent(text)}`, { signal: me.abort.signal });
+      const r = await fetch(`/api/tts?lang=${lang}&text=${encodeURIComponent(text)}`, {
+        signal: me.abort.signal, headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {}, // login required
+      });
       if (r.ok) {
         const blob = await r.blob();
         if (!live()) return; // skipped / replaced while downloading: never play it

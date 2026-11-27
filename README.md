@@ -32,6 +32,7 @@ The microphone needs **HTTPS or localhost**.
 | `TTS_PROVIDER` | `browser` | `browser` (speechSynthesis) \| `sarvam` (bulbul:v3, through `/api/tts`) |
 | `SARVAM_TTS_SPEAKER_MR` / `_HI` / `_EN` | *(unset)* | Optional Sarvam voice per language; unset = Sarvam's default bulbul:v3 voice. `SARVAM_TTS_PACE_<LANG>` and `SARVAM_TTS_TEMPERATURE` are optional too |
 | `STT_SEND_SILENCE_FILTER` | `true` | Send mic audio to STT only around speech (adaptive-threshold gate in the browser). Pauses are not streamed; Sarvam bills per second received. `false` = stream everything, as before. Timings: `STT_PRE_ROLL_MS` (400, audio before speech is sent first), `STT_HANGOVER_MS` (1000, kept ≥ `SARVAM_SILENCE_MS`+200 so Sarvam still hears the silence that ends an utterance), `STT_TAIL_SILENCE_MS` (300), `STT_KEEPALIVE_S` (20, ping Sarvam during pauses; it drops a stream after 60 s without audio). Each interview logs `stt audio captured_s / sent_s / saved_pct` (seconds only) |
+| `TTS_CACHE_ENABLED` | `true` | Fixed spoken sentences (each question, its lead-ins, fixed re-asks, the manual-entry and "could not hear" prompts) are synthesised once per language/voice and reused from `TTS_CACHE_DIR` (default `<data>/tts-cache`, i.e. `/data/tts-cache` in Docker). Key = hash of text + language + model + voice settings + format, so a new official PDF or voice never plays stale audio. Anything else (names, values, re-asks with details) is live and never stored. Optional warm-up with a real key: `docker compose exec backend python -m app.ttscache warm` (or `warm mr`). Logs hit/miss counts and characters sent to Sarvam. `false` = live TTS as before |
 | `SARVAM_API_KEY` | – | Sarvam STT (realtime WS, `saaras:v4`) and TTS |
 | `SARVAM_STT_MODEL` / `SARVAM_STT_MODE` | `saaras:v4` / `codemix` | Override if the Sarvam docs change |
 | `WISPR_API_KEY` | – | Optional Wispr Flow adapter (experimental, exclusive access) |
@@ -229,7 +230,7 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 | GET | `/api/forms/official` | Questions, options, scores and pages read from the official PDF |
 | POST/DELETE | `/api/forms/official` | Upload an official PDF (raw `application/pdf` body, supervisor) / revert to bundled |
 | GET | `/api/forms/official/{template,sample,overlay,grid}.pdf` | The PDF, a synthetic sample fill, the alignment overlay, the coordinate grid |
-| GET | `/api/form`, `/api/health`, `/api/i18n/{lang}`, `/api/mock/fixtures`, `/api/tts`, `/api/audit`, `/api/records?flagged=1` | |
+| GET | `/api/form`, `/api/health`, `/api/i18n/{lang}`, `/api/mock/fixtures`, `/api/tts` (login required; cached question audio with `ETag`), `/api/audit`, `/api/records?flagged=1` | |
 
 **WebSocket events:** `session`, `state`, `question`, `partial_transcript`, `final_transcript`, `answer_extracted`, `validation_failed`, `reask`, `manual_entry`, `noise`, `progress`, `pdf_updated`, `done`, `stt_error`, `provider_warning`.
 

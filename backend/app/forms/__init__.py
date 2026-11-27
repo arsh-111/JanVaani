@@ -68,6 +68,9 @@ def reload_form() -> None:
     validation._adapter.cache_clear()
     dialogue.topic_index.cache_clear()
     langdetect.lexicon.cache_clear()
+    from .. import ttscache
+
+    ttscache.allowed_texts.cache_clear()  # the fixed sentences that may be cached follow the new questions
 
 
 @lru_cache(maxsize=1)

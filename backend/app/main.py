@@ -10,14 +10,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from . import audiogate, providers, scoring
+from . import audiogate, providers, scoring, ttscache
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
 from .db import (AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
@@ -357,16 +357,25 @@ async def upload_audio(record_id: str, request: Request, user: User = Depends(re
 
 
 @app.get("/api/tts")
-async def tts(text: str, lang: str = "mr") -> Response:
+async def tts(text: str, lang: str = "mr", if_none_match: str | None = Header(default=None),
+              user: User = Depends(current_user)) -> Response:
+    """Spoken question audio (logged-in users only). Fixed questionnaire sentences come from the pre-generated
+    cache (see ttscache); anything else is synthesised live and never stored."""
     if providers.tts_status()["active"] != "sarvam":
         raise HTTPException(status_code=404, detail="Server TTS not enabled; use browser speechSynthesis")
+    key = ttscache.cache_key(text, lang) if ttscache.enabled() and ttscache.is_fixed(text, lang) else None
+    if key and if_none_match and if_none_match.strip('W/"') == key:
+        return Response(status_code=304, headers={"ETag": f'"{key}"', "Cache-Control": "private, no-cache"})
     try:
-        audio = await providers.make_tts().synthesize(text, lang)
+        audio, status, key = await ttscache.speech(text, lang, providers.make_tts())
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"TTS failed: {type(e).__name__}")
     if not audio:
         raise HTTPException(status_code=502, detail="TTS returned no audio")
-    return Response(audio, media_type="audio/wav")
+    # fixed sentences: the browser may keep them (private) and revalidate by hash; live speech is never cached
+    headers = ({"ETag": f'"{key}"', "Cache-Control": "private, no-cache", "X-TTS-Cache": status} if key
+               else {"Cache-Control": "no-store", "X-TTS-Cache": status})
+    return Response(audio, media_type="audio/wav", headers=headers)
 
 
 @app.get("/api/audit")
