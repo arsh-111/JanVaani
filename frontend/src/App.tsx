@@ -4,7 +4,7 @@ import { LevelMonitor, startMic, type MicHandle } from "./lib/audio";
 import { langName, t, type Lang } from "./lib/i18n";
 import { offline, syncOffline } from "./lib/offline";
 import { initialState, progressText, reducer, type ConvMode, type InterviewMode, type Texts } from "./lib/sessionMachine";
-import { browserSttSupported, setTtsMode, speak, startBrowserStt } from "./lib/speech";
+import { browserSttSupported, setTtsMode, speak, startBrowserStt, stopSpeaking } from "./lib/speech";
 import { AnswerInput } from "./components/AnswerInput";
 import { Collapsible } from "./components/Collapsible";
 import { Conversation } from "./components/Conversation";
@@ -81,20 +81,34 @@ export default function App() {
     else if (stateRef.current.recordId) void offline.queue(stateRef.current.recordId, msg);
   }, []);
 
+  const sayGen = useRef(0);
   const say = useCallback(async (text: string, speakLang?: Lang) => {
+    const gen = ++sayGen.current; // a newer prompt replaces this one (speak() stops the old audio)
     speakingRef.current = true;
     setSpeaking(true);
     browserStt.current?.pause(true); // don't transcribe our own voice
     try { await speak(text, speakLang ?? activeLangRef.current); } finally {
-      speakingRef.current = false;
-      setSpeaking(false);
-      browserStt.current?.pause(false); // re-open the mic
+      if (gen === sayGen.current) { // only the latest prompt re-opens the mic
+        speakingRef.current = false;
+        setSpeaking(false);
+        browserStt.current?.pause(false);
+      }
     }
   }, []);
+  /** Skip: silence the question being read out at once, then let the backend move to the next one. */
+  const skip = useCallback((fid: string) => {
+    sayGen.current++;
+    stopSpeaking();
+    speakingRef.current = false;
+    setSpeaking(false);
+    browserStt.current?.pause(false);
+    send({ type: "skip", field_id: fid });
+  }, [send]);
 
   const stopAudio = () => {
     mic.current?.stop(); mic.current = null;
     browserStt.current?.stop(); browserStt.current = null;
+    stopSpeaking();
   };
 
   const openAudio = useCallback(async (active: string) => {
@@ -359,7 +373,7 @@ export default function App() {
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 {s.mode === "auto" && <button onClick={() => void say(s.question!.texts?.[activeLang] ?? s.question!.text, activeLang)} aria-label="speak" className="jw-btn jw-ghost min-h-11 text-sm">🔊</button>}
                 <button onClick={() => setTyping((v) => !v)} aria-expanded={typing} className="jw-btn jw-ghost min-h-11 text-sm">⌨ {t(lang, "typeInstead")}</button>
-                <button onClick={() => send({ type: "skip", field_id: s.question!.field_id })} className="jw-btn jw-ghost min-h-11 text-sm">{t(lang, "skip")} ›</button>
+                <button onClick={() => skip(s.question!.field_id)} className="jw-btn jw-ghost min-h-11 text-sm">{t(lang, "skip")} ›</button>
               </div>
               {s.hint && s.hint.field_id === s.question.field_id && (
                 <div className="mt-4 rounded-2xl bg-rv p-4 text-rv-ink" data-testid="hint" role="status">
@@ -397,7 +411,7 @@ export default function App() {
                 <div className="mt-2"><AnswerInput fieldType={s.hint.question.field_type} options={[]} lang={lang}
                   onSubmit={(v) => send({ type: "manual", field_id: s.hint!.field_id, value: v })} /></div>
               ) : null}
-              <button onClick={() => { send({ type: "skip", field_id: s.hint!.field_id }); dispatch({ type: "clearHint" }); }} data-testid="hint-skip"
+              <button onClick={() => { skip(s.hint!.field_id); dispatch({ type: "clearHint" }); }} data-testid="hint-skip"
                 className="jw-btn jw-ghost mt-3 min-h-11 text-sm">{t(lang, "skip")} ›</button>
             </div>
           )}
@@ -515,7 +529,7 @@ export default function App() {
       )}
 
       <ReaskDialog reask={s.reask} manual={s.manual} question={s.question} lang={lang} speaking={speaking}
-        onSpeak={(text, l) => void say(text, l)} onSkip={(fid) => { send({ type: "skip", field_id: fid }); dispatch({ type: "closeReask" }); dispatch({ type: "closeManual" }); }}
+        onSpeak={(text, l) => void say(text, l)} onSkip={(fid) => { skip(fid); dispatch({ type: "closeReask" }); dispatch({ type: "closeManual" }); }}
         onManual={(fid, v) => send({ type: "manual", field_id: fid, value: v })}>
         {s.mock && s.reask ? <MockPanel fixtures={fixtures} fieldId={s.reask.field_id} lang={lang} convLang={activeLang} onSay={(text) => send({ type: "utterance", text })}
           autoplay={autoplay} setAutoplay={setAutoplay} disabled={false} /> : null}

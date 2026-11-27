@@ -37,20 +37,52 @@ export function startBrowserStt(lang: Lang, onResult: (text: string, final: bool
 let ttsMode: "browser" | "sarvam" = "browser";
 export const setTtsMode = (m: "browser" | "sarvam") => { ttsMode = m; };
 
-/** Speak text; resolves when finished (or immediately if no voice is available). */
+// Only one thing is spoken at a time, and the newest request wins: a skipped question must never be read out
+// after the skip (its audio may still be downloading), and two questions must never overlap.
+let current: { abort: AbortController; audio?: HTMLAudioElement; done: () => void } | null = null;
+
+/** Stop whatever is being spoken (or still being fetched) right now. */
+export function stopSpeaking(): void {
+  const c = current;
+  current = null;
+  if (c) {
+    c.abort.abort();
+    if (c.audio) { c.audio.pause(); c.audio.src = ""; }
+    c.done();
+  }
+  if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+}
+
+/** Speak text; resolves when finished, or as soon as it is stopped or replaced by a newer request. */
 export async function speak(text: string, lang: Lang): Promise<void> {
+  stopSpeaking();
+  let done!: () => void;
+  const finished = new Promise<void>((res) => { done = res; });
+  const me = { abort: new AbortController(), done, audio: undefined as HTMLAudioElement | undefined };
+  current = me;
+  const live = () => current === me;
+  void play(text, lang, me, live).finally(() => { if (live()) current = null; done(); });
+  return finished;
+}
+
+async function play(text: string, lang: Lang, me: { abort: AbortController; audio?: HTMLAudioElement }, live: () => boolean): Promise<void> {
   if (ttsMode === "sarvam") {
     try {
-      const r = await fetch(`/api/tts?lang=${lang}&text=${encodeURIComponent(text)}`);
+      const r = await fetch(`/api/tts?lang=${lang}&text=${encodeURIComponent(text)}`, { signal: me.abort.signal });
       if (r.ok) {
-        const audio = new Audio(URL.createObjectURL(await r.blob()));
-        await new Promise<void>((res) => { audio.onended = () => res(); audio.onerror = () => res(); void audio.play().catch(() => res()); });
+        const blob = await r.blob();
+        if (!live()) return; // skipped / replaced while downloading: never play it
+        const audio = new Audio(URL.createObjectURL(blob));
+        me.audio = audio;
+        await new Promise<void>((res) => {
+          audio.onended = () => res(); audio.onerror = () => res(); audio.onpause = () => res();
+          void audio.play().catch(() => res());
+        });
         return;
       }
-    } catch { /* fall back to browser voice */ }
+    } catch { if (!live()) return; /* otherwise fall back to the browser voice */ }
   }
-  if (typeof speechSynthesis === "undefined") return;
-  speechSynthesis.cancel();
+  if (typeof speechSynthesis === "undefined" || !live()) return;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = bcp47(lang);
   const voice = speechSynthesis.getVoices().find((v) => v.lang === u.lang) ||
