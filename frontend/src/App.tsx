@@ -18,7 +18,7 @@ import { Settings } from "./components/Settings";
 import { Supervisor } from "./components/Supervisor";
 import { Mark, Welcome } from "./components/Welcome";
 
-interface Health { mock: boolean; stt: { active: string; warning: string | null }; tts: { active: string }; warnings: string[] }
+interface Health { tts: { active: string } }
 
 export default function App() {
   // Screen language: what the ASHA reads. Conversation language: what Janwani speaks/listens in ("auto" follows the family).
@@ -26,7 +26,6 @@ export default function App() {
   const [convMode, setConvMode] = useState<ConvMode>(() => (localStorage.getItem("janwani.convMode") as ConvMode) || "auto");
   const [switchMsg, setSwitchMsg] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(auth.user);
-  const [health, setHealth] = useState<Health | null>(null);
   const [fixtures, setFixtures] = useState<Fixtures | null>(null);
   const [showLogin, setShowLogin] = useState(false);
   const [showReview, setShowReview] = useState(false);
@@ -43,7 +42,6 @@ export default function App() {
   const [pdfSrc, setPdfSrc] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [panel, setPanel] = useState<"conv" | "form" | null>(null); // dock overlays
-  const [dismissed, setDismissed] = useState<string[]>([]); // quiet config notes hidden this visit
   const [s, dispatch] = useReducer(reducer, initialState);
 
   const ws = useRef<WebSocket | null>(null);
@@ -70,7 +68,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem("janwani.convMode", convMode); }, [convMode]);
   useEffect(() => { localStorage.setItem("janwani.mode", mode); dispatch({ type: "setMode", mode }); }, [mode]);
   useEffect(() => {
-    api<Health>("/api/health").then((h) => { setHealth(h); setTtsMode(h.tts.active === "sarvam" ? "sarvam" : "browser"); }).catch(() => setHealth(null));
+    api<Health>("/api/health").then((h) => setTtsMode(h.tts.active === "sarvam" ? "sarvam" : "browser")).catch(() => undefined);
     api<Fixtures>("/api/mock/fixtures").then(setFixtures).catch(() => undefined);
     api<{ fields: { id: string; label: Texts }[] }>("/api/form")
       .then((f) => setFieldLabels(Object.fromEntries(f.fields.map((x) => [x.id, x.label])))).catch(() => undefined);
@@ -270,7 +268,6 @@ export default function App() {
 
   const running = !["idle", "submitted"].includes(s.phase);
   const isSupervisor = user?.role === "supervisor";
-  const mockMode = health?.mock ?? s.mock;
   const interviewing = running && s.phase !== "review";
   const finish = () => send({ type: "finish" }); // Stop: the backend ends the session and sends "done" -> review
   const logout = () => {
@@ -278,17 +275,13 @@ export default function App() {
     setShowSettings(false); setPanel(null);
   };
   const lastHeard = [...s.messages].reverse().find((m) => m.speaker === "asha" || m.speaker === "family")?.text;
-  const notes = [
-    ...(mockMode ? [{ key: "mock", text: t(lang, "mockBanner"), testId: "mock-banner" }] : []),
-    ...(health?.warnings ?? []).map((w) => ({ key: w, text: `${t(lang, "keyNotSet")}: ${w}`, testId: "config-note" })),
-  ].filter((n) => !dismissed.includes(n.key));
+  // Developer/configuration messages (API keys not set, provider fallbacks, mock mode) are not shown to users.
   const width = isSupervisor ? "max-w-6xl" : "max-w-[680px]";
   const summary = `${langName(lang)} · ${convMode === "auto" ? t(lang, "autoDetect") : langName(convMode)} · ${t(lang, mode === "manual" ? "modeManual" : "modeAuto")}`;
 
   if (!user) {
     return (
       <div className="min-h-screen bg-sand text-ink">
-        {notes.length > 0 && <QuietNotes notes={notes} lang={lang} onDismiss={(k) => setDismissed([...dismissed, k])} width="max-w-6xl" />}
         <Welcome lang={lang} setLang={setLang} onLogin={() => setShowLogin(true)} />
         {showLogin && <LoginDialog lang={lang} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
       </div>
@@ -313,14 +306,13 @@ export default function App() {
           </button>
         </div>
         {!online && <div className={`mx-auto ${width} px-4 pb-2`}><div className="rounded-xl bg-rv px-3 py-1.5 text-center text-sm text-rv-ink" role="status">{t(lang, "offline")}</div></div>}
-        {notes.length > 0 && <QuietNotes notes={notes} lang={lang} onDismiss={(k) => setDismissed([...dismissed, k])} width={width} />}
       </header>
 
       {isSupervisor ? <Supervisor lang={lang} /> : (
         <main className={`mx-auto flex ${width} flex-col gap-5 px-4 pt-4`}>
           {interviewing && s.progress.total > 0 && <ProgressBar progress={s.progress} lang={lang} />}
 
-          {[s.banners.error, s.banners.stt, s.banners.provider, s.banners.noise, silenceMsg].filter(Boolean).map((b) => (
+          {[s.banners.error, s.banners.noise, silenceMsg].filter(Boolean).map((b) => (
             <div key={b} className="jw-fade rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink" role="alert">{b}</div>
           ))}
           {switchMsg && <div className="jw-fade rounded-2xl bg-clay/30 px-4 py-2.5 text-sm font-semibold text-ink" role="status" data-testid="switch-banner">🔄 {switchMsg}</div>}
@@ -532,7 +524,8 @@ export default function App() {
       {showReview && s.recordId && (
         <ReviewModal recordId={s.recordId} lang={lang} onClose={() => setShowReview(false)}
           onPdf={() => dispatch({ type: "server", event: { type: "pdf_updated" } })}
-          onSubmitted={() => { dispatch({ type: "submitted" }); stopAudio(); ws.current?.close(); }} />
+          onSubmitted={() => { dispatch({ type: "submitted" }); stopAudio(); ws.current?.close(); }}
+          onDownloaded={() => { setShowReview(false); setPanel(null); dispatch({ type: "reset" }); }} />
       )}
       {showLogin && <LoginDialog lang={lang} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
     </div>
@@ -558,19 +551,4 @@ function RoundButton({ onClick, label, icon, testId, live = false, title, disabl
 
 function Tick() {
   return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-terra text-4xl text-white" aria-hidden="true">✓</div>;
-}
-
-/** Developer / configuration notes from /api/health: same conditions as before, shown quietly and dismissible. */
-function QuietNotes({ notes, lang, onDismiss, width }: { notes: { key: string; text: string; testId: string }[]; lang: Lang; onDismiss: (key: string) => void; width: string }) {
-  return (
-    <div className={`mx-auto flex ${width} flex-wrap justify-center gap-2 px-4 pb-2`} role="note">
-      {notes.map((n) => (
-        <div key={n.key} data-testid={n.testId} className="flex max-w-full items-center gap-1 rounded-full border-[1.5px] border-line bg-card py-0.5 pl-3 pr-1 text-xs text-muted">
-          <span aria-hidden="true">ⓘ</span>
-          <span className="min-w-0">{n.text}</span>
-          <button type="button" onClick={() => onDismiss(n.key)} aria-label={t(lang, "dismiss")} className="-my-2 grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-sand">×</button>
-        </div>
-      ))}
-    </div>
-  );
 }

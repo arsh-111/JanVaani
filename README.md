@@ -11,7 +11,7 @@ docker compose up --build
 # open http://localhost:8080
 ```
 
-The app starts with `AI_MODE=mock` and a permanent **MOCK AI** banner. Click **Start**, choose **Demo ASHA** (`asha / asha123`), then click Start again. Supervisor login: `supervisor / super123`.
+The app starts with `AI_MODE=mock`. Click **Log in**, choose **Demo ASHA** (`asha / asha123`), then click **Start**. Supervisor login: `supervisor / super123`.
 
 ### Local development
 
@@ -36,7 +36,7 @@ The microphone needs **HTTPS or localhost**.
 | `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` | `anthropic` / – / `claude-opus-5-5` | Optional LLM extraction fallback |
 | `SECRET_KEY` | dev value | Signs login tokens. Change it in production. |
 
-Keys are read only on the server; the browser never receives them. A missing key never crashes the app: `/api/health` and a yellow banner show "key not set", and the app falls back (see below).
+Keys are read only on the server; the browser never receives them. A missing key never crashes the app: `/api/health` reports "key not set" (for developers; the UI does not show configuration warnings to users), and the app falls back (see below).
 
 ## Architecture
 
@@ -209,7 +209,7 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 * **Identifier type:** Aadhar Card / UID / Voter ID is ringed.
 * **Part A:** the score digit under *Circle Any* is circled, the number goes in *Write Score*, and the sum in *Total Score*. The measured waist ("92 cm") is noted under the question.
 * **Part B:** "Yes" / "No" in each Yes/No cell. B2 stays empty for men.
-* **Part C:** ellipses ring the printed option words. Options the paper does not print (LPG, none) circle nothing.
+* **Part C:** ellipses ring the printed option words. An answer the paper does not print ("LPG / none of these", "None") is written in the blank space after the last option on that line and ringed, as it would be by hand.
 * **Fonts:** Devanagari is shaped by PyMuPDF's HTML engine with the bundled **Noto Sans Devanagari** / Noto Sans (OFL, `app/fonts`). Fonts are subset, so a filled PDF is about 0.9 MB, the template's size.
 * **Footer:** a small grey line at the bottom of the last form page gives the record id and who confirmed it, and says it is not a diagnosis.
 * `GET /api/records/{id}/pdf` refills from the current answers; the UI `<iframe>` reloads after every accepted answer.
@@ -235,21 +235,20 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 
 ## Demo script (about 3 minutes, mock mode)
 
-1. `docker compose up --build` and open http://localhost:8080. Point out the main screen, the **MOCK AI** banner, the language selector (मराठी default) and the disclaimer.
-2. Click **Start**, then **Demo ASHA**, then **Start**. General information is prefilled from the ASHA profile (6 of 43).
-3. Tap the sample answers ("speak") for name, identifier ("skip"), and so on. The conversation shows grey partials that turn solid, ✓ extracted values with green or amber confidence badges, and the PDF preview filling in.
+1. `docker compose up --build` and open http://localhost:8080. Point out the welcome screen, the screen-language buttons (मराठी default) and the disclaimer.
+2. Click **Log in**, then **Demo ASHA**, then **Start**. General information is prefilled from the ASHA profile (6 of 43).
+3. Open **Demo tools** and tap the sample answers ("speak") for name, identifier ("skip"), and so on. The conversation shows grey partials that turn solid, ✓ extracted values with green or amber confidence badges, and the PDF preview filling in.
 4. At **age**, tap **✗ hello**. The **re-ask dialog** opens with the question, speaker icon, TTS and a pulsing mic. Tap the correct answer and the dialog closes.
 5. *(optional)* At **A2** tap **✗ गुटखा**. Janwani asks one clarification ("how often?") instead of guessing.
 6. Or tick **Auto-play demo** to run the rest, including the scripted wrong answers.
-7. In the **Review** modal, show the score, checklist actions, transcript vs value, and confidence badges. Click **Modify**, change the address, then **Save** (this logs a correction). Click **Regenerate PDF**, then **Submit** (the record locks and the audit log is written). Then **Download PDF**.
+7. In the **Review** modal, show the score, checklist actions, transcript vs value, and confidence badges. Click **Modify**, change the address, then **Save** (this logs a correction). Click **Regenerate PDF**, then **Submit** (the record locks and the audit log is written). Then **Download PDF**: the file downloads and the app returns to the start screen for the next interview.
 8. Log in as **supervisor** to see the flagged records (noisy / manual_entry / contradiction / needs_review) and the audit log.
 
 ## Running with real Sarvam speech (live demo)
 
 1. Put the key in **`.env`** (git-ignored), not `.env.example`. Set `AI_MODE=real`, `STT_PROVIDER=sarvam`, `TTS_PROVIDER=sarvam` and `SARVAM_API_KEY=…`.
 2. Run `docker compose up -d --build`, then open **http://localhost:8080** in Chrome or Edge. Localhost counts as a secure origin, so the microphone works without HTTPS. Allow the microphone.
-3. Click **Start → Demo ASHA → Start** and speak.
-   * The MOCK banner is gone.
+3. Click **Log in → Demo ASHA → Start** and speak.
    * The conversation box shows grey live partials and then each final transcript with its language tag (MR / HI / EN / HI+EN) and confidence.
    * Next come ✓ extracted values (green or amber).
    * A wrong answer opens the re-ask dialog, spoken by **Sarvam's voice** (bulbul:v3).

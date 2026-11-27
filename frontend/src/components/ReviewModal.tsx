@@ -27,8 +27,10 @@ function mask(item: Item): string {
   return item.display || "—";
 }
 
-export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted }: {
+export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDownloaded }: {
   recordId: string; lang: Lang; onClose: () => void; onPdf: () => void; onSubmitted: () => void;
+  /** after "Download PDF" on a submitted record: the browser has the file, go back to the start screen */
+  onDownloaded?: () => void;
 }) {
   const [rec, setRec] = useState<RecordView | null>(null);
   const [editing, setEditing] = useState(false);
@@ -114,7 +116,8 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted }: {
           {rec?.locked ? (
             <>
               <p className="self-center text-sm font-semibold text-ok-ink sm:col-span-2">{t(lang, "submitted")}</p>
-              <a href={pdfUrl(recordId, Date.now(), lang)} download={`cbac-${recordId.slice(0, 8)}.pdf`}
+              <a href={pdfUrl(recordId, Date.now(), lang)} download={`cbac-${recordId.slice(0, 8)}.pdf`} data-testid="download-pdf"
+                onClick={() => { if (onDownloaded) setTimeout(onDownloaded, 400); }}
                 className="jw-btn jw-primary min-h-12">{t(lang, "download")}</a>
             </>
           ) : (
