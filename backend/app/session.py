@@ -209,7 +209,14 @@ class InterviewSession:
         remaining = [{"field_id": f["id"], "section": f["section"], "labels": dict(f["label"])}
                      for f in applicable_fields(self.answers)
                      if self.m(f["id"])["status"] not in DONE_STATUSES]
-        return {"type": "awaiting", "mode": self.mode, "suggested": sug, "remaining": remaining}
+        # per section, in form order: how many of its applicable questions are answered (for the grouped list)
+        sections: dict[str, dict[str, Any]] = {}
+        for f in applicable_fields(self.answers):
+            c = sections.setdefault(f["section"], {"id": f["section"], "answered": 0, "total": 0})
+            c["total"] += 1
+            c["answered"] += self.m(f["id"])["status"] in DONE_STATUSES
+        return {"type": "awaiting", "mode": self.mode, "suggested": sug, "remaining": remaining,
+                "sections": list(sections.values())}
 
     def stt_language(self) -> str:
         """Language code handed to a server-side STT.

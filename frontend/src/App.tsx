@@ -14,6 +14,7 @@ import { MockPanel, type Fixtures } from "./components/MockPanel";
 import { Panel, PanelHeader } from "./components/Panel";
 import { ProgressBar } from "./components/ProgressBar";
 import { ReaskDialog } from "./components/ReaskDialog";
+import { RemainingQuestions } from "./components/RemainingQuestions";
 import { ReviewModal } from "./components/ReviewModal";
 import { Settings } from "./components/Settings";
 import { StopDialog } from "./components/StopDialog";
@@ -35,8 +36,8 @@ export default function App() {
   const [micDenied, setMicDenied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
-  const [showRemaining, setShowRemaining] = useState(false);
   const [fieldLabels, setFieldLabels] = useState<Record<string, Texts>>({});
+  const [sectionTitles, setSectionTitles] = useState<Record<string, Texts>>({});
   // Interview mode: "manual" = Janwani listens to the ASHA <-> family conversation; "auto" = Janwani asks aloud.
   const [mode, setMode] = useState<InterviewMode>(() => (localStorage.getItem("janwani.mode") as InterviewMode) || "manual");
   const [typing, setTyping] = useState(false);
@@ -75,8 +76,11 @@ export default function App() {
   useEffect(() => {
     api<Health>("/api/health").then((h) => setTtsMode(h.tts.active === "sarvam" ? "sarvam" : "browser")).catch(() => undefined);
     api<Fixtures>("/api/mock/fixtures").then(setFixtures).catch(() => undefined);
-    api<{ fields: { id: string; label: Texts }[] }>("/api/form")
-      .then((f) => setFieldLabels(Object.fromEntries(f.fields.map((x) => [x.id, x.label])))).catch(() => undefined);
+    api<{ fields: { id: string; label: Texts }[]; sections?: { id: string; title: Texts }[] }>("/api/form")
+      .then((f) => {
+        setFieldLabels(Object.fromEntries(f.fields.map((x) => [x.id, x.label])));
+        setSectionTitles(Object.fromEntries((f.sections ?? []).map((x) => [x.id, x.title])));
+      }).catch(() => undefined);
   }, []);
 
   // ---------------------------------------------------------------- transport
@@ -391,7 +395,7 @@ export default function App() {
             <div className="jw-card jw-fade p-5 sm:p-6" data-testid="current-question">
               <div className="jw-label text-center" data-testid="question-source">
                 {s.question.source === "janwani" ? "🗣 " + t(lang, "janwaniAsks") : s.question.source === "asha" ? "👂 " + t(lang, "ashaAsked") : t(lang, "currentQuestion")}
-                {" · "}{s.question.labels?.[lang] ?? s.question.label} · {s.question.section}
+                {" · "}{s.question.labels?.[lang] ?? s.question.label} · {sectionTitles[s.question.section]?.[lang] ?? s.question.section}
               </div>
               <div className="mt-1 text-center text-xs font-semibold text-terra-dark" data-testid="ask-in">
                 {convMode === "auto" ? t(lang, "autoActive", { lang: langName(activeLang) }) : t(lang, "askIn", { lang: langName(activeLang) })}
@@ -470,20 +474,9 @@ export default function App() {
                   {activeLang !== lang && <div className="text-sm text-muted">↳ {s.awaiting.suggested.texts?.[lang]}</div>}
                 </div>
               )}
-              {s.awaiting && s.awaiting.remaining.length > 0 && (
-                <div className="mt-2">
-                  <button onClick={() => setShowRemaining(!showRemaining)} className="min-h-11 text-sm font-semibold text-terra-dark" aria-expanded={showRemaining}>
-                    {showRemaining ? "▾" : "▸"} {t(lang, "remainingQs", { n: s.awaiting.remaining.length })}
-                  </button>
-                  {showRemaining && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {s.awaiting.remaining.map((r) => (
-                        <button key={r.field_id} onClick={() => askThis(r.field_id)} data-testid="remaining-item"
-                          className="min-h-10 rounded-full border-[1.5px] border-line bg-card px-3 text-xs hover:border-clay">{r.section} · {r.labels[lang]}</button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {s.awaiting && (
+                <RemainingQuestions remaining={s.awaiting.remaining} sections={s.awaiting.sections} sectionTitles={sectionTitles}
+                  lang={lang} onPick={askThis} />
               )}
             </div>
           )}

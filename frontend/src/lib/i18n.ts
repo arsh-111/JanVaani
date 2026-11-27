@@ -147,6 +147,8 @@ const en = {
   stopAllAnswered: "All questions are answered.",
   reviewNow: "Review now",
   continueInterview: "Continue interview",
+  searchQuestions: "Search questions",
+  sectionProgress: "{answered} of {total} answered",
 };
 type Dict = typeof en;
 
@@ -271,6 +273,8 @@ const hi: Dict = {
   stopAllAnswered: "सभी प्रश्नों के उत्तर मिल गए हैं।",
   reviewNow: "अभी जाँचें",
   continueInterview: "साक्षात्कार जारी रखें",
+  searchQuestions: "प्रश्न खोजें",
+  sectionProgress: "{total} में से {answered} उत्तर मिले",
   autoplay: "डेमो अपने-आप चलाएँ",
   field: "प्रश्न",
   heard: "क्या सुना गया",
@@ -425,6 +429,8 @@ const mr: Dict = {
   stopAllAnswered: "सर्व प्रश्नांची उत्तरे मिळाली आहेत.",
   reviewNow: "आता तपासा",
   continueInterview: "मुलाखत सुरू ठेवा",
+  searchQuestions: "प्रश्न शोधा",
+  sectionProgress: "{total} पैकी {answered} उत्तरे",
   flags: "खुणा",
   demoAsha: "डेमो आशा",
   demoSupervisor: "डेमो पर्यवेक्षक",

@@ -26,7 +26,10 @@ export interface ManualEv {
   type: "manual_entry"; field_id: string; text: string; question: QuestionEv; lang?: L; texts?: Texts; silent?: boolean;
 }
 export interface FieldRef { field_id: string; section?: string; labels: Texts; texts?: Texts }
-export interface AwaitingEv { type: "awaiting"; suggested: FieldRef | null; remaining: FieldRef[] }
+export interface AwaitingEv {
+  type: "awaiting"; suggested: FieldRef | null; remaining: FieldRef[];
+  sections?: { id: string; answered: number; total: number }[]; // per form section, for the grouped list
+}
 export interface UnrecognisedEv { type: "unrecognised_question"; transcript_id: number; text: string; candidates: FieldRef[] }
 export interface Progress { answered: number; total: number; remaining: number; percent: number }
 export interface Message {
