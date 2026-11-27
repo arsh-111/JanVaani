@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api, ApiError, auth, pdfUrl, wsUrl, type User } from "./lib/api";
 import { LevelMonitor, startMic, type MicHandle } from "./lib/audio";
-import { LANGS, langName, t, type Lang } from "./lib/i18n";
+import { langName, t, type Lang } from "./lib/i18n";
 import { offline, syncOffline } from "./lib/offline";
-import { initialState, reducer, type ConvMode, type InterviewMode, type Texts } from "./lib/sessionMachine";
+import { initialState, progressText, reducer, type ConvMode, type InterviewMode, type Texts } from "./lib/sessionMachine";
 import { browserSttSupported, setTtsMode, speak, startBrowserStt } from "./lib/speech";
 import { AnswerInput } from "./components/AnswerInput";
 import { Collapsible } from "./components/Collapsible";
 import { Conversation } from "./components/Conversation";
 import { LoginDialog } from "./components/LoginDialog";
 import { MockPanel, type Fixtures } from "./components/MockPanel";
+import { Panel, PanelHeader } from "./components/Panel";
 import { ProgressBar } from "./components/ProgressBar";
 import { ReaskDialog } from "./components/ReaskDialog";
 import { ReviewModal } from "./components/ReviewModal";
+import { Settings } from "./components/Settings";
 import { Supervisor } from "./components/Supervisor";
+import { Mark, Welcome } from "./components/Welcome";
 
 interface Health { mock: boolean; stt: { active: string; warning: string | null }; tts: { active: string }; warnings: string[] }
 
@@ -38,6 +41,9 @@ export default function App() {
   const [typing, setTyping] = useState(false);
   const [silenceMsg, setSilenceMsg] = useState<string | null>(null);
   const [pdfSrc, setPdfSrc] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [panel, setPanel] = useState<"conv" | "form" | null>(null); // dock overlays
+  const [dismissed, setDismissed] = useState<string[]>([]); // quiet config notes hidden this visit
   const [s, dispatch] = useReducer(reducer, initialState);
 
   const ws = useRef<WebSocket | null>(null);
@@ -265,106 +271,108 @@ export default function App() {
   const running = !["idle", "submitted"].includes(s.phase);
   const isSupervisor = user?.role === "supervisor";
   const mockMode = health?.mock ?? s.mock;
+  const interviewing = running && s.phase !== "review";
+  const finish = () => send({ type: "finish" }); // Stop: the backend ends the session and sends "done" -> review
+  const logout = () => {
+    auth.clear(); setUser(null); stopAudio(); ws.current?.close(); dispatch({ type: "reset" });
+    setShowSettings(false); setPanel(null);
+  };
+  const lastHeard = [...s.messages].reverse().find((m) => m.speaker === "asha" || m.speaker === "family")?.text;
+  const notes = [
+    ...(mockMode ? [{ key: "mock", text: t(lang, "mockBanner"), testId: "mock-banner" }] : []),
+    ...(health?.warnings ?? []).map((w) => ({ key: w, text: `${t(lang, "keyNotSet")}: ${w}`, testId: "config-note" })),
+  ].filter((n) => !dismissed.includes(n.key));
+  const width = isSupervisor ? "max-w-6xl" : "max-w-[680px]";
+  const summary = `${langName(lang)} · ${convMode === "auto" ? t(lang, "autoDetect") : langName(convMode)} · ${t(lang, mode === "manual" ? "modeManual" : "modeAuto")}`;
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-sand text-ink">
+        {notes.length > 0 && <QuietNotes notes={notes} lang={lang} onDismiss={(k) => setDismissed([...dismissed, k])} width="max-w-6xl" />}
+        <Welcome lang={lang} setLang={setLang} onLogin={() => setShowLogin(true)} />
+        {showLogin && <LoginDialog lang={lang} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen pb-10">
-      <header className="sticky top-0 z-30 bg-white/95 shadow-sm backdrop-blur">
-        <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-2">
-          <img src="/logo.svg" alt="" className="h-10 w-10" />
-          <div className="flex-1">
-            <h1 className="text-xl font-extrabold text-sky-900 leading-tight">Janwani <span className="font-normal text-slate-500">· जनवाणी</span></h1>
-            <p className="text-[11px] text-slate-500">CBAC · NCD &amp; TB</p>
+    <div className="min-h-screen bg-sand pb-32 text-ink">
+      <header className="sticky top-0 z-30 bg-sand/90 backdrop-blur">
+        <div className={`mx-auto flex ${width} items-center gap-3 px-4 py-3`}>
+          <Mark />
+          <div className="min-w-0 flex-1">
+            <h1 className="jw-serif truncate text-xl font-bold leading-tight">Janwani <span className="font-medium text-muted">· जनवाणी</span></h1>
+            <p className="text-[11px] text-muted">CBAC · NCD &amp; TB</p>
           </div>
-          {user ? (
-            <button onClick={() => { auth.clear(); setUser(null); stopAudio(); ws.current?.close(); dispatch({ type: "reset" }); }}
-              className="min-h-12 rounded-xl px-2 text-sm text-slate-600" title={user.full_name}>{t(lang, "logout")}</button>
-          ) : (
-            <button onClick={() => setShowLogin(true)} className="min-h-12 rounded-xl px-2 text-sm font-semibold text-sky-800">{t(lang, "login")}</button>
-          )}
+          <button type="button" onClick={() => setShowSettings(true)} aria-label={t(lang, "settings")} title={t(lang, "settings")} data-testid="settings-open"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-[1.5px] border-line bg-card text-ink hover:border-clay">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+            </svg>
+          </button>
         </div>
-        <div className="mx-auto grid max-w-2xl grid-cols-2 gap-2 px-4 pb-2" title={t(lang, "langHelp")}>
-          <label className="flex flex-col text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            🖥 {t(lang, "screenLang")}
-            <select aria-label="screen language" data-testid="screen-lang" value={lang} onChange={(e) => setLang(e.target.value as Lang)}
-              className="mt-0.5 min-h-12 rounded-xl border border-slate-300 bg-white px-2 text-base font-normal normal-case tracking-normal text-slate-900">
-              {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            🗣 {t(lang, "convLang")}
-            <select aria-label="conversation language" data-testid="conv-lang" value={convMode} onChange={(e) => changeConvMode(e.target.value as ConvMode)}
-              className="mt-0.5 min-h-12 rounded-xl border border-slate-300 bg-white px-2 text-base font-normal normal-case tracking-normal text-slate-900">
-              <option value="auto">{t(lang, "autoDetect")}{convMode === "auto" && running ? ` · ${langName(activeLang)}` : ""}</option>
-              {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-            </select>
-          </label>
-        </div>
-        {mockMode && (
-          <div className="bg-violet-700 px-4 py-1.5 text-center text-sm font-bold text-white" data-testid="mock-banner">{t(lang, "mockBanner")}</div>
-        )}
-        {!online && <div className="bg-slate-800 px-4 py-1.5 text-center text-sm text-white" role="status">{t(lang, "offline")}</div>}
-        {(health?.warnings ?? []).map((w) => <div key={w} className="bg-amber-100 px-4 py-1 text-center text-xs text-amber-900">{t(lang, "keyNotSet")}: {w}</div>)}
+        {!online && <div className={`mx-auto ${width} px-4 pb-2`}><div className="rounded-xl bg-rv px-3 py-1.5 text-center text-sm text-rv-ink" role="status">{t(lang, "offline")}</div></div>}
+        {notes.length > 0 && <QuietNotes notes={notes} lang={lang} onDismiss={(k) => setDismissed([...dismissed, k])} width={width} />}
       </header>
 
       {isSupervisor ? <Supervisor lang={lang} /> : (
-        <main className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-5">
-          <div className="rounded-2xl border border-slate-200 bg-white p-1" role="radiogroup" aria-label={t(lang, "mode")} data-testid="mode-select">
-            <div className="grid grid-cols-2 gap-1">
-              {(["manual", "auto"] as InterviewMode[]).map((m) => (
-                <button key={m} type="button" role="radio" aria-checked={mode === m} data-testid={`mode-${m}`} onClick={() => changeMode(m)}
-                  className={`min-h-12 rounded-xl px-3 text-sm font-bold ${mode === m ? "bg-sky-800 text-white" : "text-slate-700"}`}>
-                  {m === "manual" ? "👂 " + t(lang, "modeManual") : "🗣 " + t(lang, "modeAuto")}
-                </button>
-              ))}
-            </div>
-            <p className="px-2 pb-1 pt-1.5 text-center text-xs text-slate-500">{t(lang, mode === "manual" ? "modeManualHelp" : "modeAutoHelp")}</p>
-          </div>
-
-          <div className="flex flex-col items-center gap-2">
-            <button onClick={start} disabled={running} data-testid="start"
-              className="flex h-28 w-28 flex-col items-center justify-center rounded-full bg-rose-600 text-white shadow-lg ring-8 ring-rose-100 transition active:scale-95 disabled:bg-rose-400">
-              {running ? (
-                <span className="relative flex h-10 w-10"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-50" />
-                  <svg viewBox="0 0 24 24" className="relative h-10 w-10" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z" /></svg></span>
-              ) : (
-                <svg viewBox="0 0 24 24" className="h-10 w-10" fill="currentColor"><circle cx="12" cy="12" r="6" /></svg>
-              )}
-              <span className="mt-1 text-sm font-bold">{s.phase === "connecting" ? t(lang, "connecting") : running ? t(lang, "listening") : t(lang, "start")}</span>
-            </button>
-            {s.phase === "submitted" && <button onClick={() => dispatch({ type: "reset" })} className="min-h-12 text-sm font-semibold text-sky-800 underline">{t(lang, "newInterview")}</button>}
-            {!user && <p className="text-sm text-slate-500">{t(lang, "loginNeeded")}</p>}
-          </div>
-
-          <ProgressBar progress={s.progress} lang={lang} />
+        <main className={`mx-auto flex ${width} flex-col gap-5 px-4 pt-4`}>
+          {interviewing && s.progress.total > 0 && <ProgressBar progress={s.progress} lang={lang} />}
 
           {[s.banners.error, s.banners.stt, s.banners.provider, s.banners.noise, silenceMsg].filter(Boolean).map((b) => (
-            <div key={b} className="rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-900" role="alert">{b}</div>
+            <div key={b} className="jw-fade rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink" role="alert">{b}</div>
           ))}
-          {switchMsg && <div className="rounded-xl bg-fuchsia-100 px-3 py-2 text-sm font-semibold text-fuchsia-900" role="status" data-testid="switch-banner">🔄 {switchMsg}</div>}
-          {s.banners.warning && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">⚠ {s.banners.warning}</div>}
+          {switchMsg && <div className="jw-fade rounded-2xl bg-clay/30 px-4 py-2.5 text-sm font-semibold text-ink" role="status" data-testid="switch-banner">🔄 {switchMsg}</div>}
+          {s.banners.warning && <div className="rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink">⚠ {s.banners.warning}</div>}
 
-          {s.question && s.phase !== "review" && s.phase !== "submitted" && (
-            <div className="rounded-xl border-l-4 border-sky-700 bg-sky-50 p-3" data-testid="current-question">
-              <div className="text-xs font-semibold uppercase tracking-wide text-sky-800" data-testid="question-source">
+          {s.phase === "idle" && (
+            <section className="jw-fade flex min-h-[60vh] flex-col items-center justify-center gap-5 py-6 text-center">
+              <div>
+                <h2 className="jw-serif text-[clamp(28px,4vw,40px)] font-medium leading-tight">{t(lang, "readyTitle")}</h2>
+                <p className="mx-auto mt-2 max-w-sm text-muted">{t(lang, "readySub")}</p>
+              </div>
+              <RoundButton onClick={start} testId="start" label={t(lang, "start")} icon="mic" />
+              <button type="button" onClick={() => setShowSettings(true)} data-testid="settings-summary"
+                className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm text-muted hover:border-clay hover:text-ink">{summary} ▾</button>
+            </section>
+          )}
+
+          {interviewing && (
+            <section className="flex flex-col items-center gap-3 pt-2 text-center">
+              <RoundButton onClick={finish} testId="stop" live label={s.phase === "connecting" ? t(lang, "connecting") : t(lang, "stop")}
+                icon="stop" title={t(lang, "stopHelp")} disabled={s.phase === "connecting"} />
+              {s.mode === "manual" && (s.partial || lastHeard) && (
+                <p className="jw-serif max-w-xl text-[clamp(20px,2.6vw,26px)] leading-snug" lang={activeLang} data-testid="live-line" aria-live="polite">
+                  “{s.partial ?? lastHeard}”
+                </p>
+              )}
+              <small className="text-sm text-muted">{t(lang, "hearing", { lang: langName(activeLang) })}</small>
+            </section>
+          )}
+
+          {s.question && interviewing && (
+            <div className="jw-card jw-fade p-5 sm:p-6" data-testid="current-question">
+              <div className="jw-label text-center" data-testid="question-source">
                 {s.question.source === "janwani" ? "🗣 " + t(lang, "janwaniAsks") : s.question.source === "asha" ? "👂 " + t(lang, "ashaAsked") : t(lang, "currentQuestion")}
                 {" · "}{s.question.labels?.[lang] ?? s.question.label} · {s.question.section}
               </div>
-              <div className="mt-0.5 text-[11px] font-bold text-fuchsia-800" data-testid="ask-in">
+              <div className="mt-1 text-center text-xs font-semibold text-terra-dark" data-testid="ask-in">
                 {convMode === "auto" ? t(lang, "autoActive", { lang: langName(activeLang) }) : t(lang, "askIn", { lang: langName(activeLang) })}
               </div>
-              <div className="text-lg font-semibold text-slate-900" lang={activeLang} data-testid="question-text">{s.question.texts?.[activeLang] ?? s.question.text}</div>
+              <div className="jw-serif mt-3 text-center text-[clamp(20px,2.6vw,26px)] font-medium leading-snug" lang={activeLang} data-testid="question-text">{s.question.texts?.[activeLang] ?? s.question.text}</div>
               {activeLang !== lang && s.question.texts?.[lang] && (
-                <div className="text-sm text-slate-500" data-testid="question-translation">↳ {s.question.texts[lang]}</div>
+                <div className="mt-1 text-center text-sm text-muted" data-testid="question-translation">↳ {s.question.texts[lang]}</div>
               )}
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {s.mode === "auto" && <button onClick={() => void say(s.question!.texts?.[activeLang] ?? s.question!.text, activeLang)} className="min-h-12 rounded-xl bg-white px-3 text-sm ring-1 ring-sky-200">🔊</button>}
-                <button onClick={() => setTyping((v) => !v)} className="min-h-12 rounded-xl bg-white px-3 text-sm ring-1 ring-sky-200">⌨ {t(lang, "typeInstead")}</button>
-                <button onClick={() => send({ type: "skip", field_id: s.question!.field_id })} className="min-h-12 rounded-xl bg-white px-3 text-sm ring-1 ring-sky-200">{t(lang, "skip")} ›</button>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {s.mode === "auto" && <button onClick={() => void say(s.question!.texts?.[activeLang] ?? s.question!.text, activeLang)} aria-label="speak" className="jw-btn jw-ghost min-h-11 text-sm">🔊</button>}
+                <button onClick={() => setTyping((v) => !v)} aria-expanded={typing} className="jw-btn jw-ghost min-h-11 text-sm">⌨ {t(lang, "typeInstead")}</button>
+                <button onClick={() => send({ type: "skip", field_id: s.question!.field_id })} className="jw-btn jw-ghost min-h-11 text-sm">{t(lang, "skip")} ›</button>
               </div>
               {s.hint && s.hint.field_id === s.question.field_id && (
-                <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3" data-testid="hint" role="status">
-                  <div className="text-sm font-bold text-amber-900">⚠ {t(lang, "hintTitle")}</div>
-                  <div className="text-sm text-amber-900">{s.hint.texts?.[lang] ?? s.hint.text}</div>
+                <div className="mt-4 rounded-2xl bg-rv p-4 text-rv-ink" data-testid="hint" role="status">
+                  <div className="text-sm font-bold">⚠ {t(lang, "hintTitle")}</div>
+                  <div className="text-sm">{s.hint.texts?.[lang] ?? s.hint.text}</div>
                   {s.hint.type === "reask" && s.hint.kind === "clarify" && (
                     <div className="mt-2"><AnswerInput fieldType="choice" options={s.hint.options} lang={lang}
                       onSubmit={(v) => send({ type: "manual", field_id: s.hint!.field_id, value: v })} /></div>
@@ -376,8 +384,8 @@ export default function App() {
                 </div>
               )}
               {(typing || micDenied) && (
-                <div className="mt-3">
-                  {micDenied && <p className="mb-2 text-sm font-semibold text-rose-700">{t(lang, "micDenied")}</p>}
+                <div className="mt-4">
+                  {micDenied && <p className="mb-2 text-sm font-semibold text-bad-ink">{t(lang, "micDenied")}</p>}
                   <AnswerInput key={s.question.field_id} fieldType={s.question.field_type} options={s.question.options} lang={lang}
                     onSubmit={(v) => send({ type: "manual", field_id: s.question!.field_id, value: v })} />
                 </div>
@@ -386,39 +394,39 @@ export default function App() {
           )}
 
           {s.mode === "manual" && !s.question && running && !["review", "submitted", "connecting"].includes(s.phase) && (
-            <div className="rounded-xl border-l-4 border-slate-400 bg-white p-3" data-testid="awaiting">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400 opacity-75" /><span className="relative inline-flex h-3 w-3 rounded-full bg-sky-600" /></span>
+            <div className="jw-card jw-fade p-5" data-testid="awaiting">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-clay opacity-75" /><span className="relative inline-flex h-3 w-3 rounded-full bg-terra" /></span>
                 {t(lang, "waitingAsha")}
               </div>
               {s.unrecognised && (
-                <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-2" data-testid="unrecognised">
-                  <div className="text-sm font-bold text-amber-900">❓ {t(lang, "whichQuestion")}</div>
-                  <div className="text-xs italic text-amber-900">“{s.unrecognised.text}”</div>
-                  <div className="mt-1 flex flex-wrap gap-2">
+                <div className="mt-3 rounded-2xl bg-rv p-3 text-rv-ink" data-testid="unrecognised">
+                  <div className="text-sm font-bold">❓ {t(lang, "whichQuestion")}</div>
+                  <div className="text-xs italic">“{s.unrecognised.text}”</div>
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {s.unrecognised.candidates.map((c) => (
-                      <button key={c.field_id} onClick={() => askThis(c.field_id)} className="min-h-12 rounded-xl bg-white px-3 text-sm ring-1 ring-amber-300">{c.labels[lang] ?? c.field_id}</button>
+                      <button key={c.field_id} onClick={() => askThis(c.field_id)} className="jw-btn jw-ghost min-h-11 text-sm text-ink">{c.labels[lang] ?? c.field_id}</button>
                     ))}
                   </div>
                 </div>
               )}
               {s.awaiting?.suggested && (
-                <div className="mt-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{t(lang, "suggestedNext")} · {s.awaiting.suggested.labels[lang]}</div>
-                  <div className="text-base text-slate-900" lang={activeLang} data-testid="suggested-text">{s.awaiting.suggested.texts?.[activeLang]}</div>
-                  {activeLang !== lang && <div className="text-sm text-slate-500">↳ {s.awaiting.suggested.texts?.[lang]}</div>}
+                <div className="mt-3">
+                  <div className="jw-label">{t(lang, "suggestedNext")} · {s.awaiting.suggested.labels[lang]}</div>
+                  <div className="jw-serif mt-1 text-lg leading-snug" lang={activeLang} data-testid="suggested-text">{s.awaiting.suggested.texts?.[activeLang]}</div>
+                  {activeLang !== lang && <div className="text-sm text-muted">↳ {s.awaiting.suggested.texts?.[lang]}</div>}
                 </div>
               )}
               {s.awaiting && s.awaiting.remaining.length > 0 && (
                 <div className="mt-2">
-                  <button onClick={() => setShowRemaining(!showRemaining)} className="min-h-12 text-sm font-semibold text-sky-800" aria-expanded={showRemaining}>
+                  <button onClick={() => setShowRemaining(!showRemaining)} className="min-h-11 text-sm font-semibold text-terra-dark" aria-expanded={showRemaining}>
                     {showRemaining ? "▾" : "▸"} {t(lang, "remainingQs", { n: s.awaiting.remaining.length })}
                   </button>
                   {showRemaining && (
                     <div className="flex flex-wrap gap-1.5">
                       {s.awaiting.remaining.map((r) => (
                         <button key={r.field_id} onClick={() => askThis(r.field_id)} data-testid="remaining-item"
-                          className="min-h-10 rounded-lg bg-slate-100 px-2 text-xs text-slate-800">{r.section} · {r.labels[lang]}</button>
+                          className="min-h-10 rounded-full border-[1.5px] border-line bg-card px-3 text-xs hover:border-clay">{r.section} · {r.labels[lang]}</button>
                       ))}
                     </div>
                   )}
@@ -427,30 +435,74 @@ export default function App() {
             </div>
           )}
 
-          {s.mock && running && s.phase !== "review" && (
-            <MockPanel fixtures={fixtures} fieldId={s.mode === "manual" ? s.question?.field_id ?? null : s.reask?.field_id ?? s.question?.field_id ?? null}
-              lang={lang} convLang={activeLang}
-              ashaLines={s.mode === "manual" ? ashaLines(s.question?.field_id ?? s.awaiting?.suggested?.field_id) : undefined}
-              onSay={(text) => send({ type: "utterance", text })} autoplay={autoplay} setAutoplay={setAutoplay} disabled={!running} />
+          {s.mock && interviewing && (
+            <Collapsible title={"🎭 " + t(lang, "demoTools")} testId="demo-tools">
+              <MockPanel fixtures={fixtures} fieldId={s.mode === "manual" ? s.question?.field_id ?? null : s.reask?.field_id ?? s.question?.field_id ?? null}
+                lang={lang} convLang={activeLang}
+                ashaLines={s.mode === "manual" ? ashaLines(s.question?.field_id ?? s.awaiting?.suggested?.field_id) : undefined}
+                onSay={(text) => send({ type: "utterance", text })} autoplay={autoplay} setAutoplay={setAutoplay} disabled={!running} />
+            </Collapsible>
           )}
 
-          <Collapsible title={t(lang, "conversation")} testId="conversation-panel"
-            badge={s.messages.length || undefined}>
-            <Conversation messages={s.messages} partial={s.partial} lang={lang} fieldLabels={fieldLabels} onRelabel={relabel} />
-          </Collapsible>
-
-          {s.phase === "review" && !showReview && (
-            <button onClick={() => setShowReview(true)} className="min-h-12 rounded-xl bg-emerald-700 font-semibold text-white">{t(lang, "review")}</button>
+          {s.phase === "review" && (
+            <section className="jw-fade flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
+              <Tick />
+              <h2 className="jw-serif text-[clamp(26px,3.6vw,36px)] font-medium">{t(lang, "finishedTitle")}</h2>
+              {s.progress.total > 0 && <p className="text-muted">{progressText(s.progress, t(lang, "progress"))}</p>}
+              <button onClick={() => setShowReview(true)} data-testid="open-review" className="jw-btn jw-primary min-h-14 rounded-2xl px-10 text-[17px]">{t(lang, "review")}</button>
+            </section>
           )}
 
-          <Collapsible title={t(lang, "formPreview")} testId="form-panel"
-            actions={pdfSrc && <a href={pdfSrc} target="_blank" rel="noreferrer" className="min-h-12 flex items-center text-sm font-semibold text-sky-800">{t(lang, "open")} ↗</a>}>
-            {pdfSrc ? <iframe title="CBAC PDF preview" src={pdfSrc} className="h-[70vh] w-full rounded-xl border border-slate-200 bg-white" />
-              : <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-slate-300 text-sm text-slate-400">PDF</div>}
-          </Collapsible>
-
-          <p className="text-center text-xs text-slate-500">{t(lang, "disclaimer")}</p>
+          {s.phase === "submitted" && (
+            <section className="jw-fade flex min-h-[60vh] flex-col items-center justify-center gap-4 text-center" data-testid="saved">
+              <Tick />
+              <h2 className="jw-serif text-[clamp(28px,4vw,40px)] font-medium">{t(lang, "savedTitle")}</h2>
+              {s.progress.total > 0 && <p className="text-muted">{progressText(s.progress, t(lang, "progress"))}</p>}
+              <button onClick={() => dispatch({ type: "reset" })} data-testid="start-next" className="jw-btn jw-primary min-h-14 rounded-2xl px-10 text-[17px]">{t(lang, "startNext")}</button>
+              <button onClick={logout} className="min-h-11 text-sm text-ink underline underline-offset-4">{t(lang, "logout")}</button>
+            </section>
+          )}
         </main>
+      )}
+
+      {!isSupervisor && s.recordId && s.phase !== "submitted" && (
+        <nav className="fixed inset-x-0 bottom-0 z-20 flex justify-center gap-3 bg-gradient-to-t from-sand via-sand/95 to-transparent px-4 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-label={t(lang, "conversation") + " / " + t(lang, "form")}>
+          <button type="button" onClick={() => setPanel("conv")} aria-expanded={panel === "conv"} data-testid="conversation-panel-toggle"
+            className="jw-btn jw-ghost min-h-12 rounded-full px-5 shadow-sm">
+            {t(lang, "conversation")}
+            {s.messages.length > 0 && <span className="jw-tag bg-line text-ink">{s.messages.length}</span>}
+          </button>
+          <button type="button" onClick={() => setPanel("form")} aria-expanded={panel === "form"} data-testid="form-panel-toggle"
+            className="jw-btn jw-ghost min-h-12 rounded-full px-5 shadow-sm">{t(lang, "form")}</button>
+        </nav>
+      )}
+
+      {panel === "conv" && (
+        <Panel label={t(lang, "conversation")} onClose={() => setPanel(null)} variant="drawer" width="sm:max-w-[560px]" testId="conversation-panel">
+          <PanelHeader title={t(lang, "conversation")} onClose={() => setPanel(null)} closeLabel={t(lang, "close")} />
+          <Conversation messages={s.messages} partial={s.partial} lang={lang} fieldLabels={fieldLabels} onRelabel={relabel} className="min-h-[50vh] flex-1 sm:min-h-0" />
+          {s.phase === "review" && (
+            <div className="border-t-[1.5px] border-line p-4">
+              <button onClick={() => { setPanel(null); setShowReview(true); }} className="jw-btn jw-primary min-h-12 w-full">{t(lang, "review")}</button>
+            </div>
+          )}
+        </Panel>
+      )}
+
+      {panel === "form" && (
+        <Panel label={t(lang, "formPreview")} onClose={() => setPanel(null)} variant="drawer" width="sm:max-w-[min(880px,94vw)]" testId="form-panel">
+          <PanelHeader title={t(lang, "formPreview")} onClose={() => setPanel(null)} closeLabel={t(lang, "close")}
+            extra={pdfSrc && <a href={pdfSrc} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-terra-dark underline-offset-4 hover:underline">{t(lang, "open")} ↗</a>} />
+          <div className="flex min-h-0 flex-1 flex-col p-3">
+            {pdfSrc ? <iframe title="CBAC PDF preview" src={pdfSrc} className="h-[70vh] w-full flex-1 rounded-xl border-[1.5px] border-line bg-white sm:h-auto" />
+              : <div className="flex h-40 items-center justify-center rounded-xl border-[1.5px] border-dashed border-line text-sm text-muted">{t(lang, "noPdf")}</div>}
+          </div>
+        </Panel>
+      )}
+
+      {showSettings && (
+        <Settings lang={lang} setLang={setLang} convMode={convMode} onConvMode={changeConvMode} mode={mode} onMode={changeMode}
+          running={running} activeLang={activeLang} user={user} onLogout={logout} onClose={() => setShowSettings(false)} />
       )}
 
       <ReaskDialog reask={s.reask} manual={s.manual} question={s.question} lang={lang} speaking={speaking}
@@ -466,6 +518,42 @@ export default function App() {
           onSubmitted={() => { dispatch({ type: "submitted" }); stopAudio(); ws.current?.close(); }} />
       )}
       {showLogin && <LoginDialog lang={lang} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
+    </div>
+  );
+}
+
+/** The one big round action: Start (idle) or a pulsing Stop (during an interview). */
+function RoundButton({ onClick, label, icon, testId, live = false, title, disabled = false }: {
+  onClick: () => void; label: string; icon: "mic" | "stop"; testId: string; live?: boolean; title?: string; disabled?: boolean;
+}) {
+  return (
+    <button type="button" onClick={onClick} data-testid={testId} title={title} aria-label={title ? `${label}: ${title}` : label} disabled={disabled}
+      className={`jw-ring flex h-[124px] w-[124px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-full bg-terra px-2 font-semibold text-white transition hover:bg-terra-dark active:scale-95 disabled:opacity-70 ${live ? "jw-live" : ""}`}>
+      {icon === "mic" ? (
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+      ) : (
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+      )}
+      <span className="max-w-full text-sm leading-tight">{label}</span>
+    </button>
+  );
+}
+
+function Tick() {
+  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-terra text-4xl text-white" aria-hidden="true">✓</div>;
+}
+
+/** Developer / configuration notes from /api/health: same conditions as before, shown quietly and dismissible. */
+function QuietNotes({ notes, lang, onDismiss, width }: { notes: { key: string; text: string; testId: string }[]; lang: Lang; onDismiss: (key: string) => void; width: string }) {
+  return (
+    <div className={`mx-auto flex ${width} flex-wrap justify-center gap-2 px-4 pb-2`} role="note">
+      {notes.map((n) => (
+        <div key={n.key} data-testid={n.testId} className="flex max-w-full items-center gap-1 rounded-full border-[1.5px] border-line bg-card py-0.5 pl-3 pr-1 text-xs text-muted">
+          <span aria-hidden="true">ⓘ</span>
+          <span className="min-w-0">{n.text}</span>
+          <button type="button" onClick={() => onDismiss(n.key)} aria-label={t(lang, "dismiss")} className="-my-2 grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-sand">×</button>
+        </div>
+      ))}
     </div>
   );
 }
