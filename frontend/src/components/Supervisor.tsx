@@ -4,6 +4,8 @@ import { t, type Key, type Lang } from "../lib/i18n";
 import { AshaEmails } from "./AshaEmails";
 import { OfficialForm } from "./OfficialForm";
 import { SpeechStatus } from "./SpeechStatus";
+import { authError } from "../lib/password";
+import { Panel } from "./Panel";
 import { SupervisorReview } from "./SupervisorReview";
 
 interface Row {
@@ -17,6 +19,18 @@ export function Supervisor({ lang }: { lang: Lang }) {
   const [view, setView] = useState<View>("review");
   const [audit, setAudit] = useState<any[]>([]);
   const [open, setOpen] = useState<Row | null>(null);
+  const [removing, setRemoving] = useState<Row | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const confirmRemove = async () => {
+    if (!removing) return;
+    setBusy(true); setRemoveError(null);
+    try {
+      await api(`/api/records/${removing.id}`, { method: "DELETE" });
+      setRemoving(null);
+      load();
+    } catch (e) { setRemoveError(authError(lang, e)); } finally { setBusy(false); }
+  };
   const load = () => {
     void api<Row[]>(`/api/records?view=${view}`).then(setRows).catch(() => setRows([]));
     void api<any[]>("/api/audit").then(setAudit).catch(() => setAudit([]));
@@ -59,6 +73,9 @@ export function Supervisor({ lang }: { lang: Lang }) {
                       )}
                       <a className={`jw-btn min-h-11 text-sm ${r.to_review ? "jw-ghost" : "jw-primary"}`} href={pdfUrl(r.id, Date.now(), lang)}
                         target="_blank" rel="noreferrer">{t(lang, "open")}</a>
+                      <button onClick={() => { setRemoveError(null); setRemoving(r); }} data-testid="remove-record"
+                        aria-label={`${t(lang, "remove")} ${r.name || "#" + r.id.slice(0, 8)}`}
+                        className="jw-btn min-h-11 border-[1.5px] border-bad text-sm text-bad-ink hover:bg-bad">{t(lang, "remove")}</button>
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
@@ -82,6 +99,20 @@ export function Supervisor({ lang }: { lang: Lang }) {
           </div>
         </div>
       </div>
+      {removing && (
+        <Panel label={t(lang, "removeTitle")} onClose={() => setRemoving(null)} width="max-w-md" testId="remove-dialog">
+          <div className="flex flex-col gap-4 p-6">
+            <h2 className="jw-serif text-2xl font-medium">{t(lang, "removeTitle")}</h2>
+            <p className="text-ink">{t(lang, "removeBody", { name: removing.name ? ` (${removing.name})` : ` (#${removing.id.slice(0, 8)})` })}</p>
+            {removeError && <p className="rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{removeError}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button onClick={() => setRemoving(null)} data-autofocus data-testid="cancel-remove" className="jw-btn jw-ghost min-h-12">{t(lang, "cancel")}</button>
+              <button disabled={busy} onClick={() => void confirmRemove()} data-testid="confirm-remove"
+                className="jw-btn min-h-12 bg-bad-ink text-white hover:opacity-90">{t(lang, "removeConfirm")}</button>
+            </div>
+          </div>
+        </Panel>
+      )}
       {open && (
         <SupervisorReview recordId={open.id} title={open.name || `#${open.id.slice(0, 8)}`} lang={lang}
           onClose={() => { setOpen(null); load(); }} onChanged={load} />

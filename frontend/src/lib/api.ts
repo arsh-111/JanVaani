@@ -24,6 +24,7 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: un
   let body = opts.body;
   if (opts.json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.json); }
   const r = await fetch(path, { ...opts, headers, body });
+  if (r.status === 204) return undefined as T; // no content (e.g. a successful delete)
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text();
   if (!r.ok) throw new ApiError(r.status, (data as any)?.detail ?? data);
   return data as T;

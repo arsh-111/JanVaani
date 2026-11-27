@@ -20,7 +20,6 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
   recordId: string; title: string; lang: Lang; onClose: () => void; onChanged: () => void;
 }) {
   const [rec, setRec] = useState<RecordView | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<unknown>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +42,6 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
   };
 
   const open = rec?.items.filter((i) => i.needs_look) ?? [];
-  const shown = showAll ? rec?.items ?? [] : open;
   return (
     <Panel label={t(lang, "reviewBtn")} onClose={onClose} variant="drawer" width="sm:max-w-[680px]" testId="supervisor-review">
       <PanelHeader title={title} onClose={onClose} closeLabel={t(lang, "close")}
@@ -53,7 +51,7 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
           <>
             {open.length === 0 && <p className="rounded-2xl bg-ok px-4 py-3 text-ok-ink" data-testid="all-reviewed">✓ {t(lang, "allReviewed")}</p>}
             {error && <p className="rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
-            {shown.map((it) => (
+            {open.map((it) => (
               <div key={it.field_id} className="rounded-2xl border-[1.5px] border-line bg-card p-4" data-testid="review-item">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -92,9 +90,6 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
                 )}
               </div>
             ))}
-            <button onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className="min-h-11 self-start text-sm font-semibold text-terra-dark">
-              {showAll ? "▾" : "▸"} {t(lang, "showAllAnswers")}
-            </button>
           </>
         )}
       </div>

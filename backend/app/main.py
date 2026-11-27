@@ -52,6 +52,7 @@ class _RedactQueryStrings(logging.Filter):
 for _name in ("uvicorn.access", "uvicorn.error"):
     logging.getLogger(_name).addFilter(_RedactQueryStrings())
 SESSIONS: dict[str, InterviewSession] = {}
+LIVE: set[str] = set()  # interviews with an open connection right now (an ASHA's device)
 AUDIO_DIR = Path(settings.database_url.removeprefix("sqlite:///")).parent / "audio" if settings.database_url.startswith("sqlite:///") else Path("data/audio")
 
 
@@ -507,6 +508,28 @@ def review_answer(record_id: str, body: ReviewIn, user: User = Depends(require_r
     return record_view(_load_record(record_id, user), body.lang)
 
 
+@app.delete("/api/records/{record_id}", status_code=204)
+def remove_record(record_id: str, user: User = Depends(require_role("supervisor"))) -> Response:
+    """Supervisor removes an interview permanently: the record, its transcripts, extracted / confirmed answers,
+    corrections and any saved offline audio. The audit log keeps only that it was removed, by whom (no content)."""
+    if record_id in LIVE:
+        raise HTTPException(status_code=409, detail={"code": "record_in_use"})  # open on an ASHA's device now
+    with get_db() as db:
+        rec = db.get(Record, record_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Record not found")
+        status = rec.status
+        for model in (Transcript, ExtractedAnswer, ConfirmedAnswer, Correction):
+            db.query(model).filter(model.record_id == record_id).delete(synchronize_session=False)
+        db.delete(rec)
+        db.commit()
+        for f in AUDIO_DIR.glob(f"{record_id}-*.pcm") if AUDIO_DIR.exists() else []:
+            f.unlink(missing_ok=True)
+        audit(db, "record_removed", user.id, record_id, status=status)
+    SESSIONS.pop(record_id, None)
+    return Response(status_code=204)
+
+
 @app.post("/api/records/{record_id}/submit")
 def submit_record(record_id: str, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
     rec = _load_record(record_id, user)
@@ -715,6 +738,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
     stt = providers.make_stt(status["active"])
     sess = InterviewSession(record_id, user, emit, stt, providers.make_llm(), lang, conv, mode)
     SESSIONS[record_id] = sess
+    LIVE.add(record_id)
     await emit({"type": "session", "record_id": record_id, "stt": status, "llm": providers.llm_status(),
                 "tts": providers.tts_status(), "mock": settings.mock, "audio_gate": audiogate.config()})
     if status["warning"]:
@@ -782,6 +806,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
         log.exception("session error")
         await emit({"type": "error", "message": f"Session error: {type(e).__name__}"})
     finally:
+        LIVE.discard(record_id)
         meter.log()
         await sess.stt.stop()
         sess.save()
