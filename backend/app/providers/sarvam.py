@@ -43,6 +43,7 @@ class SarvamSTT(STTProvider):
         self.closing = False  # we closed the stream on purpose (language switch / end of session)
         self.last_sent = 0.0  # monotonic time of the last message to Sarvam (keep-alive)
         self.keepalive: asyncio.Task | None = None
+        self._lost_reported = False
 
     async def start(self, lang: str, on_event) -> None:
         await super().start(lang, on_event)
@@ -110,13 +111,15 @@ class SarvamSTT(STTProvider):
                     await self.emit("speech_start" if sig == "START_SPEECH" else "speech_end")
                 elif ev == "error":
                     await self.emit("error", str(msg.get("message") or msg.get("data")))
-            if not self.closing:
+            if not self.closing and not self._lost_reported:
+                self._lost_reported = True
                 log.warning("sarvam stt stream closed by server")
                 await self.emit("error", "Sarvam STT stream closed")
         except asyncio.CancelledError:
             raise
         except Exception as e:  # connection dropped -> session falls back
-            if not self.closing:
+            if not self.closing and not self._lost_reported:
+                self._lost_reported = True
                 log.warning("sarvam stt reader stopped: %s", e)
                 await self.emit("error", f"Sarvam STT disconnected: {e}")
 
@@ -131,8 +134,23 @@ class SarvamSTT(STTProvider):
                 payload = {"audio": {"data": b64, "sample_rate": "16000", "encoding": "audio/wav"}}
             else:
                 payload = {"event": "audio_input", "audio": b64}
-            await self.ws.send(json.dumps(payload))
+            try:
+                await self.ws.send(json.dumps(payload))
+            except Exception as e:  # stream dropped (credits exhausted, network): stop sending, session falls back
+                await self._lost(e)
+                return
             self.last_sent = asyncio.get_running_loop().time()
+
+    async def _lost(self, e: Exception) -> None:
+        """The stream is gone. Drop further audio and report it once (the reader may already have), so the session
+        switches the browser to its own speech recognition instead of the interview failing."""
+        self.ws = None
+        self.buf.clear()
+        if self.closing or self._lost_reported:
+            return
+        self._lost_reported = True
+        log.warning("sarvam stt stream lost while sending: %s", type(e).__name__)
+        await self.emit("error", f"Sarvam STT disconnected: {type(e).__name__}")
 
     async def stop(self) -> None:
         """Close the stream. May be called from inside our own reader task (a language switch is detected while

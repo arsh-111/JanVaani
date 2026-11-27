@@ -486,7 +486,13 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
             if msg.get("bytes") is not None:
                 if stt.accepts_audio:
                     meter.add_audio(len(msg["bytes"]))
-                    await stt.send_audio(msg["bytes"])
+                    try:
+                        await stt.send_audio(msg["bytes"])
+                    except Exception as e:  # a provider failure must never end the interview
+                        if not getattr(sess, "_stt_failed", False):
+                            log.warning("stt send failed (%s); switching the browser to its own recognition",
+                                        type(e).__name__)
+                            await sess.on_stt({"kind": "error", "text": type(e).__name__, "provider": stt.name})
                 continue
             data = json.loads(msg.get("text") or "{}")
             kind = data.get("type")
