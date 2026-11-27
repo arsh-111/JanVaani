@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from . import providers, scoring
+from . import audiogate, providers, scoring
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
 from .db import (AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
@@ -412,7 +412,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
     sess = InterviewSession(record_id, user, emit, stt, providers.make_llm(), lang, conv, mode)
     SESSIONS[record_id] = sess
     await emit({"type": "session", "record_id": record_id, "stt": status, "llm": providers.llm_status(),
-                "tts": providers.tts_status(), "mock": settings.mock})
+                "tts": providers.tts_status(), "mock": settings.mock, "audio_gate": audiogate.config()})
     if status["warning"]:
         await emit({"type": "provider_warning", "message": status["warning"]})
     try:
@@ -425,6 +425,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
         sess.stt = stt
         await stt.start(sess.stt_language(), sess.on_stt)
     await sess.start()
+    meter = audiogate.Meter(record_id)
 
     try:
         while True:
@@ -434,6 +435,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
                 break
             if msg.get("bytes") is not None:
                 if stt.accepts_audio:
+                    meter.add_audio(len(msg["bytes"]))
                     await stt.send_audio(msg["bytes"])
                 continue
             data = json.loads(msg.get("text") or "{}")
@@ -462,12 +464,15 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
                 await sess.finish()
             elif kind == "ping":
                 await emit({"type": "pong"})
+            elif kind == "audio_meter":  # seconds captured vs sent by the browser's silence filter (no content)
+                meter.add_report(data)
     except WebSocketDisconnect:
         pass
     except Exception as e:
         log.exception("session error")
         await emit({"type": "error", "message": f"Session error: {type(e).__name__}"})
     finally:
+        meter.log()
         await sess.stt.stop()
         sess.save()
         with get_db() as db:

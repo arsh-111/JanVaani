@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api, ApiError, auth, pdfUrl, wsUrl, type User } from "./lib/api";
 import { LevelMonitor, startMic, type MicHandle } from "./lib/audio";
+import { SpeechGate, type GateOptions } from "./lib/vad";
 import { langName, t, type Lang } from "./lib/i18n";
 import { offline, syncOffline } from "./lib/offline";
 import { initialState, progressText, reducer, type ConvMode, type InterviewMode, type Texts } from "./lib/sessionMachine";
@@ -46,6 +47,8 @@ export default function App() {
 
   const ws = useRef<WebSocket | null>(null);
   const mic = useRef<MicHandle | null>(null);
+  const gateCfg = useRef<{ enabled: boolean; options: Partial<GateOptions> } | null>(null);
+  const meterTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const browserStt = useRef<{ stop(): void; pause(p: boolean): void } | null>(null);
   const speakingRef = useRef(false);
   const stateRef = useRef(s);
@@ -106,6 +109,7 @@ export default function App() {
   }, [send]);
 
   const stopAudio = () => {
+    if (meterTimer.current) { clearInterval(meterTimer.current); meterTimer.current = null; }
     mic.current?.stop(); mic.current = null;
     browserStt.current?.stop(); browserStt.current = null;
     stopSpeaking();
@@ -115,6 +119,18 @@ export default function App() {
     stopAudio();
     sttModeRef.current = active;
     if (active === "mock") return;
+    // Silence filter (server switch STT_SEND_SILENCE_FILTER): only audio around speech goes to the STT provider.
+    const cfg = gateCfg.current;
+    const gate = active !== "browser" && cfg?.enabled ? new SpeechGate(cfg.options) : null;
+    if (gate) {
+      let reported = { captured: 0, sent: 0 }; // metering only: seconds, never audio or text
+      meterTimer.current = setInterval(() => {
+        const d = { captured_ms: gate.capturedMs - reported.captured, sent_ms: Math.round(gate.sentMs - reported.sent) };
+        if (d.captured_ms <= 0) return;
+        reported = { captured: gate.capturedMs, sent: gate.sentMs };
+        send({ type: "audio_meter", ...d });
+      }, 15000);
+    }
     const monitor = new LevelMonitor({
       onSpeechEnd: () => send({ type: "speech_end" }),
       onSilence: () => {
@@ -141,11 +157,14 @@ export default function App() {
     try {
       mic.current = await startMic({
         onLevel: (rms) => monitor.feed(rms),
-        onChunk: (pcm) => {
-          if (active === "browser" || speakingRef.current) return; // browser STT reads the mic itself
-          const sock = ws.current;
-          if (sock && sock.readyState === WebSocket.OPEN) sock.send(pcm);
-          else if (stateRef.current.recordId) void offline.saveAudio(stateRef.current.recordId, pcm);
+        onChunk: (pcm, rms) => {
+          if (active === "browser") return; // browser STT reads the mic itself
+          if (speakingRef.current) { gate?.mute(); return; } // never send (or pre-roll) Janwani's own voice
+          for (const c of gate ? gate.push(pcm, rms) : [pcm]) {
+            const sock = ws.current;
+            if (sock && sock.readyState === WebSocket.OPEN) sock.send(c);
+            else if (stateRef.current.recordId) void offline.saveAudio(stateRef.current.recordId, c);
+          }
         },
       });
     } catch {
@@ -162,7 +181,11 @@ export default function App() {
     sock.onmessage = (m) => {
       const ev = JSON.parse(m.data);
       dispatch({ type: "server", event: ev });
-      if (ev.type === "session") void openAudio(ev.stt?.active ?? "mock");
+      if (ev.type === "session") {
+        const g = ev.audio_gate;
+        gateCfg.current = g ? { enabled: !!g.enabled, options: { preRollMs: g.pre_roll_ms, hangoverMs: g.hangover_ms, tailMs: g.tail_ms } } : null;
+        void openAudio(ev.stt?.active ?? "mock");
+      }
       if (ev.type === "stt_error" && ev.fallback === "browser") void openAudio("browser");
       // Janwani only speaks when it is the interviewer (auto mode). In Listen mode problems are silent hints.
       if ((ev.type === "reask" || ev.type === "manual_entry") && !ev.silent) void say(ev.text, ev.lang);

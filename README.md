@@ -31,6 +31,7 @@ The microphone needs **HTTPS or localhost**.
 | `STT_PROVIDER` | `mock` | `sarvam` \| `wispr` \| `browser` \| `mock` |
 | `TTS_PROVIDER` | `browser` | `browser` (speechSynthesis) \| `sarvam` (bulbul:v3, through `/api/tts`) |
 | `SARVAM_TTS_SPEAKER_MR` / `_HI` / `_EN` | *(unset)* | Optional Sarvam voice per language; unset = Sarvam's default bulbul:v3 voice. `SARVAM_TTS_PACE_<LANG>` and `SARVAM_TTS_TEMPERATURE` are optional too |
+| `STT_SEND_SILENCE_FILTER` | `true` | Send mic audio to STT only around speech (adaptive-threshold gate in the browser). Pauses are not streamed; Sarvam bills per second received. `false` = stream everything, as before. Timings: `STT_PRE_ROLL_MS` (400, audio before speech is sent first), `STT_HANGOVER_MS` (1000, kept ≥ `SARVAM_SILENCE_MS`+200 so Sarvam still hears the silence that ends an utterance), `STT_TAIL_SILENCE_MS` (300), `STT_KEEPALIVE_S` (20, ping Sarvam during pauses; it drops a stream after 60 s without audio). Each interview logs `stt audio captured_s / sent_s / saved_pct` (seconds only) |
 | `SARVAM_API_KEY` | – | Sarvam STT (realtime WS, `saaras:v4`) and TTS |
 | `SARVAM_STT_MODEL` / `SARVAM_STT_MODE` | `saaras:v4` / `codemix` | Override if the Sarvam docs change |
 | `WISPR_API_KEY` | – | Optional Wispr Flow adapter (experimental, exclusive access) |

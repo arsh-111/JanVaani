@@ -41,6 +41,8 @@ class SarvamSTT(STTProvider):
         self.buf = bytearray()
         self.reader: asyncio.Task | None = None
         self.closing = False  # we closed the stream on purpose (language switch / end of session)
+        self.last_sent = 0.0  # monotonic time of the last message to Sarvam (keep-alive)
+        self.keepalive: asyncio.Task | None = None
 
     async def start(self, lang: str, on_event) -> None:
         await super().start(lang, on_event)
@@ -59,6 +61,28 @@ class SarvamSTT(STTProvider):
                                            additional_headers={"api-subscription-key": self.api_key},
                                            open_timeout=8)
         self.reader = asyncio.create_task(self._read())
+        self.last_sent = asyncio.get_running_loop().time()
+        from .. import audiogate
+
+        if audiogate.enabled():  # silence is no longer streamed: keep the connection alive during long pauses
+            self.keepalive = asyncio.create_task(self._keepalive(audiogate.keepalive_s()))
+
+    async def _keepalive(self, every: float) -> None:
+        """Sarvam closes the stream after 60 s without audio; ping when nothing was sent for `every` seconds."""
+        loop = asyncio.get_running_loop()
+        try:
+            while self.ws is not None and not self.closing:
+                await asyncio.sleep(max(0.5, every - (loop.time() - self.last_sent)))
+                ws = self.ws
+                if ws is None or self.closing:
+                    return
+                if loop.time() - self.last_sent >= every:
+                    await ws.send(json.dumps({"event": "ping"}))
+                    self.last_sent = loop.time()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # the reader reports a dropped connection; nothing else to do here
+            log.debug("sarvam keep-alive stopped: %s", e)
 
     async def _read(self) -> None:
         try:
@@ -75,6 +99,8 @@ class SarvamSTT(STTProvider):
                     await self.emit("speech_start")
                 elif ev == "vad.speech_end":
                     await self.emit("speech_end")
+                elif ev == "session.end":  # server-authoritative billed audio for this stream
+                    log.info("sarvam stt session.end billed_audio_s=%s", msg.get("audio_duration_s"))
                 elif ev == "data":  # legacy
                     text = (msg.get("data") or {}).get("transcript", "")
                     if text:
@@ -106,11 +132,14 @@ class SarvamSTT(STTProvider):
             else:
                 payload = {"event": "audio_input", "audio": b64}
             await self.ws.send(json.dumps(payload))
+            self.last_sent = asyncio.get_running_loop().time()
 
     async def stop(self) -> None:
         """Close the stream. May be called from inside our own reader task (a language switch is detected while
         handling a transcript), so never cancel the current task: closing the socket ends the read loop."""
         self.closing = True
+        if self.keepalive and self.keepalive is not asyncio.current_task():
+            self.keepalive.cancel()
         ws, self.ws = self.ws, None
         if ws:
             try:

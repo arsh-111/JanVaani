@@ -1,6 +1,6 @@
 // Mic capture: AudioWorklet -> 16 kHz 16-bit mono PCM chunks (binary) + RMS level for noise/silence detection.
 export interface MicHandle { stop(): void }
-export interface MicCallbacks { onChunk(pcm: ArrayBuffer): void; onLevel(rms: number): void }
+export interface MicCallbacks { onChunk(pcm: ArrayBuffer, rms: number): void; onLevel(rms: number): void }
 
 export async function startMic(cb: MicCallbacks): Promise<MicHandle> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("no-media-devices");
@@ -14,7 +14,7 @@ export async function startMic(cb: MicCallbacks): Promise<MicHandle> {
   const node = new AudioWorkletNode(ctx, "pcm-worklet");
   node.port.onmessage = (e: MessageEvent<{ pcm: ArrayBuffer; rms: number }>) => {
     cb.onLevel(e.data.rms);
-    cb.onChunk(e.data.pcm);
+    cb.onChunk(e.data.pcm, e.data.rms);
   };
   src.connect(node);
   return {
