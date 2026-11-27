@@ -238,6 +238,10 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 | GET | `/api/forms/official` | Questions, options, scores and pages read from the official PDF |
 | POST/DELETE | `/api/forms/official` | Upload an official PDF (raw `application/pdf` body, supervisor) / revert to bundled |
 | GET | `/api/forms/official/{template,sample,overlay,grid}.pdf` | The PDF, a synthetic sample fill, the alignment overlay, the coordinate grid |
+| POST | `/api/records/{id}/review` | Supervisor: `{field_id, action: confirm|correct, value}` on an answer that needs a look (also after submit); audited, correction logged |
+| GET | `/api/records?view=review|all|drafts` | Records with a `to_review` count; abandoned drafts (in progress > 24 h) only under `drafts` |
+| GET | `/api/records/{id}/pages`, `/api/records/{id}/pages/{n}.png` | Filled form pages as images (phones without an inline PDF viewer) |
+| GET | `/api/status/speech` | Supervisor: speech recognition / spoken questions state (`ok`, `out_of_credits`, `key_rejected`, `unavailable`, …) |
 | GET | `/api/form`, `/api/health`, `/api/i18n/{lang}`, `/api/mock/fixtures`, `/api/tts` (login required; cached question audio with `ETag`), `/api/audit`, `/api/records?flagged=1` | |
 
 **WebSocket events:** `session`, `state`, `question`, `partial_transcript`, `final_transcript`, `answer_extracted`, `validation_failed`, `reask`, `manual_entry`, `noise`, `progress`, `pdf_updated`, `done`, `stt_error`, `provider_warning`.
@@ -294,6 +298,14 @@ The LLM call sends the `server-side-fallback` beta header with `fallbacks: "defa
 **Live-verified:** the Sarvam realtime endpoint was contacted with a deliberately invalid key, and it returned the documented `{"event":"error"}` message and a 1003 close. Janwani then switched to browser STT.
 
 **Not verified:** Sarvam and Wispr with *valid* keys, and the Claude LLM path. No keys were available, so these adapters follow the docs but have not been exercised end to end.
+
+## In the field
+
+* **Stop** asks once: *Review now* marks every unanswered question for review and opens the review (submit still needs the required answers; fill them in with *Modify*), or *Continue interview*.
+* **Names** are stored without the sentence around them ("माझं पूर्ण नाव … आहे" → the name); greetings and questions are never taken as a name; odd leftovers are marked *needs a look*.
+* **Remaining questions** are grouped under the form's translated section titles with per-section progress and a search box.
+* **Supervisor review queue:** *Needs review / All / Abandoned drafts*, each unsure answer with what was heard, *Confirm* or *Correct*, plus a speech-service status card (e.g. *Out of credits*).
+* **Phones:** installable app (manifest + service worker caching only the app shell, never `/api` or `/ws`; opens without signal), the screen stays on while recording, and phones without an inline PDF viewer (Android Chrome) see the form as page images.
 
 ## Tests
 
