@@ -2,11 +2,29 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import type { Plugin } from "vite";
+import { themeInitScript } from "./src/lib/themeConfig";
+
+/** Serves (dev) and emits (build) /theme-init.js from the same constants the app uses. */
+function themeInit(): Plugin {
+  return {
+    name: "janwani-theme-init",
+    configureServer(server) {
+      server.middlewares.use("/theme-init.js", (_req, res) => {
+        res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+        res.end(themeInitScript());
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "theme-init.js", source: themeInitScript() });
+    },
+  };
+}
 
 const backend = process.env.BACKEND_URL || "http://localhost:8000";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), themeInit()],
   server: {
     port: 5173,
     host: true,

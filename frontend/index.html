@@ -3,8 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="color-scheme" content="only light" />
-    <meta name="theme-color" content="#eaf6ff" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#eef6ff" />
+    <!-- Sets data-theme (day/night, IST-based auto) before first paint. A blocking same-origin file rather than an
+         inline script because the CSP is script-src 'self'. Generated from src/lib/themeConfig.ts (vite.config.ts). -->
+    <script src="/theme-init.js"></script>
     <link rel="icon" href="/logo.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon-192.png" />

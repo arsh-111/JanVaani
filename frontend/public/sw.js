@@ -1,8 +1,8 @@
 // Janwani service worker: lets the installed app open without signal. Caches the app itself (page, scripts,
 // styles, fonts, icons) only. Interview data (/api, /ws) is never cached here; offline answers already go to
 // IndexedDB and sync when the network is back.
-const CACHE = "janwani-shell-v1";
-const SHELL = ["/", "/index.html", "/logo.svg", "/manifest.webmanifest", "/pcm-worklet.js", "/icon-192.png"];
+const CACHE = "janwani-shell-v2";
+const SHELL = ["/", "/index.html", "/logo.svg", "/manifest.webmanifest", "/pcm-worklet.js", "/theme-init.js", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));

@@ -21,6 +21,7 @@ import { ReviewModal } from "./components/ReviewModal";
 import { Settings } from "./components/Settings";
 import { StopDialog } from "./components/StopDialog";
 import { Supervisor } from "./components/Supervisor";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { Mark, Welcome } from "./components/Welcome";
 
 interface Health { tts: { active: string } }
@@ -347,10 +348,12 @@ export default function App() {
       <header className="sticky top-0 z-30 bg-bg/90 backdrop-blur">
         <div className={`mx-auto flex ${width} items-center gap-3 px-4 py-3`}>
           <Mark />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 max-[419px]:sr-only">
             <h1 className="jw-serif truncate text-xl font-bold leading-tight">Janwani <span className="font-medium text-muted">· जनवाणी</span></h1>
             <p className="text-[11px] text-muted">CBAC · NCD &amp; TB</p>
           </div>
+          <div className="flex-1 min-[420px]:hidden" aria-hidden="true" />
+          <ThemeToggle lang={lang} />
           <button type="button" onClick={() => setShowSettings(true)} aria-label={t(lang, "settings")} title={t(lang, "settings")} data-testid="settings-open"
             className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-[1.5px] border-line bg-surface text-ink hover:border-primary-soft">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -586,7 +589,7 @@ function RoundButton({ onClick, label, icon, testId, live = false, title, disabl
 }) {
   return (
     <button type="button" onClick={onClick} data-testid={testId} title={title} aria-label={title ? `${label}: ${title}` : label} disabled={disabled}
-      className={`jw-ring flex h-[124px] w-[124px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-full bg-primary px-2 font-semibold text-white transition hover:bg-primary-dark active:scale-95 disabled:opacity-70 ${live ? "jw-live" : ""}`}>
+      className={`jw-ring flex h-[124px] w-[124px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-full bg-primary px-2 font-semibold text-on-primary transition hover:bg-primary-dark active:scale-95 disabled:opacity-70 ${live ? "jw-live" : ""}`}>
       {icon === "mic" ? (
         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
       ) : (
@@ -598,5 +601,5 @@ function RoundButton({ onClick, label, icon, testId, live = false, title, disabl
 }
 
 function Tick() {
-  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-4xl text-white" aria-hidden="true">✓</div>;
+  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-4xl text-on-primary" aria-hidden="true">✓</div>;
 }
