@@ -4,6 +4,8 @@ Janwani is a voice assistant that helps ASHA workers fill the **Community Based 
 
 > Janwani **assists**; the ASHA worker confirms every value. It does **not** diagnose or decide eligibility. It is **not** integrated with any government system. The demo uses synthetic data only.
 
+**Deploying** (Railway or any server with Docker): see [DEPLOY.md](DEPLOY.md).
+
 ## Quick start (no API keys needed)
 
 ```bash
