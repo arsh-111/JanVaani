@@ -131,7 +131,10 @@ class InterviewSession:
             rec.flags = list(self.flags)
             rec.state = {"pointer": self.pointer, "phase": self.phase, "conv_mode": self.conv_mode, "mode": self.mode}
             rec.language = self.lang
-            rec.status = "review" if self.phase == "review" else rec.status
+            if self.phase == "review":
+                rec.status = "review"
+            elif rec.status == "review":  # resumed after Stop / review: in progress again
+                rec.status = "in_progress"
             db.commit()
 
     def m(self, fid: str) -> dict[str, Any]:
@@ -654,6 +657,7 @@ class InterviewSession:
                     self.flag("needs_review")
                 else:
                     self.m(fid)["status"] = "skipped"
+                self.m(fid)["stopped"] = True  # parked by Stop: resume() asks it again
             await self.emit(self.progress())
         issues = validate_record(self.answers)
         # Re-ask fields that can still be re-asked; others go to review with their issue shown.
@@ -674,6 +678,35 @@ class InterviewSession:
                          "answers": self.public_answers(), "field_meta": self.meta,
                          "score": scoring.compute(self.answers), "warnings": [w.model_dump() for w in warnings_for(self.answers)],
                          "flags": self.flags})
+
+    def reopen(self) -> bool:
+        """Undo "Review now" so the interview continues where it stopped. Reloads the record first: answers corrected
+        in the review screen are kept (and not overwritten by this session's older copy). Only the questions Stop
+        parked go back to unanswered; real review cases stay. False when there is nothing to resume (not in review,
+        or already submitted)."""
+        self._load()
+        with get_db() as db:
+            rec = db.get(Record, self.record_id)
+            if rec is None or rec.locked or self.phase != "review":
+                return False
+        for meta in self.meta.values():
+            if meta.pop("stopped", False) and meta.get("status") in ("needs_review", "skipped"):
+                meta["status"] = "pending"
+        if "needs_review" in self.flags and not any(m.get("status") == "needs_review" for m in self.meta.values()):
+            self.flags.remove("needs_review")
+        self.phase = "asking"
+        self.pointer = None
+        self.save()
+        return True
+
+    async def resume(self) -> bool:
+        """Resume after Stop / review: reopen, tell the browser, then continue with the next open question."""
+        if not self.reopen():
+            await self.emit({"type": "error", "message": "This interview cannot be resumed"})
+            return False
+        await log_event(self.user.id, self.record_id, "interview_resumed")
+        await self.emit({"type": "resumed"})
+        return True
 
     async def set_conv_mode(self, mode: str) -> None:
         """Conversation language chosen by the ASHA: 'auto' (follow the respondent) or a fixed mr/hi/en."""

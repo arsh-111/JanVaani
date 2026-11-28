@@ -700,7 +700,7 @@ def audit_list(user: User = Depends(require_role("supervisor"))) -> list[dict[st
 # ------------------------------------------------------------------ websocket
 @app.websocket("/ws/session/{record_id}")
 async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str = "mr", conv: str = "auto",
-                     mode: str = "manual") -> None:
+                     mode: str = "manual", resume: str = "") -> None:
     await ws.accept()
     if not token:  # the browser authenticates with a first {"type": "auth"} message: no token in URLs or logs
         try:
@@ -752,6 +752,8 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
         stt = providers.make_stt("browser")
         sess.stt = stt
         await stt.start(sess.stt_language(), sess.on_stt)
+    if resume == "1":  # reconnecting to continue an interview that was stopped for review
+        await sess.resume()
     await sess.start()
     meter = audiogate.Meter(record_id)
 
@@ -794,6 +796,9 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
                 await sess.set_interview_mode(data.get("mode", "manual"))
             elif kind == "relabel":  # ASHA corrects who said an utterance
                 await sess.relabel(int(data["transcript_id"]), data.get("speaker", "family"))
+            elif kind == "resume":  # Resume after Stop / review: continue where the interview stopped
+                if await sess.resume():
+                    await sess.start()
             elif kind == "finish":  # Stop: {"force": true} = "Review now" (mark unanswered for review, no re-asks)
                 await sess.finish(force=bool(data.get("force")))
             elif kind == "ping":
