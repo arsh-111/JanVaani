@@ -1,5 +1,29 @@
 @import "tailwindcss";
 
+/* Light-blue palette: defined once here, used everywhere through the Tailwind tokens below
+   (bg-bg, bg-primary, text-primary-dark, border-line, bg-soft, text-ink, text-muted, bg-surface, ...).
+   --primary is a shade darker than the brief's #1F7FCB so white text on it passes WCAG AA (4.77:1 vs 4.24:1);
+   white text never sits on --primary-soft (3.47:1), only icons and illustration shapes do. */
+:root {
+  --bg: #eaf6ff;            /* page background */
+  --primary: #1c76c0;       /* buttons, selected chips, the white-text speech bubble */
+  --primary-soft: #2b8fdb;  /* logo tile, illustration clothing, accents without text */
+  --primary-dark: #1769ac;  /* hover / pressed, and blue text (5.2:1 on --bg) */
+  --soft: #d3eafb;          /* circle behind the characters, subtle fills */
+  --line: #9fd0f3;          /* outline buttons, chip and card borders */
+  --ink: #0e3a5f;           /* headings and text */
+  --muted: #3f6a8c;         /* subtext, disclaimer (5.2:1 on --bg) */
+  --surface: #ffffff;       /* cards, chips, white speech bubble */
+}
+@theme inline {
+  --color-bg: var(--bg);
+  --color-primary: var(--primary);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-dark: var(--primary-dark);
+  --color-soft: var(--soft);
+  --color-surface: var(--surface);
+}
+
 /* "Mitti" theme: light only. Tokens become Tailwind utilities: bg-sand, text-ink, border-line, bg-terra, ... */
 @theme {
   --color-sand: #f6ebdd;      /* page background */
