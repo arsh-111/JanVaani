@@ -1,0 +1,30 @@
+/* Landing scene motion: transform and opacity only (cheap on low-end phones). Paused while the tab is hidden
+   (ThemeProvider sets <html data-tab-hidden>) and off entirely for reduced-motion users. */
+@keyframes sc-drift { from { transform: translateX(-220px); } to { transform: translateX(1180px); } }
+@keyframes sc-twinkle { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+@keyframes sc-smoke { 0% { transform: translate(0, 0); opacity: 0.55; } 50% { transform: translate(30px, -24px); opacity: 0.25; } 100% { transform: translate(0, 0); opacity: 0.55; } }
+@keyframes sc-ring { 0% { transform: scale(0.6); opacity: 0.7; } 100% { transform: scale(2); opacity: 0; } }
+@keyframes sc-wave { 0%, 100% { transform: scaleY(0.35); } 50% { transform: scaleY(1); } }
+/* road dashes: two interleaved sets fade in turn, so the markings appear to move along the road */
+@keyframes sc-dash { 0%, 100% { opacity: 1; } 50% { opacity: 0.1; } }
+
+.jw-scene .sc-drift { animation: sc-drift 45s linear infinite; }
+.jw-scene .sc-star { animation: sc-twinkle 3s ease-in-out infinite; }
+.jw-scene .sc-smoke { animation: sc-smoke 6s ease-in-out infinite; }
+.jw-scene .sc-ring { transform-origin: center; transform-box: fill-box; animation: sc-ring 2.2s ease-out infinite; }
+.jw-scene .sc-wave { transform-origin: center; transform-box: fill-box; animation: sc-wave 1s ease-in-out infinite; }
+.jw-scene .sc-dash { animation: sc-dash 1.6s ease-in-out infinite; }
+.jw-scene .sc-dash-b { animation-delay: -0.8s; }
+
+/* sun / moon / stars cross-fade with the theme */
+.jw-scene .sc-sun { opacity: var(--sc-sun-op); }
+.jw-scene .sc-moon { opacity: var(--sc-moon-op); }
+.jw-scene .sc-stars { opacity: var(--sc-star-op); }
+.jw-scene .sc-sun, .jw-scene .sc-moon, .jw-scene .sc-stars { transition: opacity 0.3s ease; }
+
+:root[data-tab-hidden] .jw-scene *,
+:root[data-tab-hidden] .jw-scene { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .jw-scene, .jw-scene * { animation: none !important; transition: none !important; }
+}
