@@ -26,23 +26,23 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
   const mixedRaw = fieldId && fixtures?.mixed ? fixtures.mixed[fieldId] : undefined;
   const mixed = Array.isArray(mixedRaw) ? mixedRaw : [];
   const other = LANGS.filter((l) => l.code !== convLang).flatMap((l) => (byLang[l.code] ?? []).map((s) => ({ s, tag: l.code.toUpperCase() })));
-  const chip = "min-h-11 rounded-full border-[1.5px] bg-card px-4 text-left text-[15px] hover:border-clay disabled:opacity-40";
+  const chip = "min-h-11 rounded-full border-[1.5px] bg-surface px-4 text-left text-[15px] hover:border-primary-soft disabled:opacity-40";
   return (
-    <div className="rounded-2xl border-[1.5px] border-dashed border-clay bg-card/60 p-3">
+    <div className="rounded-2xl border-[1.5px] border-dashed border-line bg-surface/60 p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="jw-label">{ashaLines ? "🎭 Mock" : t(lang, "pickUtterance")}</span>
         <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
-          <input type="checkbox" className="h-5 w-5 accent-[#c8553d]" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
+          <input type="checkbox" className="h-5 w-5 accent-primary" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
           {t(lang, "autoplay")}
         </label>
       </div>
       {ashaLines && ashaLines.length > 0 && (
         <>
-          <div className="jw-label mb-1 text-terra-dark">{t(lang, "ashaSays")}</div>
+          <div className="jw-label mb-1 text-primary-dark">{t(lang, "ashaSays")}</div>
           <div className="mb-2 flex flex-wrap gap-2">
             {ashaLines.map((s) => (
               <button key={"asha" + s} type="button" data-testid="asha-chip" disabled={disabled} onClick={() => onSay(s)}
-                className={`${chip} border-clay text-terra-dark`}>🗨 {s}</button>
+                className={`${chip} border-line text-primary-dark`}>🗨 {s}</button>
             ))}
           </div>
         </>
@@ -60,7 +60,7 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
       </div>
       {(other.length > 0 || mixed.length > 0) && (
         <div className="mb-2">
-          <button type="button" onClick={() => setShowOther(!showOther)} className="min-h-11 text-sm font-semibold text-terra-dark" aria-expanded={showOther}>
+          <button type="button" onClick={() => setShowOther(!showOther)} className="min-h-11 text-sm font-semibold text-primary-dark" aria-expanded={showOther}>
             {showOther ? "▾" : "▸"} {t(lang, "otherLangs")}
           </button>
           {showOther && (
@@ -71,7 +71,7 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
               ))}
               {mixed.map((s) => (
                 <button key={"mix" + s} type="button" data-testid="mixed-chip" disabled={disabled} onClick={() => onSay(s)}
-                  className={`${chip} border-clay text-ink`}><b className="mr-1 text-[10px]">MIX</b>{s}</button>
+                  className={`${chip} border-line text-ink`}><b className="mr-1 text-[10px]">MIX</b>{s}</button>
               ))}
             </div>
           )}

@@ -3,8 +3,8 @@ import { badgeFor, type Message, type Texts } from "../lib/sessionMachine";
 import { t, type Lang } from "../lib/i18n";
 
 const STYLE: Record<string, string> = {
-  asha: "bg-card border-line self-start rounded-[18px_18px_18px_4px]",
-  family: "bg-[#fbe9dc] border-clay/60 self-end rounded-[18px_18px_4px_18px]",
+  asha: "bg-surface border-line self-start rounded-[18px_18px_18px_4px]",
+  family: "bg-soft border-line self-end rounded-[18px_18px_4px_18px]",
   janwani: "bg-rv/50 border-rv self-start rounded-[18px_18px_18px_4px]",
   filler: "bg-transparent border-transparent self-center",
 };
@@ -23,7 +23,7 @@ export function LangTag({ tag, mixed }: { tag?: string; mixed?: boolean }) {
   if (!tag || tag === "?") return null;
   return (
     <span data-testid="lang-tag" title={mixed ? "code-mixed" : "detected language"}
-      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${mixed ? "bg-clay/40 text-ink" : "bg-line text-ink"}`}>
+      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${mixed ? "bg-soft text-ink" : "bg-line text-ink"}`}>
       {tag}
     </span>
   );
@@ -57,7 +57,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
               {canFix ? (
                 <button type="button" title={t(lang, "tapToFix")} data-testid="speaker-toggle"
                   onClick={() => onRelabel!(m.tid!, m.speaker === "asha" ? "family" : "asha")}
-                  className={`-my-1 -ml-2 min-h-8 rounded-full px-2 underline decoration-dotted underline-offset-2 hover:bg-sand ${m.speaker === "asha" ? "text-terra-dark" : "text-ink"}`}>
+                  className={`-my-1 -ml-2 min-h-8 rounded-full px-2 underline decoration-dotted underline-offset-2 -bg ${m.speaker === "asha" ? "text-primary-dark" : "text-ink"}`}>
                   {label(m.speaker)} ⇄
                 </button>
               ) : <span>{label(m.speaker)}</span>}
@@ -85,7 +85,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
         );
       })}
       {partial && (
-        <div className="max-w-[85%] self-center rounded-2xl border-[1.5px] border-dashed border-line bg-card/70 px-4 py-2 text-[15px] italic text-muted">
+        <div className="max-w-[85%] self-center rounded-2xl border-[1.5px] border-dashed border-line bg-surface/70 px-4 py-2 text-[15px] italic text-muted">
           <div className="text-[11px] font-semibold uppercase tracking-wide">…</div>
           {partial}
         </div>

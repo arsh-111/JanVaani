@@ -48,9 +48,9 @@ export function LoginDialog({ lang, onDone, onClose, initialMode = "login" }: {
           <button className="jw-btn jw-primary min-h-12 w-full" data-testid="login-submit">{t(lang, "login")}</button>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <button type="button" onClick={() => { setMode("reset"); setNotice(null); }} data-testid="forgot-password"
-              className="min-h-11 font-semibold text-terra-dark">{t(lang, "forgotPassword")}</button>
+              className="min-h-11 font-semibold text-primary-dark">{t(lang, "forgotPassword")}</button>
             <button type="button" onClick={() => { setMode("signup"); setNotice(null); }} data-testid="go-signup"
-              className="min-h-11 font-semibold text-terra-dark">{t(lang, "newAsha")}</button>
+              className="min-h-11 font-semibold text-primary-dark">{t(lang, "newAsha")}</button>
           </div>
           <div className="grid grid-cols-2 gap-2 border-t-[1.5px] border-line pt-3">
             <button type="button" onClick={() => login("asha", "asha123")} className="jw-btn jw-outline px-2 text-sm">{t(lang, "demoAsha")}</button>

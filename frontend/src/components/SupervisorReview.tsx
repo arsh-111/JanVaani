@@ -45,14 +45,14 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
   return (
     <Panel label={t(lang, "reviewBtn")} onClose={onClose} variant="drawer" width="sm:max-w-[680px]" testId="supervisor-review">
       <PanelHeader title={title} onClose={onClose} closeLabel={t(lang, "close")}
-        extra={<a href={pdfUrl(recordId, Date.now(), lang)} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-terra-dark">{t(lang, "open")} ↗</a>} />
+        extra={<a href={pdfUrl(recordId, Date.now(), lang)} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-primary-dark">{t(lang, "open")} ↗</a>} />
       <div className="flex flex-col gap-3 overflow-y-auto px-5 py-4">
         {!rec ? <p className="text-muted">…</p> : (
           <>
             {open.length === 0 && <p className="rounded-2xl bg-ok px-4 py-3 text-ok-ink" data-testid="all-reviewed">✓ {t(lang, "allReviewed")}</p>}
             {error && <p className="rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
             {open.map((it) => (
-              <div key={it.field_id} className="rounded-2xl border-[1.5px] border-line bg-card p-4" data-testid="review-item">
+              <div key={it.field_id} className="rounded-2xl border-[1.5px] border-line bg-surface p-4" data-testid="review-item">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-semibold">{it.label}</div>

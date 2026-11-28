@@ -31,7 +31,7 @@ export function RemainingQuestions({ remaining, sections, sectionTitles, lang, o
   if (!remaining.length) return null;
   return (
     <div className="mt-2">
-      <button onClick={() => setOpen(!open)} className="min-h-11 text-sm font-semibold text-terra-dark" aria-expanded={open}>
+      <button onClick={() => setOpen(!open)} className="min-h-11 text-sm font-semibold text-primary-dark" aria-expanded={open}>
         {open ? "▾" : "▸"} {t(lang, "remainingQs", { n: remaining.length })}
       </button>
       {open && (
@@ -47,7 +47,7 @@ export function RemainingQuestions({ remaining, sections, sectionTitles, lang, o
               <div className="flex flex-wrap gap-1.5">
                 {g.items.map((r) => (
                   <button key={r.field_id} onClick={() => onPick(r.field_id)} data-testid="remaining-item"
-                    className="min-h-10 rounded-full border-[1.5px] border-line bg-card px-3 text-left text-xs hover:border-clay">
+                    className="min-h-10 rounded-full border-[1.5px] border-line bg-surface px-3 text-left text-xs hover:border-primary-soft">
                     {r.labels[lang] ?? r.labels.en ?? r.field_id}
                   </button>
                 ))}

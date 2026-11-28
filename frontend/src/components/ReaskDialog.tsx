@@ -31,7 +31,7 @@ export function ReaskDialog({ reask, manual, question, lang, speaking, onSpeak, 
         </div>
         <div className="mt-3 flex items-start gap-3">
           <button type="button" onClick={() => onSpeak(sayText, sayLang)} aria-label="speak"
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[1.5px] border-line bg-sand text-terra-dark hover:border-clay ${speaking ? "ring-4 ring-clay" : ""}`}>
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[1.5px] border-line -bg text-primary-dark hover:border-primary-soft ${speaking ? "ring-4 ring-line" : ""}`}>
             <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
           </button>
           <div>
@@ -44,8 +44,8 @@ export function ReaskDialog({ reask, manual, question, lang, speaking, onSpeak, 
         {!typing && !manual && (
           <div className="mt-5 flex flex-col items-center gap-2">
             <span className="relative flex h-16 w-16">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-clay opacity-60" />
-              <span className="relative inline-flex h-16 w-16 items-center justify-center rounded-full bg-terra text-white">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-soft opacity-60" />
+              <span className="relative inline-flex h-16 w-16 items-center justify-center rounded-full bg-primary text-white">
                 <svg viewBox="0 0 24 24" className="h-8 w-8" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z" /></svg>
               </span>
             </span>

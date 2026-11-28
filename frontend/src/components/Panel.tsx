@@ -41,11 +41,11 @@ export function Panel({ label, onClose, variant = "center", width = "max-w-md", 
   const drawer = variant === "drawer";
   return (
     <div className={`fixed inset-0 ${z} flex ${drawer ? "items-end justify-center sm:items-stretch sm:justify-end" : "items-center justify-center p-4"}`}>
-      <div className="absolute inset-0 bg-[rgba(74,44,32,.45)]" onClick={() => close.current?.()} aria-hidden="true" data-testid={testId ? `${testId}-backdrop` : undefined} />
+      <div className="absolute inset-0 bg-ink/45" onClick={() => close.current?.()} aria-hidden="true" data-testid={testId ? `${testId}-backdrop` : undefined} />
       <div ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} data-testid={testId}
         className={drawer
-          ? `jw-panel-drawer jw-safe-bottom relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-3xl bg-card shadow-2xl sm:h-full sm:max-h-none sm:rounded-none sm:rounded-l-3xl ${width}`
-          : `jw-panel-center relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl bg-card shadow-2xl ${width}`}>
+          ? `jw-panel-drawer jw-safe-bottom relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-2xl sm:h-full sm:max-h-none sm:rounded-none sm:rounded-l-3xl ${width}`
+          : `jw-panel-center relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl bg-surface shadow-2xl ${width}`}>
         {drawer && <i className="mx-auto mt-2.5 block h-1.5 w-11 shrink-0 rounded-full bg-line sm:hidden" aria-hidden="true" />}
         {children}
       </div>
@@ -61,7 +61,7 @@ export function PanelHeader({ title, onClose, closeLabel, extra }: { title: stri
       {extra}
       {onClose && (
         <button type="button" onClick={onClose} aria-label={closeLabel}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-2xl text-muted hover:bg-sand">×</button>
+          className="flex h-11 w-11 items-center justify-center rounded-full text-2xl text-muted -bg">×</button>
       )}
     </div>
   );

@@ -17,7 +17,7 @@ export function Welcome({ lang, setLang, onLogin }: { lang: Lang; setLang: (l: L
         <div className="flex flex-wrap justify-center gap-2 lg:justify-start" role="radiogroup" aria-label={t(lang, "screenLang")}>
           {LANGS.map((l) => (
             <button key={l.code} type="button" role="radio" aria-checked={lang === l.code} onClick={() => setLang(l.code)} lang={l.code}
-              className={`min-h-11 rounded-full border-[1.5px] px-4 text-sm transition-colors ${lang === l.code ? "border-terra bg-terra text-white" : "border-line bg-transparent text-ink hover:border-clay"}`}>
+              className={`min-h-11 rounded-full border-[1.5px] px-4 text-sm transition-colors ${lang === l.code ? "border-primary bg-primary text-white" : "border-line bg-transparent text-ink hover:border-primary-soft"}`}>
               {l.name}
             </button>
           ))}
@@ -34,7 +34,7 @@ export function Welcome({ lang, setLang, onLogin }: { lang: Lang; setLang: (l: L
 
 export function Mark({ size = 40 }: { size?: number }) {
   return (
-    <span className="grid shrink-0 place-items-center rounded-[11px] bg-terra text-white" style={{ width: size, height: size }} aria-hidden="true">
+    <span className="grid shrink-0 place-items-center rounded-[11px] bg-primary-soft text-white" style={{ width: size, height: size }} aria-hidden="true">
       <svg width={size * 0.6} height={size * 0.6} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
         <rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
       </svg>

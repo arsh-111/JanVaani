@@ -51,7 +51,7 @@ export function Supervisor({ lang }: { lang: Lang }) {
           <div className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border-[1.5px] border-line p-1" role="tablist" data-testid="record-views">
             {(["review", "all", "drafts"] as View[]).map((v) => (
               <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`view-${v}`}
-                className={`min-h-11 rounded-xl px-2 text-sm font-semibold ${view === v ? "bg-terra text-white" : "text-ink hover:bg-sand"}`}>
+                className={`min-h-11 rounded-xl px-2 text-sm font-semibold ${view === v ? "bg-primary text-white" : "text-ink -bg"}`}>
                 {t(lang, v === "review" ? "tabReview" : v === "all" ? "tabAll" : "tabDrafts")}
               </button>
             ))}
@@ -59,7 +59,7 @@ export function Supervisor({ lang }: { lang: Lang }) {
           {rows.length === 0 ? <p className="text-muted">{t(lang, "noRecords")}</p> : (
             <ul className="flex flex-col gap-2">
               {rows.map((r) => (
-                <li key={r.id} className="rounded-2xl border-[1.5px] border-line bg-card p-3" data-testid="record-row">
+                <li key={r.id} className="rounded-2xl border-[1.5px] border-line bg-surface p-3" data-testid="record-row">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <div className="font-semibold">{r.name || "—"} <span className="text-xs font-normal text-muted">#{r.id.slice(0, 8)}</span></div>
@@ -89,7 +89,7 @@ export function Supervisor({ lang }: { lang: Lang }) {
         </div>
         <div className="jw-card p-5">
           <h3 className="jw-serif mb-2 text-lg font-medium">{t(lang, "auditLog")}</h3>
-          <div className="max-h-64 overflow-y-auto rounded-xl border-[1.5px] border-line bg-card text-xs">
+          <div className="max-h-64 overflow-y-auto rounded-xl border-[1.5px] border-line bg-surface text-xs">
             {audit.map((a) => (
               <div key={a.id} className="border-b border-line px-3 py-1.5 last:border-0">
                 <span className="font-mono text-muted">{new Date(a.created_at).toLocaleString()}</span> · {t(lang, "user")} {a.user_id ?? "-"} · <b>{a.action}</b>

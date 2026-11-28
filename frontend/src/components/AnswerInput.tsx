@@ -13,7 +13,7 @@ export function AnswerInput({ fieldType, options, lang, onSubmit, initial }: {
       <div className="flex flex-wrap gap-2">
         {options.map((o) => (
           <button key={o.value} type="button" onClick={() => onSubmit(o.value)}
-            className="jw-btn jw-outline min-h-12 min-w-24 bg-card px-5 text-base">
+            className="jw-btn jw-outline min-h-12 min-w-24 bg-surface px-5 text-base">
             {o.labels?.[lang] ?? o.label}
           </button>
         ))}
@@ -24,8 +24,8 @@ export function AnswerInput({ fieldType, options, lang, onSubmit, initial }: {
     return (
       <div className="flex flex-col gap-2">
         {options.map((o) => (
-          <label key={o.value} className="flex min-h-12 items-center gap-3 rounded-xl border-[1.5px] border-line bg-card px-3 hover:border-clay">
-            <input type="checkbox" className="h-5 w-5 accent-[#c8553d]" checked={multi.includes(o.value)}
+          <label key={o.value} className="flex min-h-12 items-center gap-3 rounded-xl border-[1.5px] border-line bg-surface px-3 hover:border-primary-soft">
+            <input type="checkbox" className="h-5 w-5 accent-primary" checked={multi.includes(o.value)}
               onChange={(e) => setMulti(e.target.checked ? [...multi, o.value] : multi.filter((v) => v !== o.value))} />
             {o.labels?.[lang] ?? o.label}
           </label>

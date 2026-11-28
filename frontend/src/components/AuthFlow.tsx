@@ -82,7 +82,7 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
           <button disabled={busy || code.length !== 6} className="jw-btn jw-primary min-h-12" data-testid="verify-otp">{t(lang, "verifyOtp")}</button>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <button type="button" disabled={busy || wait > 0} onClick={() => void sendOtp()} data-testid="resend-otp"
-              className="min-h-11 font-semibold text-terra-dark disabled:text-muted">
+              className="min-h-11 font-semibold text-primary-dark disabled:text-muted">
               {wait > 0 ? t(lang, "resendIn", { s: wait }) : t(lang, "resendOtp")}
             </button>
             <button type="button" onClick={() => { setStep("email"); setError(null); }} className="min-h-11 text-muted underline underline-offset-4">{t(lang, "changeEmail")}</button>
@@ -108,7 +108,7 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
             <input className="jw-input" type={show ? "text" : "password"} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="auth-confirm" />
           </label>
           <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" className="h-5 w-5 accent-[#c8553d]" checked={show} onChange={(e) => setShow(e.target.checked)} /> {t(lang, "showPassword")}
+            <input type="checkbox" className="h-5 w-5 accent-primary" checked={show} onChange={(e) => setShow(e.target.checked)} /> {t(lang, "showPassword")}
           </label>
           <ul className="grid gap-1 text-sm" data-testid="password-rules" aria-live="polite">
             {([["len", "rule_len"], ["letter", "rule_letter"], ["digit", "rule_digit"], ["common", "rule_common"], ["personal", "rule_personal"], ["match", "rule_match"]] as const).map(([k, label]) => (

@@ -99,11 +99,11 @@ export function OfficialForm({ lang, onChanged }: { lang: Lang; onChanged?: (f: 
       <div className="mt-3 flex flex-wrap gap-2 text-sm">
         {(["template", "sample", "overlay", "grid"] as const).map((k) => (
           <a key={k} href={pdfLink(k, info.version)} target="_blank" rel="noreferrer"
-            className="flex min-h-11 items-center rounded-full border-[1.5px] border-line px-4 font-semibold text-terra-dark hover:border-clay">
+            className="flex min-h-11 items-center rounded-full border-[1.5px] border-line px-4 font-semibold text-primary-dark hover:border-primary-soft">
             {t(lang, k === "template" ? "viewOfficial" : k === "sample" ? "sampleFill" : k)}
           </a>
         ))}
-        <button onClick={() => setOpen(!open)} className="min-h-11 rounded-full border-[1.5px] border-line px-4 font-semibold hover:border-clay" aria-expanded={open}>
+        <button onClick={() => setOpen(!open)} className="min-h-11 rounded-full border-[1.5px] border-line px-4 font-semibold hover:border-primary-soft" aria-expanded={open}>
           {open ? "▾" : "▸"} {info.questions.length}
         </button>
       </div>
@@ -111,14 +111,14 @@ export function OfficialForm({ lang, onChanged }: { lang: Lang; onChanged?: (f: 
         <div className="mt-3 max-h-[28rem] overflow-y-auto rounded-2xl border-[1.5px] border-line" data-testid="question-list">
           {sections.map(([sec, qs]) => (
             <div key={sec}>
-              <div className="jw-label sticky top-0 bg-sand px-3 py-1.5">{sec}</div>
+              <div className="jw-label sticky top-0 -bg px-3 py-1.5">{sec}</div>
               <ol className="divide-y divide-line">
                 {qs.map((q) => (
                   <li key={q.id} className="px-3 py-2 text-sm">
                     <div className="flex flex-wrap items-baseline gap-x-2">
                       <span className="font-semibold">{q.label}</span>
                       <span className="text-xs text-muted">{q.type} · {t(lang, "pageN", { n: q.page })}</span>
-                      {q.applies_if && <span className="jw-tag bg-clay/30 text-ink">{t(lang, "onlyIfFemale")}</span>}
+                      {q.applies_if && <span className="jw-tag bg-soft text-ink">{t(lang, "onlyIfFemale")}</span>}
                       {q.generated && <span className="jw-tag bg-rv text-rv-ink">{t(lang, "newQuestion")}</span>}
                     </div>
                     {q.prompt[lang] && <div className="text-xs text-muted">🗣 {q.prompt[lang]}</div>}

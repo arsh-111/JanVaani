@@ -335,7 +335,7 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-sand text-ink">
+      <div className="min-h-screen -bg text-ink">
         <Welcome lang={lang} setLang={setLang} onLogin={(m = "login") => { setLoginMode(m); setShowLogin(true); }} />
         {showLogin && <LoginDialog lang={lang} initialMode={loginMode} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
       </div>
@@ -343,8 +343,8 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-sand pb-32 text-ink">
-      <header className="sticky top-0 z-30 bg-sand/90 backdrop-blur">
+    <div className="min-h-screen -bg pb-32 text-ink">
+      <header className="sticky top-0 z-30 -bg/90 backdrop-blur">
         <div className={`mx-auto flex ${width} items-center gap-3 px-4 py-3`}>
           <Mark />
           <div className="min-w-0 flex-1">
@@ -352,7 +352,7 @@ export default function App() {
             <p className="text-[11px] text-muted">CBAC · NCD &amp; TB</p>
           </div>
           <button type="button" onClick={() => setShowSettings(true)} aria-label={t(lang, "settings")} title={t(lang, "settings")} data-testid="settings-open"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-[1.5px] border-line bg-card text-ink hover:border-clay">
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-[1.5px] border-line bg-surface text-ink hover:border-primary-soft">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
@@ -369,7 +369,7 @@ export default function App() {
           {[s.banners.error, s.banners.noise, silenceMsg].filter(Boolean).map((b) => (
             <div key={b} className="jw-fade rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink" role="alert">{b}</div>
           ))}
-          {switchMsg && <div className="jw-fade rounded-2xl bg-clay/30 px-4 py-2.5 text-sm font-semibold text-ink" role="status" data-testid="switch-banner">🔄 {switchMsg}</div>}
+          {switchMsg && <div className="jw-fade rounded-2xl bg-soft px-4 py-2.5 text-sm font-semibold text-ink" role="status" data-testid="switch-banner">🔄 {switchMsg}</div>}
           {s.banners.warning && <div className="rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink">⚠ {s.banners.warning}</div>}
 
           {s.phase === "idle" && (
@@ -380,7 +380,7 @@ export default function App() {
               </div>
               <RoundButton onClick={start} testId="start" label={t(lang, "start")} icon="mic" />
               <button type="button" onClick={() => setShowSettings(true)} data-testid="settings-summary"
-                className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm text-muted hover:border-clay hover:text-ink">{summary} ▾</button>
+                className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm text-muted hover:border-primary-soft hover:text-ink">{summary} ▾</button>
             </section>
           )}
 
@@ -403,7 +403,7 @@ export default function App() {
                 {s.question.source === "janwani" ? "🗣 " + t(lang, "janwaniAsks") : s.question.source === "asha" ? "👂 " + t(lang, "ashaAsked") : t(lang, "currentQuestion")}
                 {" · "}{s.question.labels?.[lang] ?? s.question.label} · {sectionTitles[s.question.section]?.[lang] ?? s.question.section}
               </div>
-              <div className="mt-1 text-center text-xs font-semibold text-terra-dark" data-testid="ask-in">
+              <div className="mt-1 text-center text-xs font-semibold text-primary-dark" data-testid="ask-in">
                 {convMode === "auto" ? t(lang, "autoActive", { lang: langName(activeLang) }) : t(lang, "askIn", { lang: langName(activeLang) })}
               </div>
               <div className="jw-serif mt-3 text-center text-[clamp(20px,2.6vw,26px)] font-medium leading-snug" lang={activeLang} data-testid="question-text">{s.question.texts?.[activeLang] ?? s.question.text}</div>
@@ -459,7 +459,7 @@ export default function App() {
           {s.mode === "manual" && !s.question && running && !["review", "submitted", "connecting"].includes(s.phase) && (
             <div className="jw-card jw-fade p-5" data-testid="awaiting">
               <div className="flex items-center gap-2 text-sm font-semibold">
-                <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-clay opacity-75" /><span className="relative inline-flex h-3 w-3 rounded-full bg-terra" /></span>
+                <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-soft opacity-75" /><span className="relative inline-flex h-3 w-3 rounded-full bg-primary" /></span>
                 {t(lang, "waitingAsha")}
               </div>
               {s.unrecognised && (
@@ -518,7 +518,7 @@ export default function App() {
       )}
 
       {!isSupervisor && s.recordId && s.phase !== "submitted" && (
-        <nav className="fixed inset-x-0 bottom-0 z-20 flex justify-center gap-3 bg-gradient-to-t from-sand via-sand/95 to-transparent px-4 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-label={t(lang, "conversation") + " / " + t(lang, "form")}>
+        <nav className="fixed inset-x-0 bottom-0 z-20 flex justify-center gap-3 bg-gradient-to-t -bg -bg/95 to-transparent px-4 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-label={t(lang, "conversation") + " / " + t(lang, "form")}>
           <button type="button" onClick={() => setPanel("conv")} aria-expanded={panel === "conv"} data-testid="conversation-panel-toggle"
             className="jw-btn jw-ghost min-h-12 rounded-full px-5 shadow-sm">
             {t(lang, "conversation")}
@@ -544,7 +544,7 @@ export default function App() {
       {panel === "form" && (
         <Panel label={t(lang, "formPreview")} onClose={() => setPanel(null)} variant="drawer" width="sm:max-w-[min(880px,94vw)]" testId="form-panel">
           <PanelHeader title={t(lang, "formPreview")} onClose={() => setPanel(null)} closeLabel={t(lang, "close")}
-            extra={pdfSrc && <a href={pdfSrc} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-terra-dark underline-offset-4 hover:underline">{t(lang, "open")} ↗</a>} />
+            extra={pdfSrc && <a href={pdfSrc} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-primary-dark underline-offset-4 hover:underline">{t(lang, "open")} ↗</a>} />
           <div className="flex min-h-0 flex-1 flex-col p-3">
             {pdfSrc && !inlinePdf && s.recordId ? <FormPages recordId={s.recordId} version={s.pdfVersion} lang={lang} />
               : pdfSrc ? <iframe title="CBAC PDF preview" src={pdfSrc} className="h-[70vh] w-full flex-1 rounded-xl border-[1.5px] border-line bg-white sm:h-auto" />
@@ -586,7 +586,7 @@ function RoundButton({ onClick, label, icon, testId, live = false, title, disabl
 }) {
   return (
     <button type="button" onClick={onClick} data-testid={testId} title={title} aria-label={title ? `${label}: ${title}` : label} disabled={disabled}
-      className={`jw-ring flex h-[124px] w-[124px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-full bg-terra px-2 font-semibold text-white transition hover:bg-terra-dark active:scale-95 disabled:opacity-70 ${live ? "jw-live" : ""}`}>
+      className={`jw-ring flex h-[124px] w-[124px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-full bg-primary px-2 font-semibold text-white transition hover:bg-primary-dark active:scale-95 disabled:opacity-70 ${live ? "jw-live" : ""}`}>
       {icon === "mic" ? (
         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
       ) : (
@@ -598,5 +598,5 @@ function RoundButton({ onClick, label, icon, testId, live = false, title, disabl
 }
 
 function Tick() {
-  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-terra text-4xl text-white" aria-hidden="true">✓</div>;
+  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-4xl text-white" aria-hidden="true">✓</div>;
 }

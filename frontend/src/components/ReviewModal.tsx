@@ -86,7 +86,7 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
               </div>
             )}
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-card text-left text-[11px] uppercase tracking-wide text-muted">
+              <thead className="sticky top-0 bg-surface text-left text-[11px] uppercase tracking-wide text-muted">
                 <tr><th className="py-2">{t(lang, "field")}</th><th className="hidden sm:table-cell">{t(lang, "heard")}</th><th>{t(lang, "value")}</th><th>{t(lang, "confidence")}</th></tr>
               </thead>
               <tbody>
@@ -150,7 +150,7 @@ export function Editor({ item, value, onChange }: { item: Pick<Item, "type" | "l
       <div className="flex flex-col">
         {item.options.map((o) => (
           <label key={o.value} className="flex min-h-10 items-center gap-2">
-            <input type="checkbox" className="h-5 w-5 accent-[#c8553d]" checked={arr.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...arr, o.value] : arr.filter((x) => x !== o.value))} />
+            <input type="checkbox" className="h-5 w-5 accent-primary" checked={arr.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...arr, o.value] : arr.filter((x) => x !== o.value))} />
             {o.label}
           </label>
         ))}
