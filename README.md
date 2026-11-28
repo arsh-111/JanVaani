@@ -36,7 +36,10 @@ The microphone needs **HTTPS or localhost**.
 | `SARVAM_API_KEY` | – | Sarvam STT (realtime WS, `saaras:v4`) and TTS |
 | `SARVAM_STT_MODEL` / `SARVAM_STT_MODE` | `saaras:v4` / `codemix` | Override if the Sarvam docs change |
 | `WISPR_API_KEY` | – | Optional Wispr Flow adapter (experimental, exclusive access) |
-| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` | `anthropic` / – / `claude-opus-5-5` | Optional LLM extraction fallback |
+| `LLM_PROVIDER` | `mock` | `groq` (recommended: small, fast answer extractor), `anthropic`, or `mock` (rules only) |
+| `GROQ_API_KEY` / `GROQ_MODEL` | – / `openai/gpt-oss-20b` | Groq key (free plan) and model for answer extraction |
+| `AI_REFINE_TIMEOUT_S` | `3` | Longest wait for the AI clean-up; after that the rule result stays, marked "needs a look" |
+| `LLM_API_KEY` / `LLM_MODEL` | – / `claude-opus-5-5` | Only for `LLM_PROVIDER=anthropic` |
 | `SECRET_KEY` | dev value | Signs login tokens. Change it in production. |
 
 Keys are read only on the server; the browser never receives them. A missing key never crashes the app: `/api/health` reports "key not set" (for developers; the UI does not show configuration warnings to users), and the app falls back (see below).
@@ -91,6 +94,11 @@ flowchart LR
 The questions come in a fixed order, so the **conversation state** decides which field an answer belongs to, not guesswork:
 
 * The backend keeps a `pointer` (`current_question_id`). Every *final* transcript received while the pointer is on question Q is the answer candidate for Q.
+* **Answer extraction for free-text answers (names, village, sub-centre, PHC, address)** keeps only the answer, not the sentence around it ("my name is Abhi" -> "Abhi"):
+  1. Rules first, instantly: lead-in phrases in mr / hi / en, romanised and Devanagari-script English ("Mazha poorn naav …", "माय नेम इज …", "I live in …"), a repeated / corrected name keeps the last version, and "don't know" (माहीत नाही, पता नहीं, …) is never stored as an answer (a required field goes to review).
+  2. If what is left still looks like a sentence (pronouns, verbs, fillers, too many words), the value is shown at once but amber, the interview moves on, and a small AI model (Groq, `openai/gpt-oss-20b`) is asked in the background for the answer copied **exactly** from the transcript. The server checks the words are really in the transcript (an invented answer is refused), then replaces the value (`answer_refined` event, usually within a second).
+  3. Timeout, no key, rate limit or a refused answer: the rule value stays, marked "needs a look" for the review. Structured answers (numbers, yes/no, choices, phone, dates) never use the AI.
+  * The AI only receives the question and the transcript text (never audio). `docker compose exec backend python -m app.aibench` measures accuracy and speed on the transcripts already in the database.
 * The rule extractor (`app/extraction.py`) reads numbers (digits, Devanagari digits, and Marathi/Hindi/English number words) and matches the synonym lists for Q only. Code-switching is accepted. If synonyms from two different options appear, Janwani asks one clarification (at most 2). Weak cues such as "आहे" count only when nothing stronger matches. A product without a frequency ("गुटखा") triggers a clarification; Janwani never guesses.
 * The LLM runs only when the rules are unsure. Its reply must match a JSON schema built from Q's options and is validated with Pydantic. Invalid JSON is retried once, then the field goes to **needs review**. Scores are never computed by the LLM.
 * "next / पुढचा / अगला" advances the pointer. Optional fields count as skipped; required ones come back at the end. If the ASHA worker is heard asking a different question (fuzzy match against all prompts), the pointer jumps to that question.

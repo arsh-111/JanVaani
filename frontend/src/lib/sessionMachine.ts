@@ -205,6 +205,17 @@ function onEvent(s: State, ev: any): State {
         }),
       };
     }
+    case "answer_refined": {
+      // A free-text answer cleaned by the AI a moment later ("I live in Shivapur…" -> "Shivapur"): update the value
+      // and the line already shown for it, instead of adding a new one.
+      const idx = s.messages.map((m) => m.mappedTo).lastIndexOf(ev.field_id);
+      const tick = (v: string) => `✓ ${v || "—"}`;
+      const messages = idx < 0 ? s.messages : s.messages.map((m, i) => i !== idx ? m : {
+        ...m, text: tick(ev.display), confidence: ev.confidence, badge: ev.badge,
+        texts: ev.displays ? Object.fromEntries(Object.entries(ev.displays).map(([k, v]) => [k, tick(v as string)])) : m.texts,
+      });
+      return { ...s, answers: { ...s.answers, [ev.field_id]: ev.value }, messages };
+    }
     case "validation_failed":
       return { ...s, lastIssue: ev.issues?.[0] ?? null };
     case "reask":

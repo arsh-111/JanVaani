@@ -16,6 +16,7 @@ Two interview modes:
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import logging
 import os
@@ -27,6 +28,7 @@ from .db import ExtractedAnswer, Record, Transcript, User, audit, get_db
 from .dialogue import classify, split_turns, topic_scores
 from .langdetect import detect, label as lang_label
 from .forms import LANGS, applicable_fields, applies, askable, fields, load_form, phrase, prefill_values
+from .config import settings
 from .providers.base import LLMProvider, STTProvider
 from .providers.mock import MockLLM
 from .textnorm import normalize
@@ -39,6 +41,7 @@ MAX_REASKS = 3  # per field, then manual entry
 MAX_CLARIFY = 2  # per field, then needs review
 CONF_REJECT = 0.60  # below: do not extract, ask to repeat
 CONF_GREEN = 0.80
+CONF_AI = 0.90  # an answer the AI copied from the transcript and the server verified
 QUESTION_MATCH = 0.72  # fuzzy ratio for "the ASHA just asked question X"
 DONE_STATUSES = {"ok", "manual", "prefilled", "skipped", "edited", "reviewed"}
 SWITCH_AFTER = 2  # auto mode: switch conversation language after 2 consecutive family utterances in a new language
@@ -106,6 +109,7 @@ class InterviewSession:
         self.phase = "asking"
         self.low_conf_streak = 0
         self.last_transcript_id: int | None = None
+        self._bg: set[asyncio.Task] = set()  # background AI clean-ups (kept referenced until done)
         self._load()
 
     # Prompts that move the interview on. While paused they are held back; unpause() asks the open question again.
@@ -533,10 +537,19 @@ class InterviewSession:
 
         ex = extraction.extract(fid, text)
         if ex.status in ("none", "ambiguous"):
-            llm = await self.llm.extract(f, text, self.lang)
+            try:
+                llm = await asyncio.wait_for(self.llm.extract(f, text, self.lang), timeout=settings.ai_refine_timeout_s)
+            except Exception as e:  # noqa: BLE001  timeout / provider down: the rules decide alone
+                log.warning("LLM fallback failed for %s: %s", fid, type(e).__name__)
+                llm = None
             if llm is not None:
                 ex = extraction.Extraction("ok", llm["value"], float(llm["confidence"]), method="llm",
                                            meta={"evidence": llm.get("evidence", "")})
+        if ex.status == "skipped" and ex.meta.get("dont_know") and f.get("required"):
+            # "माहीत नाही" / "पता नहीं" / "don't know": never stored as the answer; a required field goes to review
+            self._record_extraction(fid, None, confidence, "rule", "dont_know")
+            await self.skip(fid)
+            return
         if ex.status == "skipped" and not f.get("required"):
             meta.update(status="skipped", value=None, confidence=round(confidence, 2), method="rule")
             self.answers[fid] = None
@@ -554,16 +567,73 @@ class InterviewSession:
             meta["last_invalid"] = ex.value
             await self.reask(fid, issues[0].code, issues[0])
             return
+        messy = ex.method == "rule" and extraction.needs_ai(fid, ex)
+        if messy:  # still looks like a sentence: shown now but "needs a look" until the AI has cleaned it
+            ex.confidence = min(ex.confidence, extraction.CONF_WEAK)
         conf = min(confidence, ex.confidence)
         self._record_extraction(fid, value, conf, ex.method, "ok")
         self.answers[fid] = value
         meta.update(status="ok", confidence=round(conf, 2), method=ex.method, value=value, extra=ex.meta)
+        if messy and type(self.llm).extract_span is not LLMProvider.extract_span:
+            meta["ai"] = "pending"
+            task = asyncio.create_task(self._refine(fid, text, value, confidence, self.last_transcript_id))
+            self._bg.add(task)
+            task.add_done_callback(self._bg.discard)
         await self._accepted(fid, value, conf, ex.method, text)
 
-    def _record_extraction(self, fid: str, value: Any, conf: float, method: str, status: str) -> None:
+    async def _refine(self, fid: str, text: str, rule_value: Any, stt_conf: float, tid: int | None) -> None:
+        """Background clean-up of a free-text answer that still holds a sentence ("I live in Shivapur near the
+        temple"). The interview has already moved on; when the AI answers (usually within a second), the stored value
+        is replaced by the words it copied from the transcript, after the server checked they are really there.
+        Timeout, failure, a refused or invalid span: the rule value stays, marked for the ASHA to check."""
+        f = load_form()["by_id"][fid]
+        try:
+            res = await asyncio.wait_for(self.llm.extract_span(f, text, self.lang), timeout=settings.ai_refine_timeout_s)
+        except Exception as e:  # noqa: BLE001
+            log.warning("AI clean-up failed for %s: %s", fid, type(e).__name__)
+            res = None
+        meta = self.m(fid)
+        if meta.get("status") != "ok" or meta.get("method") != "rule" or meta.get("value") != rule_value:
+            return  # answered again or corrected meanwhile: leave it
+        if res is None:
+            meta["ai"] = "unavailable"
+            self.save()
+            return
+        if res["status"] == "no_answer":
+            meta["ai"] = "not_an_answer"  # stays amber: the ASHA decides in the review
+            self.save()
+            return
+        if res["status"] == "dont_know":
+            value = None
+            meta.update(status="needs_review" if f.get("required") else "skipped", value=None, method="ai", ai="dont_know")
+            if f.get("required"):
+                self.flag("needs_review")
+            conf = CONF_AI
+        else:
+            span = extraction.verify_span(res["value"], text)
+            value, issues = validate_field(fid, extraction.tidy(fid, span), self.answers) if span else (None, ["not in transcript"])
+            if issues:
+                meta["ai"] = "rejected"
+                self.save()
+                return
+            conf = min(stt_conf, CONF_AI)
+            meta.update(value=value, confidence=round(conf, 2), method="ai", ai="cleaned", rule_value=rule_value)
+        self.answers[fid] = value
+        self._record_extraction(fid, value, conf, "ai", "ok" if value is not None else "dont_know", tid)
+        self.save()
+        await self.emit({"type": "answer_refined", "field_id": fid, "value": value, "labels": dict(f["label"]),
+                         "display": display_value(f, value, self.lang),
+                         "displays": {lang: display_value(f, value, lang) for lang in LANGS},
+                         "confidence": round(conf, 2), "badge": "green" if conf >= CONF_GREEN else "amber",
+                         "method": "ai", "previous": rule_value})
+        await self.emit(self.progress())
+        await self.emit({"type": "pdf_updated"})
+
+    def _record_extraction(self, fid: str, value: Any, conf: float, method: str, status: str,
+                           tid: int | None = None) -> None:
         with get_db() as db:
             db.add(ExtractedAnswer(record_id=self.record_id, field_id=fid, value=value, confidence=conf,
-                                   method=method, status=status, transcript_id=self.last_transcript_id))
+                                   method=method, status=status, transcript_id=tid or self.last_transcript_id))
             db.commit()
 
     async def _accepted(self, fid: str, value: Any, conf: float, method: str, text: str) -> None:
