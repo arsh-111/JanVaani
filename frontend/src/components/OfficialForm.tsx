@@ -111,7 +111,7 @@ export function OfficialForm({ lang, onChanged }: { lang: Lang; onChanged?: (f: 
         <div className="mt-3 max-h-[28rem] overflow-y-auto rounded-2xl border-[1.5px] border-line" data-testid="question-list">
           {sections.map(([sec, qs]) => (
             <div key={sec}>
-              <div className="jw-label sticky top-0 -bg px-3 py-1.5">{sec}</div>
+              <div className="jw-label sticky top-0 bg-bg px-3 py-1.5">{sec}</div>
               <ol className="divide-y divide-line">
                 {qs.map((q) => (
                   <li key={q.id} className="px-3 py-2 text-sm">

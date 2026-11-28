@@ -335,7 +335,7 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="min-h-screen -bg text-ink">
+      <div className="min-h-screen bg-bg text-ink">
         <Welcome lang={lang} setLang={setLang} onLogin={(m = "login") => { setLoginMode(m); setShowLogin(true); }} />
         {showLogin && <LoginDialog lang={lang} initialMode={loginMode} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
       </div>
@@ -343,8 +343,8 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen -bg pb-32 text-ink">
-      <header className="sticky top-0 z-30 -bg/90 backdrop-blur">
+    <div className="min-h-screen bg-bg pb-32 text-ink">
+      <header className="sticky top-0 z-30 bg-bg/90 backdrop-blur">
         <div className={`mx-auto flex ${width} items-center gap-3 px-4 py-3`}>
           <Mark />
           <div className="min-w-0 flex-1">
@@ -518,7 +518,7 @@ export default function App() {
       )}
 
       {!isSupervisor && s.recordId && s.phase !== "submitted" && (
-        <nav className="fixed inset-x-0 bottom-0 z-20 flex justify-center gap-3 bg-gradient-to-t -bg -bg/95 to-transparent px-4 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-label={t(lang, "conversation") + " / " + t(lang, "form")}>
+        <nav className="fixed inset-x-0 bottom-0 z-20 flex justify-center gap-3 bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-label={t(lang, "conversation") + " / " + t(lang, "form")}>
           <button type="button" onClick={() => setPanel("conv")} aria-expanded={panel === "conv"} data-testid="conversation-panel-toggle"
             className="jw-btn jw-ghost min-h-12 rounded-full px-5 shadow-sm">
             {t(lang, "conversation")}

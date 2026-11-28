@@ -57,7 +57,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
               {canFix ? (
                 <button type="button" title={t(lang, "tapToFix")} data-testid="speaker-toggle"
                   onClick={() => onRelabel!(m.tid!, m.speaker === "asha" ? "family" : "asha")}
-                  className={`-my-1 -ml-2 min-h-8 rounded-full px-2 underline decoration-dotted underline-offset-2 -bg ${m.speaker === "asha" ? "text-primary-dark" : "text-ink"}`}>
+                  className={`-my-1 -ml-2 min-h-8 rounded-full px-2 underline decoration-dotted underline-offset-2 hover:bg-bg ${m.speaker === "asha" ? "text-primary-dark" : "text-ink"}`}>
                   {label(m.speaker)} ⇄
                 </button>
               ) : <span>{label(m.speaker)}</span>}

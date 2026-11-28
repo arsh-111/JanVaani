@@ -61,7 +61,7 @@ export function PanelHeader({ title, onClose, closeLabel, extra }: { title: stri
       {extra}
       {onClose && (
         <button type="button" onClick={onClose} aria-label={closeLabel}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-2xl text-muted -bg">×</button>
+          className="flex h-11 w-11 items-center justify-center rounded-full text-2xl text-muted hover:bg-bg">×</button>
       )}
     </div>
   );

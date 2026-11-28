@@ -31,7 +31,7 @@ export function ReaskDialog({ reask, manual, question, lang, speaking, onSpeak, 
         </div>
         <div className="mt-3 flex items-start gap-3">
           <button type="button" onClick={() => onSpeak(sayText, sayLang)} aria-label="speak"
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[1.5px] border-line -bg text-primary-dark hover:border-primary-soft ${speaking ? "ring-4 ring-line" : ""}`}>
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[1.5px] border-line bg-bg text-primary-dark hover:border-primary-soft ${speaking ? "ring-4 ring-line" : ""}`}>
             <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
           </button>
           <div>

@@ -37,7 +37,7 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
               <div className="grid grid-cols-2 gap-1 rounded-2xl border-[1.5px] border-line bg-surface p-1" role="radiogroup" aria-label={t(lang, "mode")} data-testid="mode-select">
                 {(["manual", "auto"] as InterviewMode[]).map((m) => (
                   <button key={m} type="button" role="radio" aria-checked={mode === m} data-testid={`mode-${m}`} onClick={() => onMode(m)}
-                    className={`min-h-12 rounded-xl px-3 text-sm font-semibold transition-colors ${mode === m ? "bg-primary text-white" : "text-ink -bg"}`}>
+                    className={`min-h-12 rounded-xl px-3 text-sm font-semibold transition-colors ${mode === m ? "bg-primary text-white" : "text-ink hover:bg-bg"}`}>
                     {m === "manual" ? "👂 " + t(lang, "modeManual") : "🗣 " + t(lang, "modeAuto")}
                   </button>
                 ))}
