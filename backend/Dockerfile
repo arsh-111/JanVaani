@@ -8,4 +8,7 @@ COPY . .
 RUN python -m app.pdfform ingest
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 CMD python -c "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/health')"
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# HOST: listen address, default 0.0.0.0 (as before). Only set HOST=:: on a hosting platform whose private network is
+# IPv6-only (older Railway environments). The port stays 8000 (on Railway set the service variable PORT=8000 so the
+# health check uses it; PORT is NOT read here because docker compose passes .env, where PORT is the host port).
+CMD ["sh", "-c", "exec uvicorn app.main:app --host \"${HOST:-0.0.0.0}\" --port 8000"]
