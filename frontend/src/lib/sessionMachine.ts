@@ -222,6 +222,8 @@ function onEvent(s: State, ev: any): State {
       return { ...s, progress: { answered: ev.answered, total: ev.total, remaining: ev.remaining, percent: ev.percent } };
     case "pdf_updated":
       return { ...s, pdfVersion: s.pdfVersion + 1 };
+    case "resumed": // Resume after Stop / review: back to the interview; the next question follows
+      return { ...s, phase: "listening", done: null, reask: null, manual: null, hint: null, unrecognised: null };
     case "done":
       return {
         ...s, done: ev as DoneEv, phase: "review", reask: null, manual: null, hint: null, awaiting: null, answers: ev.answers,

@@ -185,9 +185,9 @@ export default function App() {
     }
   }, [say, send]);
 
-  const connect = useCallback((recordId: string) => {
+  const connect = useCallback((recordId: string, resume = false) => {
     // The login token is sent in the first message, not in the URL (URLs end up in server and proxy logs).
-    const sock = new WebSocket(wsUrl(`/ws/session/${recordId}?lang=${activeLangRef.current}&conv=${convModeRef.current}&mode=${modeRef.current}`));
+    const sock = new WebSocket(wsUrl(`/ws/session/${recordId}?lang=${activeLangRef.current}&conv=${convModeRef.current}&mode=${modeRef.current}${resume ? "&resume=1" : ""}`));
     ws.current = sock;
     sock.onopen = async () => {
       sock.send(JSON.stringify({ type: "auth", token: auth.token || "" }));
@@ -325,6 +325,15 @@ export default function App() {
   // Stop asks once: "Review now" marks every unanswered question for review in one step (backend), or continue.
   const finish = () => setShowStop(true);
   const reviewNow = () => { setShowStop(false); send({ type: "finish", force: true }); };
+  // Resume after Stop / review: questions are still open, so continue where the interview stopped.
+  const canResume = s.phase === "review" && !!s.recordId && s.progress.remaining > 0;
+  const resume = () => {
+    if (!s.recordId) return;
+    setShowReview(false);
+    const sock = ws.current;
+    if (sock && sock.readyState === WebSocket.OPEN) send({ type: "resume" });
+    else { ws.current?.close(); connect(s.recordId, true); } // connection dropped meanwhile: reconnect and resume
+  };
   const logout = () => {
     auth.clear(); setUser(null); stopAudio(); ws.current?.close(); dispatch({ type: "reset" });
     setShowSettings(false); setPanel(null);
@@ -501,10 +510,19 @@ export default function App() {
 
           {s.phase === "review" && (
             <section className="jw-fade flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
-              <Tick />
-              <h2 className="jw-serif text-[clamp(26px,3.6vw,36px)] font-medium">{t(lang, "finishedTitle")}</h2>
+              <Tick paused={canResume} />
+              <h2 className="jw-serif text-[clamp(26px,3.6vw,36px)] font-medium" data-testid="finished-title">{t(lang, canResume ? "pausedTitle" : "finishedTitle")}</h2>
               {s.progress.total > 0 && <p className="text-muted">{progressText(s.progress, t(lang, "progress"))}</p>}
-              <button onClick={() => setShowReview(true)} data-testid="open-review" className="jw-btn jw-primary min-h-14 rounded-2xl px-10 text-[17px]">{t(lang, "review")}</button>
+              {canResume && <p className="max-w-md text-sm text-muted">{t(lang, "pausedHelp")}</p>}
+              <div className="flex flex-wrap justify-center gap-3">
+                {canResume && (
+                  <button onClick={resume} data-testid="resume-interview" className="jw-btn jw-outline min-h-14 rounded-2xl px-8 text-[17px]">
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                    {t(lang, "resume")}
+                  </button>
+                )}
+                <button onClick={() => setShowReview(true)} data-testid="open-review" className="jw-btn jw-primary min-h-14 rounded-2xl px-10 text-[17px]">{t(lang, "review")}</button>
+              </div>
             </section>
           )}
 
@@ -573,7 +591,7 @@ export default function App() {
       </ReaskDialog>
 
       {showReview && s.recordId && (
-        <ReviewModal recordId={s.recordId} lang={lang} onClose={() => setShowReview(false)}
+        <ReviewModal recordId={s.recordId} lang={lang} onClose={() => setShowReview(false)} onResume={canResume ? resume : undefined}
           onPdf={() => dispatch({ type: "server", event: { type: "pdf_updated" } })}
           onSubmitted={() => { dispatch({ type: "submitted" }); stopAudio(); ws.current?.close(); }}
           onDownloaded={() => { setShowReview(false); setPanel(null); dispatch({ type: "reset" }); }} />
@@ -600,6 +618,6 @@ function RoundButton({ onClick, label, icon, testId, live = false, title, disabl
   );
 }
 
-function Tick() {
-  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-4xl text-on-primary" aria-hidden="true">✓</div>;
+function Tick({ paused = false }: { paused?: boolean }) {
+  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-4xl text-on-primary" aria-hidden="true">{paused ? "❚❚" : "✓"}</div>;
 }

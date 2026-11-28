@@ -27,8 +27,10 @@ export function mask(item: Pick<Item, "sensitive" | "value" | "display">): strin
   return item.display || "—";
 }
 
-export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDownloaded }: {
+export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDownloaded, onResume }: {
   recordId: string; lang: Lang; onClose: () => void; onPdf: () => void; onSubmitted: () => void;
+  /** shown while questions are still open (stopped early): close the review and continue the interview */
+  onResume?: () => void;
   /** after "Download PDF" on a submitted record: the browser has the file, go back to the start screen */
   onDownloaded?: () => void;
 }) {
@@ -112,7 +114,7 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
           </div>
         )}
         {error && <p className="mx-5 mb-2 rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
-        <div className="grid grid-cols-1 gap-2 border-t-[1.5px] border-line p-4 sm:grid-cols-3">
+        <div className={`grid grid-cols-1 gap-2 border-t-[1.5px] border-line p-4 ${onResume && !rec?.locked ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
           {rec?.locked ? (
             <>
               <p className="self-center text-sm font-semibold text-ok-ink sm:col-span-2">{t(lang, "submitted")}</p>
@@ -122,6 +124,12 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
             </>
           ) : (
             <>
+              {onResume && (
+                <button disabled={busy || editing} onClick={onResume} data-testid="review-resume" className="jw-btn jw-outline min-h-12">
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                  {t(lang, "resume")}
+                </button>
+              )}
               {editing ? <button disabled={busy} onClick={save} className="jw-btn jw-primary min-h-12">{t(lang, "save")}</button>
                 : <button onClick={() => setEditing(true)} className="jw-btn jw-outline min-h-12">{t(lang, "modify")}</button>}
               <button onClick={onPdf} className="jw-btn jw-ghost min-h-12">{t(lang, "regenerate")}</button>
