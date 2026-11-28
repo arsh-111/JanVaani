@@ -60,6 +60,8 @@ def test_verify_span_accepts_only_words_from_the_transcript():
     assert ex.verify_span("Shivapura", heard) is None  # a changed word
     assert ex.verify_span("", heard) is None
     assert ex.verify_span("हर्षल", "माझं नाव हर्षल आहे") == "हर्षल"
+    assert ex.verify_span("शिवापूर", "आम्ही शिवापूरला राहतो") == "शिवापूर"  # Marathi case ending dropped
+    assert ex.verify_span("शिवा", "आम्ही शिवापूरला राहतो") is None  # but not any shorter piece
 
 
 # ------------------------------------------------------------------ the interview, with a fake AI

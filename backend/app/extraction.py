@@ -312,10 +312,22 @@ def verify_span(value: str, transcript: str) -> str | None:
     orig = [w for w in re.split(r"[\s.,!?;:।॥\"'()\-]+", transcript) if w]
     if not want or len(orig) != len(have):
         return None
+    def same(h: str, w: str) -> int:  # 0 = no; else how many letters of the transcript word to keep
+        if h == w:
+            return len(h)
+        # Marathi / Hindi case endings stuck to the word: "शिवापूरला" holds the answer "शिवापूर"
+        return len(w) if h.startswith(w) and h[len(w):] in CASE_ENDINGS else 0
+
     for i in range(len(have) - len(want) + 1):
-        if have[i:i + len(want)] == want:
-            return " ".join(orig[i:i + len(want)])
+        keep = [same(have[i + j], w) for j, w in enumerate(want)]
+        if all(keep):
+            return " ".join(o[:k] for o, k in zip(orig[i:i + len(want)], keep))
     return None
+
+
+CASE_ENDINGS = {"ला", "ले", "त", "ात", "मध्ये", "मधे", "मधून", "हून", "ून", "चा", "ची", "चे", "च्या", "ने", "ना", "ही", "च",
+                "कडे", "पर्यंत", "जवळ", "वर", "ाला", "ात", "la", "madhe", "madhye", "cha", "chi", "che", "chya", "hun",
+                "kade", "ne", "na", "mein", "me", "se"}
 
 
 def tidy(field_id: str, value: str) -> str:

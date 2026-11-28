@@ -2,6 +2,7 @@
 
     docker compose exec backend python -m app.aibench          # transcripts from the database + built-in cases
     docker compose exec backend python -m app.aibench --all    # also send clean answers to the AI (comparison)
+    (calls are 2 s apart to stay inside Groq's free-plan token limit; --fast sends them back to back)
 
 Prints, per answer: what was heard, the rule result, whether the AI was needed, the AI result (verified against the
 transcript) and the AI time. Needs LLM_PROVIDER=groq and GROQ_API_KEY; without them only the rules are shown.
@@ -44,7 +45,7 @@ def _from_db(limit: int = 80) -> list[tuple[str, str]]:
     return out[:limit]
 
 
-async def main(send_all: bool) -> None:
+async def main(send_all: bool, pace: float = 2.0) -> None:
     init_db()
     llm = make_llm()
     has_ai = type(llm).extract_span is not LLMProvider.extract_span
@@ -61,6 +62,8 @@ async def main(send_all: bool) -> None:
         need = ex.needs_ai(fid, r)
         ai_out, ms = "", ""
         if has_ai and (need or (send_all and r.status == "ok")):
+            if times and pace:
+                await asyncio.sleep(pace)  # real interviews are spread out; the free plan allows 8,000 tokens a minute
             t0 = time.perf_counter()
             res = await llm.extract_span(form[fid], heard, "mr")
             took = (time.perf_counter() - t0) * 1000
@@ -83,4 +86,4 @@ async def main(send_all: bool) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main("--all" in sys.argv))
+    asyncio.run(main("--all" in sys.argv, 0.0 if "--fast" in sys.argv else 2.0))

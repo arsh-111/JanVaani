@@ -23,32 +23,27 @@ log = logging.getLogger("janwani.groq")
 
 GROQ_URL = "https://api.groq.com/openai/v1"
 
+# Kept short on purpose: Groq's free plan allows 8,000 tokens a minute for all ASHAs together (~250 tokens a call).
 SPAN_SYSTEM = (
-    "You extract the answer to ONE survey question from a speech transcript. The speech is Marathi, Hindi or "
-    "English, often mixed: English words may be written in Devanagari and Marathi/Hindi words in Latin letters.\n"
-    "Reply with JSON {\"status\": \"answer\" | \"dont_know\" | \"no_answer\", \"value\": string}.\n"
-    "- answer: value is only the answer itself, copied EXACTLY from the transcript (same spelling, same script), "
-    "without lead-in or filler words such as \"my name is\", \"माझं नाव\", \"मेरा नाम\", \"I live in\", \"we go to\", "
-    "\"आहे\", \"है\", \"okay\".\n"
-    "- If the speaker repeats or corrects the answer, use the last complete version.\n"
-    "- dont_know: the speaker does not know, does not remember or will not say. value \"\".\n"
-    "- no_answer: the transcript holds no answer to this question (small talk, a question, something else). "
-    "value \"\".\n"
-    "Never translate, never add words, never guess."
+    "Extract the answer to the question from a speech transcript (Marathi, Hindi, English, often mixed). "
+    'Reply JSON {"status":"answer|dont_know|no_answer","value":"..."}. '
+    "answer: copy only the answer from the transcript, same spelling and script, without lead-in words "
+    "(my name is, माझं नाव, मेरा नाम, I live in, we go to, आहे, है) and without case endings "
+    "(शिवापूरला -> शिवापूर). If corrected, the last version. dont_know: the speaker does not know. "
+    "no_answer: no answer in the transcript (small talk, a question). Never translate or guess."
 )
 
-# Few-shot examples (short, so they cost little and keep the model on the exact-copy rule).
+# Few-shot examples (short: they keep the model on the exact-copy rule at little cost).
 EXAMPLES = [
-    ({"question": "What is your full name?", "kind": "person name",
-      "transcript": "Mazha poorn naav Harshal Shivaji Shirke."}, {"status": "answer", "value": "Harshal Shivaji Shirke"}),
-    ({"question": "What is your address?", "kind": "address",
-      "transcript": "Okay so we live in house 12, near the Maruti temple, Shivapur."},
-     {"status": "answer", "value": "house 12, near the Maruti temple, Shivapur"}),
-    ({"question": "What is your full name?", "kind": "person name",
-      "transcript": "Achha karke diya hai waise usne."}, {"status": "no_answer", "value": ""}),
-    ({"question": "What is the name of your PHC?", "kind": "health facility name",
-      "transcript": "माहीत नाही बाई"}, {"status": "dont_know", "value": ""}),
+    ("person name", "Mazha poorn naav Harshal Shivaji Shirke.", {"status": "answer", "value": "Harshal Shivaji Shirke"}),
+    ("village or place name", "आम्ही शिवापूरला राहतो", {"status": "answer", "value": "शिवापूर"}),
+    ("person name", "Achha karke diya hai waise usne.", {"status": "no_answer", "value": ""}),
 ]
+
+
+def _ask(kind: str, transcript: str, question: str = "") -> str:
+    return (f"Q: {question}\n" if question else "") + f"Kind: {kind}\nTranscript: {transcript}"
+
 
 SPAN_SCHEMA = {
     "type": "object",
@@ -101,15 +96,16 @@ class GroqLLM(LLMProvider):
     async def extract_span(self, field: dict[str, Any], text: str, lang: str) -> dict[str, str] | None:
         """{"status": answer|dont_know|no_answer, "value": words copied from the transcript} or None on failure."""
         messages = [{"role": "system", "content": SPAN_SYSTEM}]
-        for ask, reply in EXAMPLES:
-            messages += [{"role": "user", "content": json.dumps(ask, ensure_ascii=False)},
+        for kind, heard, reply in EXAMPLES:
+            messages += [{"role": "user", "content": _ask(kind, heard)},
                          {"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)}]
-        messages.append({"role": "user", "content": json.dumps(
-            {"question": field["prompts"]["en"], "kind": field_kind(field), "transcript": text}, ensure_ascii=False)})
+        messages.append({"role": "user", "content": _ask(field_kind(field), text, field["prompts"]["en"])})
         try:
             ans = SpanAnswer.model_validate_json(await self._chat(messages, SPAN_SCHEMA, "answer_span"))
         except (httpx.HTTPError, ValidationError, KeyError, ValueError) as e:
-            log.warning("groq span extraction failed: %s", type(e).__name__)
+            code = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else ""
+            log.warning("groq span extraction failed: %s %s%s", type(e).__name__, code,
+                        " (free-plan token limit per minute reached: rule value kept)" if code == 429 else "")
             return None
         if ans.status not in ("answer", "dont_know", "no_answer"):
             return None
