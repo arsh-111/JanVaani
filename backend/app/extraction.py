@@ -139,9 +139,27 @@ def _number(f: dict[str, Any], text: str, integer: bool) -> Extraction:
     return Extraction("ok", n, CONF_NUMBER, meta=meta)
 
 
+# Lead-ins around places and addresses ("I live in …", "माझं गाव …", "हम … में रहते हैं"), longest first at use.
+PLACE_CARRIERS = [
+    "i live in", "we live in", "i stay in", "we stay in", "i am from", "we are from", "i'm from", "my village is",
+    "our village is", "my village", "our village", "my address is", "our address is", "address is", "my address",
+    "we go to", "i go to", "we go", "it is in", "it is", "it's", "the name is", "its name is", "village is",
+    "माझं गाव", "माझे गाव", "आमचं गाव", "आमचे गाव", "आमचा पत्ता", "माझा पत्ता", "पत्ता", "गाव", "आम्ही राहतो", "मी राहतो",
+    "मी राहते", "आम्ही जातो", "मी जातो", "मी जाते", "मध्ये राहतो", "आहे", "आहेत",
+    "मेरा पता", "हमारा पता", "पता है", "मेरा गाँव", "मेरा गांव", "हमारा गाँव", "हमारा गांव", "हम रहते हैं", "मैं रहता हूँ",
+    "मैं रहती हूँ", "हम जाते हैं", "मैं जाता हूँ", "मैं जाती हूँ", "है", "हैं",
+    "maza gaon", "mazha gaon", "amcha gaon", "mera gaon", "hamara gaon", "mera pata", "maza patta", "rahto", "rahte",
+]
+
+
 def _text(f: dict[str, Any], text: str) -> Extraction:
+    if dont_know(text):
+        return Extraction("skipped", meta={"dont_know": True})
+    if "?" in text:
+        return Extraction("none")  # a question (usually the ASHA asking it), not an answer
     cleaned = " " + re.sub(r"[।.,!?]+", " ", text).strip() + " "
-    phrases = sorted((p for lang in LANGS for p in f.get("strip_phrases", {}).get(lang, [])), key=len, reverse=True)
+    phrases = sorted({p for lang in LANGS for p in f.get("strip_phrases", {}).get(lang, [])} | set(PLACE_CARRIERS),
+                     key=len, reverse=True)
     for p in phrases:
         cleaned = re.sub(r"(?i)(?<=\s)" + re.escape(p) + r"(?=\s)", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" :-")
@@ -162,6 +180,11 @@ NAME_CARRIERS = [
     "this is", "it is", "it's", "myself", "okay", "ok", "so", "well", "yes", "ji",
     "mazha purna naav", "maza purna naav", "mazha naav", "maza naav", "majha naav", "mazha nav", "maza nav", "mera pura naam",
     "mera naam", "naav", "naam", "aahe", "hai", "mi", "main",
+    # spoken variants seen in real transcripts (romanised, and English said in Devanagari script)
+    "mazha poorn naav", "maza poorn naav", "majha poorn naav", "mazha purn naav", "majha purna naav", "mazha poorna naav",
+    "majha", "mazha", "maza", "maaza", "poorn", "poorna", "purn", "purna", "pura", "poora", "nav",
+    "mera poora naam", "mera pura nam", "mera nam", "naam hai", "my good name is", "my good name", "good name",
+    "माय फुल नेम इज", "माय नेम इज", "माय नेम", "नेम इज", "फुल नेम", "आय ॲम", "आय एम", "माझं नाव आहे", "माझे नाव आहे",
 ]
 # Words that mark the ASHA speaking (greeting, starting, asking), not someone saying their name.
 NOT_A_NAME = {normalize(w) for w in [
@@ -174,6 +197,8 @@ _NAME_TOKEN = re.compile(r"^[A-Za-zऀ-ॿ][A-Za-zऀ-ॿ.'-]*$")
 
 
 def _name(f: dict[str, Any], text: str) -> Extraction:
+    if dont_know(text):
+        return Extraction("skipped", meta={"dont_know": True})
     raw = re.sub(r"[।॥.,!:;\-]+", " ", text).strip()
     if "?" in raw or {normalize(w) for w in raw.lower().split()} & NOT_A_NAME:
         return Extraction("none")  # a question or the ASHA talking: never stored as a name
@@ -184,6 +209,12 @@ def _name(f: dict[str, Any], text: str) -> Extraction:
     tokens = [t for t in cleaned.split() if t]
     if not tokens or any(ch.isdigit() for ch in "".join(tokens)):
         return Extraction("none")
+    # a corrected / repeated name ("Harshal … Harshal Shivaji Shirke"): keep the last full version
+    first = tokens[0].casefold()
+    later = [i for i, tk in enumerate(tokens) if i > 0 and tk.casefold() == first]
+    if later:  # keep the longer version: "Harshal … Harshal Shivaji Shirke" -> the last; "Sunita Patil … Sunita" -> the first
+        k = later[-1]
+        tokens = tokens[k:] if len(tokens) - k >= k else tokens[:k]
     value = " ".join(t[:1].upper() + t[1:] for t in tokens)
     plausible = 1 <= len(tokens) <= 4 and all(_NAME_TOKEN.match(t) for t in tokens) and 2 <= len(value) <= 60
     # an odd leftover is kept but marked "needs a look" (amber), so the ASHA confirms it in review
@@ -217,6 +248,81 @@ def _date(text: str) -> Extraction:
     if has_any(text, {"today", "आज"}):
         return Extraction("ok", date.today().isoformat(), CONF_EXACT)
     return Extraction("none")
+
+
+# ------------------------------------------------------------------ "don't know" and the clean / messy check
+DONT_KNOW = [
+    "माहीत नाही", "माहित नाही", "ठाऊक नाही", "आठवत नाही", "मला माहीत नाही", "माहिती नाही",
+    "पता नहीं", "नहीं पता", "मालूम नहीं", "नहीं मालूम", "याद नहीं",
+    "don't know", "dont know", "do not know", "no idea", "not sure", "don't remember", "can't remember",
+    "mahit nahi", "maahit nahi", "mahiti nahi", "thauk nahi", "pata nahi", "nahi pata", "malum nahi", "maloom nahi",
+]
+
+
+def dont_know(text: str) -> bool:
+    t = " " + re.sub(r"[।॥.,!?;:]+", " ", text.casefold()) + " "
+    return any(f" {p} " in re.sub(r"\s+", " ", t) for p in DONT_KNOW)
+
+
+# Words that do not belong inside a name or place: pronouns, verbs and fillers in mr / hi / en (Latin and Devanagari).
+# If one is left after the rules, the answer still holds a sentence and the AI extractor is asked to clean it.
+SENTENCE_WORDS = {normalize(w) for w in [
+    "i", "we", "my", "our", "me", "us", "you", "your", "he", "she", "they", "it", "is", "am", "are", "was", "were", "be",
+    "live", "lives", "living", "stay", "stays", "go", "goes", "going", "come", "comes", "have", "has", "had", "do",
+    "does", "did", "will", "would", "can", "the", "a", "an", "and", "or", "but", "so", "to", "of", "that", "this",
+    "there", "here", "what", "okay", "ok", "yes", "no", "listen", "please", "name", "village", "address",
+    "toh", "to", "par", "pan", "aur", "bhi", "nahi", "nahin", "hai", "hain", "tha", "thi", "kar", "karke", "karna",
+    "padega", "diya", "diye", "usne", "waise", "achha", "accha", "thoda", "kaam", "ki", "ka", "ke", "ko", "se",
+    "mein", "me", "ahe", "aahe", "aahet", "ani", "mhanun", "tar", "bara", "haan", "ha", "ho", "ji",
+    "मी", "आम्ही", "माझा", "माझं", "माझे", "माझी", "आमचा", "आमचं", "आमचे", "तुम्ही", "आहे", "आहेत", "होतो", "होते",
+    "राहतो", "राहते", "राहतात", "जातो", "जाते", "जातात", "आणि", "पण", "तर", "म्हणून", "काय", "हो", "नाही", "बरं",
+    "मैं", "हम", "मेरा", "मेरी", "मेरे", "हमारा", "हमारी", "हमारे", "आप", "है", "हैं", "था", "थी", "रहते", "रहता",
+    "रहती", "जाते", "जाता", "जाती", "और", "भी", "तो", "पर", "नहीं", "कर", "करके", "दिया", "हाँ", "हां", "जी", "अच्छा",
+    "क्या", "का", "की", "के", "को", "से", "में",
+]}
+# Longest plausible answer, in words, per kind of field.
+MAX_WORDS = {"name": 4, "place": 5, "address": 14}
+PLACE_FIELDS = {"village", "sub_centre", "phc"}
+
+
+def needs_ai(field_id: str, ex: "Extraction") -> bool:
+    """Free-text answers only: True when the rule result still looks like a sentence, not just the answer
+    (leftover pronouns / verbs / fillers, too many words, or an implausible name). Structured answers never need it."""
+    f = load_form()["by_id"].get(field_id) or {}
+    if f.get("type") != "text" or ex.status != "ok" or not isinstance(ex.value, str):
+        return False
+    kind = "name" if field_id in NAME_FIELDS else "place" if field_id in PLACE_FIELDS else "address"
+    words = [w for w in re.split(r"[\s,]+", ex.value) if w]
+    if len(words) > MAX_WORDS[kind] or ex.meta.get("name_check") == "unsure":
+        return True
+    allowed = ADDRESS_WORDS if kind == "address" else set()
+    return any(normalize(w) in SENTENCE_WORDS - allowed for w in words)
+
+
+# Normal inside an address ("near the temple", "Shivapur village"), so not a sign of a sentence there.
+ADDRESS_WORDS = {normalize(w) for w in ["the", "a", "an", "and", "of", "to", "village", "near", "behind", "opposite",
+                                        "road", "ke", "ki", "ka", "के", "की", "का", "जवळ", "पास"]}
+
+
+def verify_span(value: str, transcript: str) -> str | None:
+    """The AI must copy the answer from the transcript. Returns the matching words as they appear in the
+    transcript (punctuation and case ignored), or None if the value is not there, so an invented answer is refused."""
+    norm = lambda t: [w for w in re.split(r"[\s.,!?;:।॥\"'()\-]+", t.casefold()) if w]  # noqa: E731
+    want, have = norm(value or ""), norm(transcript)
+    orig = [w for w in re.split(r"[\s.,!?;:।॥\"'()\-]+", transcript) if w]
+    if not want or len(orig) != len(have):
+        return None
+    for i in range(len(have) - len(want) + 1):
+        if have[i:i + len(want)] == want:
+            return " ".join(orig[i:i + len(want)])
+    return None
+
+
+def tidy(field_id: str, value: str) -> str:
+    """Same presentation as the rules: names in title case, other text with a capital first letter."""
+    if field_id in NAME_FIELDS:
+        return " ".join(t[:1].upper() + t[1:] for t in value.split())
+    return value[:1].upper() + value[1:]
 
 
 def extract(field_id: str, text: str) -> Extraction:
