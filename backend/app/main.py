@@ -796,6 +796,10 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
                 await sess.set_interview_mode(data.get("mode", "manual"))
             elif kind == "relabel":  # ASHA corrects who said an utterance
                 await sess.relabel(int(data["transcript_id"]), data.get("speaker", "family"))
+            elif kind == "pause":  # Stop pressed: freeze immediately (the dialog then offers Review now / Continue)
+                await sess.pause()
+            elif kind == "unpause":  # Continue
+                await sess.unpause()
             elif kind == "resume":  # Resume after Stop / review: continue where the interview stopped
                 if await sess.resume():
                     await sess.start()

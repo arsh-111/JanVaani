@@ -89,7 +89,8 @@ class InterviewSession:
                  lang: str = "mr", conv_mode: str = "auto", mode: str = "manual") -> None:
         self.record_id = record_id
         self.user = user
-        self.emit = emit
+        self._emit_raw = emit
+        self.paused = False  # Stop was pressed: nothing is heard, asked or advanced until unpause / review
         self.stt = stt
         self.llm = llm or MockLLM()
         self.lang = lang if lang in LANGS else "mr"  # active conversation language (prompts, TTS re-asks, STT)
@@ -106,6 +107,35 @@ class InterviewSession:
         self.low_conf_streak = 0
         self.last_transcript_id: int | None = None
         self._load()
+
+    # Prompts that move the interview on. While paused they are held back; unpause() asks the open question again.
+    _HELD_WHEN_PAUSED = {"question", "reask", "manual_entry", "awaiting"}
+
+    async def emit(self, event: dict[str, Any]) -> None:
+        if self.paused and event.get("type") in self._HELD_WHEN_PAUSED:
+            return
+        await self._emit_raw(event)
+
+    async def pause(self) -> None:
+        """Stop pressed: freeze at once. Speech still arriving from the provider is ignored and no new question is
+        asked; answers already saved stay. Not persisted: a new connection starts unpaused."""
+        self.paused = True
+        await self._emit_raw({"type": "paused"})
+
+    async def unpause(self) -> None:
+        """'Continue' in the Stop dialog: carry on with the question that was open when Stop was pressed."""
+        if not self.paused:
+            return
+        self.paused = False
+        await self.emit({"type": "unpaused"})
+        if self.phase in ("review", "submitted"):
+            return
+        if self.mode == "manual":
+            await self.emit(self.question_event(self.pointer, source="asha") if self.pointer else self.awaiting_event())
+        elif self.pointer and self.m(self.pointer)["status"] not in DONE_STATUSES:
+            await self.emit(self.ask_event(self.pointer))
+        else:
+            await self.advance()
 
     # ------------------------------------------------------------ persistence
     def _load(self) -> None:
@@ -340,6 +370,8 @@ class InterviewSession:
     # ------------------------------------------------------------ STT events
     async def on_stt(self, ev: dict[str, Any]) -> None:
         kind = ev.get("kind")
+        if self.paused and kind in ("partial", "final", "speech_start", "speech_end"):
+            return  # Stop pressed: speech still in flight from the provider is not used
         if kind == "partial":
             await self.emit({"type": "partial_transcript", "text": ev["text"], "field_id": self.pointer})
         elif kind == "final":
@@ -689,6 +721,7 @@ class InterviewSession:
             rec = db.get(Record, self.record_id)
             if rec is None or rec.locked or self.phase != "review":
                 return False
+        self.paused = False
         for meta in self.meta.values():
             if meta.pop("stopped", False) and meta.get("status") in ("needs_review", "skipped"):
                 meta["status"] = "pending"

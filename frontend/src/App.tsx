@@ -96,7 +96,9 @@ export default function App() {
   }, []);
 
   const sayGen = useRef(0);
+  const pausedRef = useRef(false); // Stop pressed: no listening, no speaking until Continue / Resume
   const say = useCallback(async (text: string, speakLang?: Lang) => {
+    if (pausedRef.current) return;
     const gen = ++sayGen.current; // a newer prompt replaces this one (speak() stops the old audio)
     speakingRef.current = true;
     setSpeaking(true);
@@ -221,6 +223,7 @@ export default function App() {
     try {
       const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: { lang: convMode === "auto" ? "mr" : convMode } });
       scriptPos.current = {};
+      pausedRef.current = false;
       dispatch({ type: "start", recordId: r.record_id });
       setShowReview(false);
       connect(r.record_id);
@@ -323,15 +326,33 @@ export default function App() {
   const isSupervisor = user?.role === "supervisor";
   const interviewing = running && s.phase !== "review";
   // Stop asks once: "Review now" marks every unanswered question for review in one step (backend), or continue.
-  const finish = () => setShowStop(true);
+  // Stop pauses at that very moment: speech is cut off, the mic is closed and the backend holds every new
+  // question. The dialog then offers Review now (go to the review) or Continue (carry on with the same question).
+  const finish = () => {
+    pausedRef.current = true;
+    sayGen.current++;
+    stopAudio(); // mic, browser recognition, Janwani's voice
+    speakingRef.current = false;
+    setSpeaking(false);
+    setSilenceMsg(null);
+    send({ type: "pause" });
+    setShowStop(true);
+  };
+  const unpause = () => {
+    setShowStop(false);
+    pausedRef.current = false;
+    send({ type: "unpause" });
+    void openAudio(sttModeRef.current ?? "mock");
+  };
   const reviewNow = () => { setShowStop(false); send({ type: "finish", force: true }); };
   // Resume after Stop / review: questions are still open, so continue where the interview stopped.
   const canResume = s.phase === "review" && !!s.recordId && s.progress.remaining > 0;
   const resume = () => {
     if (!s.recordId) return;
     setShowReview(false);
+    pausedRef.current = false;
     const sock = ws.current;
-    if (sock && sock.readyState === WebSocket.OPEN) send({ type: "resume" });
+    if (sock && sock.readyState === WebSocket.OPEN) { send({ type: "resume" }); void openAudio(sttModeRef.current ?? "mock"); }
     else { ws.current?.close(); connect(s.recordId, true); } // connection dropped meanwhile: reconnect and resume
   };
   const logout = () => {
@@ -575,7 +596,7 @@ export default function App() {
       )}
 
       {showStop && running && s.phase !== "review" && (
-        <StopDialog lang={lang} remaining={s.progress.remaining} onReviewNow={reviewNow} onContinue={() => setShowStop(false)} />
+        <StopDialog lang={lang} remaining={s.progress.remaining} onReviewNow={reviewNow} onContinue={unpause} />
       )}
 
       {showSettings && (
