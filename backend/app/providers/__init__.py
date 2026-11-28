@@ -42,17 +42,33 @@ def make_stt(active: str | None = None) -> STTProvider:
 
 
 def llm_status() -> dict[str, Any]:
+    """LLM_PROVIDER: groq (small fast extractor, GROQ_API_KEY) | anthropic (LLM_API_KEY) | mock. Without a usable key
+    the rule extractor works alone and unclear answers are marked for the ASHA to check."""
     if settings.mock or settings.llm_provider in ("mock", "none", ""):
         return {"active": "mock", "warning": None}
-    if not settings.llm_api_key:
-        return {"active": "mock", "warning": "LLM_API_KEY not set: rule extractor only (unsure answers go to review)."}
+    if settings.llm_provider == "groq":
+        if not settings.groq_api_key:
+            return {"active": "mock", "warning": "GROQ_API_KEY not set: rule extractor only (unclear answers go to review)."}
+        return {"active": "groq", "model": settings.groq_model, "warning": None}
     if settings.llm_provider not in ("anthropic", "claude"):
         return {"active": "mock", "warning": f"Unsupported LLM_PROVIDER '{settings.llm_provider}': rule extractor only."}
+    if not settings.llm_api_key:
+        return {"active": "mock", "warning": "LLM_API_KEY not set: rule extractor only (unsure answers go to review)."}
     return {"active": "anthropic", "warning": None}
 
 
+_GROQ: LLMProvider | None = None
+
+
 def make_llm() -> LLMProvider:
-    if llm_status()["active"] == "anthropic":
+    global _GROQ
+    active = llm_status()["active"]
+    if active == "groq":
+        if _GROQ is None:  # one shared HTTP client (connection reuse keeps each call fast)
+            from .groq import GroqLLM
+            _GROQ = GroqLLM(settings.groq_api_key, settings.groq_model)
+        return _GROQ
+    if active == "anthropic":
         try:
             from .llm import AnthropicLLM
             return AnthropicLLM(settings.llm_api_key, settings.llm_model)

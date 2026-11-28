@@ -44,6 +44,11 @@ class LLMProvider(ABC):
     async def extract(self, field: dict[str, Any], text: str, lang: str) -> dict[str, Any] | None:
         """Return {"value": ..., "confidence": float} for this ONE field, or None if unsure/failed."""
 
+    async def extract_span(self, field: dict[str, Any], text: str, lang: str) -> dict[str, str] | None:
+        """Free-text answers: {"status": "answer" | "dont_know" | "no_answer", "value": words copied from the
+        transcript}, or None when this provider cannot do it (then the rule result is kept)."""
+        return None
+
 
 class TTSProvider(ABC):
     name = "base"

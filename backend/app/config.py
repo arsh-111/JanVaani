@@ -23,6 +23,10 @@ class Settings:
     wispr_api_key: str = field(default_factory=lambda: _env("WISPR_API_KEY"))
     llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY") or _env("ANTHROPIC_API_KEY"))
     llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "claude-opus-5-5"))
+    groq_api_key: str = field(default_factory=lambda: _env("GROQ_API_KEY"))
+    groq_model: str = field(default_factory=lambda: _env("GROQ_MODEL", "openai/gpt-oss-20b"))
+    # Free-text answers: how long the background AI clean-up may take before the rule result is kept as is.
+    ai_refine_timeout_s: float = field(default_factory=lambda: float(_env("AI_REFINE_TIMEOUT_S", "3") or 3))
     database_url: str = field(default_factory=lambda: _env("DATABASE_URL", f"sqlite:///{APP_DIR.parent / 'data' / 'janwani.db'}"))
     secret_key: str = field(default_factory=lambda: _env("SECRET_KEY", "dev-only-change-me"))
     cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "*"))
