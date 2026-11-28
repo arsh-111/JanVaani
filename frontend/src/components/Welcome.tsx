@@ -5,7 +5,7 @@ import "./scene/scene.css";
 import { ThemeToggle } from "./ThemeToggle";
 
 /**
- * Logged-out landing (design/day.html, design/night.html): the village scene behind two people and a phone,
+ * Logged-out landing (day / night village design): the village scene behind two people and a phone,
  * the headline, screen-language chips, Log in / Create account and the disclaimer. The scene is decorative and
  * only appears here; the app's other screens use the colour tokens without it.
  * Below 768 px: the scene becomes a short banner above the text; the phone mock and the poles are hidden.

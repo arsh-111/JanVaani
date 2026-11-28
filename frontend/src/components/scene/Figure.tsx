@@ -7,7 +7,7 @@ const deva: CSSProperties = { fontFamily: "var(--font-deva)" };
 
 /**
  * The family member (left) and the ASHA (right) with speech bubbles, on the pale blob and circle. Same artboard
- * coordinates as design/*.html; the viewBox crops to this part. Decorative: aria-hidden. Text from i18n.
+ * artboard coordinates as the backdrop; the viewBox crops to this part. Decorative: aria-hidden. Text from i18n.
  */
 export function People({ lang, className = "" }: { lang: Lang; className?: string }) {
   return (

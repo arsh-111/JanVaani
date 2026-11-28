@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 const F = (v: string, extra: CSSProperties = {}): CSSProperties => ({ fill: `var(--sc-${v})`, ...extra });
 const S = (v: string, extra: CSSProperties = {}): CSSProperties => ({ stroke: `var(--sc-${v})`, ...extra });
 
-/** Village backdrop from design/day.html and night.html (1280×680 artboard). Decorative: aria-hidden. */
+/** Village backdrop, drawn on the day / night design's 1280×680 artboard. Decorative: aria-hidden. */
 export function Backdrop({ className = "" }: { className?: string }) {
   return (
     <svg viewBox="0 0 1280 680" preserveAspectRatio="xMidYMax slice" className={`jw-scene ${className}`} aria-hidden="true" focusable="false">
