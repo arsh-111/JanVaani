@@ -51,7 +51,7 @@ export function Supervisor({ lang }: { lang: Lang }) {
           <div className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border-[1.5px] border-line p-1" role="tablist" data-testid="record-views">
             {(["review", "all", "drafts"] as View[]).map((v) => (
               <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`view-${v}`}
-                className={`min-h-11 rounded-xl px-2 text-sm font-semibold ${view === v ? "bg-primary text-white" : "text-ink hover:bg-bg"}`}>
+                className={`min-h-11 rounded-xl px-2 text-sm font-semibold ${view === v ? "bg-primary text-on-primary" : "text-ink hover:bg-bg"}`}>
                 {t(lang, v === "review" ? "tabReview" : v === "all" ? "tabAll" : "tabDrafts")}
               </button>
             ))}

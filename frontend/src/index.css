@@ -1,23 +1,13 @@
 @import "tailwindcss";
 
-/* Light-blue palette: defined once here, used everywhere through the Tailwind tokens below
-   (bg-bg, bg-primary, text-primary-dark, border-line, bg-soft, text-ink, text-muted, bg-surface, ...).
-   --primary is a shade darker than the brief's #1F7FCB so white text on it passes WCAG AA (4.77:1 vs 4.24:1);
-   white text never sits on --primary-soft (3.47:1), only icons and illustration shapes do. */
-:root {
-  --bg: #eaf6ff;            /* page background */
-  --primary: #1c76c0;       /* buttons, selected chips, the white-text speech bubble */
-  --primary-soft: #2b8fdb;  /* logo tile, illustration clothing, accents without text */
-  --primary-dark: #1769ac;  /* hover / pressed, and blue text (5.2:1 on --bg) */
-  --soft: #d3eafb;          /* circle behind the characters, subtle fills */
-  --line: #9fd0f3;          /* outline buttons, chip and card borders */
-  --ink: #0e3a5f;           /* headings and text */
-  --muted: #3f6a8c;         /* subtext, disclaimer (5.2:1 on --bg) */
-  --surface: #ffffff;       /* cards, chips, white speech bubble */
-}
+@import "./theme.css";
+
+/* Colours live in theme.css (one block per theme); these map them to Tailwind utilities: bg-bg, bg-primary,
+   text-on-primary, text-primary-dark, bg-soft, bg-surface, text-ink, text-muted, border-line, bg-chip, ... */
 @theme inline {
   --color-bg: var(--bg);
   --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
   --color-primary-soft: var(--primary-soft);
   --color-primary-dark: var(--primary-dark);
   --color-soft: var(--soft);
@@ -25,18 +15,24 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
-  /* semantic colours, unchanged: green = confirmed / high confidence, amber = medium / flagged, red = errors */
+  --color-scrim: var(--scrim);
+  --color-chip: var(--chip);
+  --color-chip-ink: var(--chip-ink);
+  --color-toggle: var(--toggle);
+  --color-toggle-line: var(--toggle-line);
+  /* semantic colours, the same in both themes: green = confirmed / high confidence, amber = medium / flagged, red = errors */
   --color-ok: #dfeedd;
   --color-ok-ink: #27552f;
   --color-rv: #f8e3c2;
   --color-rv-ink: #7a4a05;
   --color-bad: #f7dcd4;
   --color-bad-ink: #8f2a17;
-  --font-serif: "Fraunces Variable", "Fraunces", Georgia, "Noto Sans Devanagari", serif;
-  --font-sans: "DM Sans Variable", "DM Sans", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* self-hosted (main.tsx), each with a fallback stack; Devanagari falls through to Tiro (serif) / Noto (sans) */
+  --font-serif: "Fraunces Variable", "Fraunces", "Tiro Devanagari Marathi", Georgia, "Noto Serif Devanagari", serif;
+  --font-sans: "DM Sans Variable", "DM Sans", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-deva: "Tiro Devanagari Marathi", "Noto Sans Devanagari", "Fraunces Variable", Georgia, serif;
 }
 
-:root { color-scheme: only light; }
 html { font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; background: var(--bg); color: var(--ink); }
 body { min-height: 100vh; background: var(--bg); color: var(--ink); }
 button, a, select, summary, input[type="checkbox"] { cursor: pointer; }
@@ -52,7 +48,7 @@ select, input, textarea { color: var(--ink); background-color: var(--surface); }
     padding: 0 1.1rem; font-weight: 600; transition: background-color .15s, border-color .15s, color .15s, transform .1s; }
   .jw-btn:active:not(:disabled) { transform: scale(.98); }
   .jw-btn:disabled { opacity: .45; }
-  .jw-primary { background: var(--primary); color: #fff; }
+  .jw-primary { background: var(--primary); color: var(--on-primary); }
   .jw-primary:hover:not(:disabled) { background: var(--primary-dark); }
   .jw-outline { border: 1.5px solid var(--line); color: var(--primary-dark); background: transparent; }
   .jw-outline:hover:not(:disabled) { background: var(--soft); border-color: var(--primary-soft); }

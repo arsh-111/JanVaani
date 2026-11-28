@@ -45,7 +45,7 @@ export function ReaskDialog({ reask, manual, question, lang, speaking, onSpeak, 
           <div className="mt-5 flex flex-col items-center gap-2">
             <span className="relative flex h-16 w-16">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-soft opacity-60" />
-              <span className="relative inline-flex h-16 w-16 items-center justify-center rounded-full bg-primary text-white">
+              <span className="relative inline-flex h-16 w-16 items-center justify-center rounded-full bg-primary text-on-primary">
                 <svg viewBox="0 0 24 24" className="h-8 w-8" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z" /></svg>
               </span>
             </span>

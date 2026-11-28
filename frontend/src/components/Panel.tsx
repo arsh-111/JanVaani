@@ -41,7 +41,7 @@ export function Panel({ label, onClose, variant = "center", width = "max-w-md", 
   const drawer = variant === "drawer";
   return (
     <div className={`fixed inset-0 ${z} flex ${drawer ? "items-end justify-center sm:items-stretch sm:justify-end" : "items-center justify-center p-4"}`}>
-      <div className="absolute inset-0 bg-ink/45" onClick={() => close.current?.()} aria-hidden="true" data-testid={testId ? `${testId}-backdrop` : undefined} />
+      <div className="absolute inset-0 bg-scrim" onClick={() => close.current?.()} aria-hidden="true" data-testid={testId ? `${testId}-backdrop` : undefined} />
       <div ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} data-testid={testId}
         className={drawer
           ? `jw-panel-drawer jw-safe-bottom relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-2xl sm:h-full sm:max-h-none sm:rounded-none sm:rounded-l-3xl ${width}`

@@ -1,0 +1,191 @@
+/*
+ * Colour tokens for the two themes. <html data-theme="day|night"> is set before first paint by /theme-init.js
+ * (generated from src/lib/themeConfig.ts) and kept up to date by ThemeProvider. index.css maps the UI tokens to
+ * Tailwind utilities (bg-bg, bg-primary, text-on-primary, text-ink, border-line, ...). Scene tokens (--sc-*,
+ * --fig-*, --ph-*) colour the landing illustration only.
+ *
+ * Contrast (WCAG AA, 4.5:1 for normal text), checked:
+ *   day   ink on bg 10.8, muted on bg 5.3, white on primary 4.8, primary-dark text on bg 5.3
+ *   night ink on sky 9.8-17, muted on sky 6.4+, on-primary on primary 6.8, primary-dark text on surface 6.6
+ * Day --primary is #1C76C0, a shade darker than the design's #1F7FCB: white on #1F7FCB is only 4.24:1.
+ */
+
+/* Day (also the default before any script runs) */
+:root,
+:root[data-theme="day"] {
+  color-scheme: light;
+  --bg: #eef6ff;
+  --primary: #1c76c0;
+  --on-primary: #ffffff;
+  --primary-soft: #2b8fdb;
+  --primary-dark: #1769ac;     /* hover / pressed, and blue text */
+  --soft: #d3eafb;
+  --line: #9fd0f3;
+  --ink: #0e3a5f;
+  --muted: #3f6a8c;
+  --surface: #ffffff;
+  --scrim: rgb(14 58 95 / 0.45);
+  --chip: #ffffff;
+  --chip-ink: #1f5c8f;
+  --toggle: rgb(255 255 255 / 0.85);
+  --toggle-line: #cfe5f6;
+
+  /* landing scene */
+  --sky-top: #eef6fc;
+  --sky-mid: #eef6fc;
+  --sky-bottom: #eef6fc;
+  --sc-sun-op: 1;
+  --sc-moon-op: 0;
+  --sc-star-op: 0;
+  --sc-cloud: #ffffff;
+  --sc-cloud-op-1: 0.85;
+  --sc-cloud-op-2: 0.6;
+  --sc-bird: #12314d;
+  --sc-bird-op: 0.6;
+  --sc-hill-1: #d5e7f6;
+  --sc-hill-2: #c4dcf0;
+  --sc-hill-3: #b3d2ea;
+  --sc-temple: #bbd6ec;
+  --sc-far-tree: #b2cfe8;
+  --sc-road: #9cc3e3;
+  --sc-road-dash: #ffffff;
+  --sc-pole: #12314d;
+  --sc-pole-op: 0.85;
+  --sc-wire-op: 0.8;
+  --sc-wire-far-op: 0.5;
+  --sc-wall-1: #eaf4fc;
+  --sc-wall-2: #d3eafb;
+  --sc-wall-3: #e1f0fb;
+  --sc-roof-1: #2b6cb0;
+  --sc-roof-2: #1f5c8f;
+  --sc-roof-3: #3f7fc0;
+  --sc-trim: #0e3a5f;
+  --sc-wood: #12456b;
+  --sc-step: #bfddf4;
+  --sc-window: #9fd0f3;
+  --sc-chimney: #5b7fa0;
+  --sc-leaf-1: #5e9fc4;
+  --sc-leaf-2: #7db4d6;
+  --sc-leaf-3: #4c8db8;
+  --sc-circle: #d3eafb;
+  --ph-ink: #0e3a5f;
+}
+
+/* Night */
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --bg: #0d2142;
+  --primary: #4da3f0;
+  --on-primary: #06142b;
+  --primary-soft: #2b8fdb;
+  --primary-dark: #7dbbf4;     /* lighter at night: hover (dark text on it) and blue text on dark surfaces */
+  --soft: #1b3a6e;
+  --line: #4a6fa5;
+  --ink: #f2f7ff;
+  --muted: #b9ccea;
+  --surface: #132e58;
+  --scrim: rgb(2 8 20 / 0.6);
+  --chip: rgb(255 255 255 / 0.06);
+  --chip-ink: #dce8ff;
+  --toggle: rgb(255 255 255 / 0.08);
+  --toggle-line: #3a5c94;
+
+  --sky-top: #071327;
+  --sky-mid: #10284f;
+  --sky-bottom: #1a3f73;
+  --sc-sun-op: 0;
+  --sc-moon-op: 1;
+  --sc-star-op: 1;
+  --sc-cloud: #7f9bc9;
+  --sc-cloud-op-1: 0.3;
+  --sc-cloud-op-2: 0.22;
+  --sc-bird: #b8cdf0;
+  --sc-bird-op: 0.7;
+  --sc-hill-1: #17315c;
+  --sc-hill-2: #12284d;
+  --sc-hill-3: #0e2142;
+  --sc-temple: #1d3b6b;
+  --sc-far-tree: #1a3563;
+  --sc-road: #2a4a7a;
+  --sc-road-dash: #ffd27a;
+  --sc-pole: #8fa9d6;
+  --sc-pole-op: 0.95;
+  --sc-wire-op: 0.9;
+  --sc-wire-far-op: 0.6;
+  --sc-wall-1: #c9d9ee;
+  --sc-wall-2: #b7cce8;
+  --sc-wall-3: #bfd2ec;
+  --sc-roof-1: #1b4a86;
+  --sc-roof-2: #173f73;
+  --sc-roof-3: #214f8f;
+  --sc-trim: #0a2444;
+  --sc-wood: #0b2a4a;
+  --sc-step: #8fa9d6;
+  --sc-window: #ffd98a;        /* lit windows */
+  --sc-chimney: #3b5878;
+  --sc-leaf-1: #2f6a93;
+  --sc-leaf-2: #3c7ca6;
+  --sc-leaf-3: #27597f;
+  --sc-circle: #1b3a6e;
+  --ph-ink: #0a2444;
+}
+
+/* Same in both themes: sun / moon, shadows, people, speech bubbles, phone mock */
+:root {
+  --sc-sun: #fbe3a6;
+  --sc-moon: #fff1c9;
+  --sc-crater: #e8dcb0;
+  --sc-star: #ffffff;
+  --sc-shadow: #12314d;
+  --sc-shade: #000000;
+  --sc-smoke: #ffffff;
+  --sc-mullion: #0e3a5f;
+
+  --fig-blob: #f4f9fe;
+  --fig-bubble: #ffffff;
+  --fig-bubble-line: #9fd0f3;
+  --fig-bubble-ink: #3a2a22;
+  --fig-wave: #2b8fdb;
+  --fig-ask: #1c76c0;          /* white text on it: 4.8:1 */
+  --fig-ask-ink: #ffffff;
+  --fig-man-top: #e3a982;
+  --fig-man-collar: #b9805c;
+  --fig-man-hand: #c9885f;
+  --fig-man-skin: #c98558;
+  --fig-man-hair: #7d7d7d;
+  --fig-eye: #3a2a22;
+  --fig-mustache: #4a3a32;
+  --fig-asha-top: #2b8fdb;
+  --fig-asha-collar: #ffffff;
+  --fig-asha-skin: #d99a73;
+  --fig-asha-hair: #1d1a1a;
+  --fig-card: #ffffff;
+  --fig-tablet: #1e2a3a;
+  --fig-tablet-screen: #f4f6f8;
+  --fig-tablet-bar-1: #e8a88a;
+  --fig-tablet-bar-2: #e0e4e8;
+
+  --ph-frame: #12314d;
+  --ph-screen: #ffffff;
+  --ph-muted: #3f6a8c;
+  --ph-track: #d3eafb;
+  --ph-accent: #1c76c0;        /* progress, Confirm, Edit text, mic (AA on white) */
+  --ph-accent-ink: #ffffff;
+  --ph-box: #eaf6ff;
+  --ph-chip: #f5b73b;          /* amber: a medium-confidence answer, as in the app */
+  --ph-chip-ink: #3a2a05;
+  --ph-line: #9fd0f3;
+  --ph-wave: #2b8fdb;
+}
+
+/* 300 ms colour cross-fade, only while the theme is switching (ThemeProvider adds the class). */
+:root.jw-theme-switching,
+:root.jw-theme-switching *,
+:root.jw-theme-switching *::before,
+:root.jw-theme-switching *::after {
+  transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease,
+    stop-color 0.3s ease, opacity 0.3s ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root.jw-theme-switching * { transition: none !important; }
+}
