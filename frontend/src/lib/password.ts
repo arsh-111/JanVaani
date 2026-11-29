@@ -5,7 +5,7 @@ import { t, type Key, type Lang } from "./i18n";
 
 const COMMON = new Set(["password", "password1", "password123", "passw0rd", "12345678", "123456789", "1234567890",
   "qwerty123", "qwertyuiop", "11111111", "00000000", "abc12345", "abcd1234", "iloveyou", "welcome1", "welcome123",
-  "admin123", "india123", "india@123", "asha1234", "asha@123", "janwani1", "sunita123", "letmein1", "pass1234",
+  "admin123", "india123", "india@123", "asha1234", "asha@123", "JanVaani1", "sunita123", "letmein1", "pass1234",
   "pass@123", "test1234", "changeme1"]);
 
 export interface PasswordCheck { len: boolean; letter: boolean; digit: boolean; common: boolean; personal: boolean; match: boolean }

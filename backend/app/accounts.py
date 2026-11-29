@@ -36,7 +36,7 @@ from sqlalchemy import select
 from .config import settings
 from .db import AshaEmail, EmailOtp, User
 
-log = logging.getLogger("janwani.accounts")
+log = logging.getLogger("JanVaani.accounts")
 
 
 def _int(name: str, default: int) -> int:
@@ -88,7 +88,7 @@ def masked(email: str) -> str:
 
 
 LOGIN_ID = re.compile(r"[a-z][a-z0-9._-]{2,31}")
-RESERVED = {"admin", "root", "supervisor", "asha", "system", "janwani", "support", "null", "test"}
+RESERVED = {"admin", "root", "supervisor", "asha", "system", "JanVaani", "support", "null", "test"}
 
 
 def check_login_id(raw: str) -> str:
@@ -103,7 +103,7 @@ def check_login_id(raw: str) -> str:
 # A small list of the most common passwords (and patterns built from them) that are always rejected.
 COMMON = {"password", "password1", "password123", "passw0rd", "12345678", "123456789", "1234567890", "qwerty123",
           "qwertyuiop", "11111111", "00000000", "abc12345", "abcd1234", "iloveyou", "welcome1", "welcome123",
-          "admin123", "india123", "india@123", "asha1234", "asha@123", "janwani1", "sunita123", "letmein1",
+          "admin123", "india123", "india@123", "asha1234", "asha@123", "JanVaani1", "sunita123", "letmein1",
           "football1", "monkey123", "dragon123", "sunshine1", "princess1", "baseball1", "trustno1", "1q2w3e4r",
           "zaq12wsx", "123qwe123", "qwe12345", "pass1234", "pass@123", "test1234", "changeme1"}
 
@@ -160,7 +160,7 @@ def send_email(to: str, subject: str, text: str) -> None:
     user, password = os.environ.get("SMTP_USER", ""), os.environ.get("SMTP_PASSWORD", "")
     host, port = os.environ.get("SMTP_HOST", "smtp.gmail.com"), _int("SMTP_PORT", 465)
     msg = EmailMessage()
-    msg["From"] = os.environ.get("SMTP_FROM") or f"Janwani <{user}>"
+    msg["From"] = os.environ.get("SMTP_FROM") or f"JanVaani <{user}>"
     msg["To"], msg["Subject"] = to, subject
     msg.set_content(text)
     try:
@@ -181,8 +181,8 @@ def send_email(to: str, subject: str, text: str) -> None:
 
 def otp_email(code: str) -> tuple[str, str]:
     minutes = OTP_TTL_S // 60
-    subject = f"Janwani: your one-time code {code}"
-    text = (f"Your Janwani one-time code is {code}. It is valid for {minutes} minutes. Do not share it with anyone.\n\n"
+    subject = f"JanVaani: your one-time code {code}"
+    text = (f"Your JanVaani one-time code is {code}. It is valid for {minutes} minutes. Do not share it with anyone.\n\n"
             f"जनवाणी: आपका एक-बार का कोड {code} है। यह {minutes} मिनट तक मान्य है। इसे किसी से साझा न करें।\n\n"
             f"जनवाणी: तुमचा एक-वेळचा कोड {code} आहे. तो {minutes} मिनिटे वैध आहे. तो कोणालाही सांगू नका.\n\n"
             "If you did not ask for this code, ignore this email.")
@@ -320,8 +320,8 @@ def reset_password(db: Any, ticket: str, password: str, confirm: str) -> User:
     otp.used_at = now()
     db.commit()
     try:
-        send_email(email, "Janwani: your password was changed",
-                   "Your Janwani password was just changed. If this was not you, contact your supervisor.\n\n"
+        send_email(email, "JanVaani: your password was changed",
+                   "Your JanVaani password was just changed. If this was not you, contact your supervisor.\n\n"
                    "आपका जनवाणी पासवर्ड अभी बदला गया। अगर यह आपने नहीं किया, तो अपने पर्यवेक्षक से संपर्क करें।\n\n"
                    "तुमचा जनवाणी पासवर्ड आत्ताच बदलला. हे तुम्ही केले नसल्यास तुमच्या पर्यवेक्षकांशी संपर्क साधा.")
     except AccountError:

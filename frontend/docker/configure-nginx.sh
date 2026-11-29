@@ -6,7 +6,7 @@
 # BACKEND_IPV6=on only for an IPv6-only private network (older Railway environments), together with HOST=:: on the
 # backend. The backend listens on IPv4 by default, so nginx looks up IPv4 addresses only.
 set -eu
-TEMPLATE="${NGINX_TEMPLATE:-/etc/nginx/janwani/default.conf.template}"
+TEMPLATE="${NGINX_TEMPLATE:-/etc/nginx/JanVaani/default.conf.template}"
 OUT="${NGINX_SITE_CONF:-/etc/nginx/conf.d/default.conf}"
 PORT="${PORT:-80}"
 BACKEND_URL="${BACKEND_URL:-http://backend:8000}"

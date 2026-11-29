@@ -23,7 +23,7 @@ import httpx
 from .. import speechstatus
 from .base import STTProvider, TTSProvider
 
-log = logging.getLogger("janwani.sarvam")
+log = logging.getLogger("JanVaani.sarvam")
 BCP47 = {"mr": "mr-IN", "hi": "hi-IN", "en": "en-IN"}
 CHUNK_BYTES = 3200  # 100 ms of 16 kHz 16-bit mono
 

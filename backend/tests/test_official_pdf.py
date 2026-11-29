@@ -131,7 +131,7 @@ def _words_in(page, rect):
 
 
 def _ovals(page):
-    """Centres of the ellipses Janwani drew (stroked paths made of curves)."""
+    """Centres of the ellipses JanVaani drew (stroked paths made of curves)."""
     out = []
     for d in page.get_drawings():
         if any(it[0] == "c" for it in d["items"]):

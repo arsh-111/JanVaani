@@ -1,6 +1,6 @@
 """Who said what: classify each utterance of an ASHA <-> family conversation.
 
-Streaming STT gives no speaker labels (no diarization), so Janwani decides from *what* is said:
+Streaming STT gives no speaker labels (no diarization), so JanVaani decides from *what* is said:
   * the ASHA asks: question form (`?`, का / क्या / what / do you ...) or an imperative (सांगा / बताइए / tell me),
     and the topic matches a CBAC question (any language, paraphrased, any order);
   * the family answers: everything else that is not a filler ("ठीक आहे", "OK").

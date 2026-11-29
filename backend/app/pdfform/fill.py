@@ -231,7 +231,7 @@ def _footer(doc: pymupdf.Document, meta: dict[str, Any], w: _Writer) -> None:
         return
     pages = load_form().get("source", {}).get("form_pages") or [doc.page_count - 1]
     page = doc[pages[-1]]
-    parts = ["Filled with Janwani (voice-assisted, reviewed by the ASHA)"]
+    parts = ["Filled with JanVaani (voice-assisted, reviewed by the ASHA)"]
     if meta.get("record_id"):
         parts.append(f"Record {meta['record_id']}")
     if meta.get("confirmed_by"):

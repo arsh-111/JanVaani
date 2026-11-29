@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
-log = logging.getLogger("janwani.audio")
+log = logging.getLogger("JanVaani.audio")
 BYTES_PER_S = 32000  # 16 kHz, 16-bit, mono
 
 

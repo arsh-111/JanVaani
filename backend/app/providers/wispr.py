@@ -21,7 +21,7 @@ from urllib.parse import quote
 
 from .base import STTProvider
 
-log = logging.getLogger("janwani.wispr")
+log = logging.getLogger("JanVaani.wispr")
 PACKET_BYTES = 32000  # 1 s of 16 kHz int16 mono; all packets must have equal duration
 
 

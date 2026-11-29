@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from .base import LLMProvider
 
-log = logging.getLogger("janwani.llm")
+log = logging.getLogger("JanVaani.llm")
 
 
 class LLMAnswer(BaseModel):

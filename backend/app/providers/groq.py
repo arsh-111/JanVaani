@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 from .base import LLMProvider
 from .llm import SYSTEM as VALUE_SYSTEM, LLMAnswer, value_schema
 
-log = logging.getLogger("janwani.groq")
+log = logging.getLogger("JanVaani.groq")
 
 GROQ_URL = "https://api.groq.com/openai/v1"
 

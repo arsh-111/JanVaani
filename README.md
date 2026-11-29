@@ -1,8 +1,8 @@
-# Janwani · जनवाणी
+# JanVaani · जनवाणी
 
-Janwani is a voice assistant that helps ASHA workers fill the **Community Based Assessment Checklist (CBAC)** for early detection of NCDs and TB (NHM, MoHFW, D.O. T-18012/03/2018-TB). It listens to the conversation between the ASHA worker and the family, converts speech to text, and maps each answer to the right form field. It validates each answer and re-asks with text-to-speech when an answer is missing or wrong. The ASHA worker then reviews and edits the answers, and Janwani produces the filled PDF.
+JanVaani is a voice assistant that helps ASHA workers fill the **Community Based Assessment Checklist (CBAC)** for early detection of NCDs and TB (NHM, MoHFW, D.O. T-18012/03/2018-TB). It listens to the conversation between the ASHA worker and the family, converts speech to text, and maps each answer to the right form field. It validates each answer and re-asks with text-to-speech when an answer is missing or wrong. The ASHA worker then reviews and edits the answers, and JanVaani produces the filled PDF.
 
-> Janwani **assists**; the ASHA worker confirms every value. It does **not** diagnose or decide eligibility. It is **not** integrated with any government system. The demo uses synthetic data only.
+> JanVaani **assists**; the ASHA worker confirms every value. It does **not** diagnose or decide eligibility. It is **not** integrated with any government system. The demo uses synthetic data only.
 
 **Deploying** (Railway or any server with Docker): see [DEPLOY.md](DEPLOY.md).
 
@@ -52,7 +52,7 @@ Keys are read only on the server; the browser never receives them. A missing key
 * PDFs (`/api/records/{id}/pdf`, `/api/forms/official/*.pdf`) get `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'` instead, so only our own preview can frame them.
 * `SECURITY_CSP_MODE=off|report-only|enforce` (default: `enforce` when `APP_ENV=production`, otherwise `report-only`). `Strict-Transport-Security` only when `APP_ENV=production` (run that behind HTTPS).
 * Fonts are self-hosted (Fraunces, DM Sans, Noto Sans Devanagari via `@fontsource`, OFL): the app makes no request to Google or any other third party.
-* **No tokens in logs:** the live-interview WebSocket is authenticated by a first `{"type": "auth", "token"}` message instead of `?token=` in its URL (the query parameter still works for older clients). Query strings are stripped from nginx's access log (`janwani_safe` format) and from uvicorn's access/WebSocket lines (`?<redacted>`), so PDF-link tokens and `/api/tts` text never reach the logs either.
+* **No tokens in logs:** the live-interview WebSocket is authenticated by a first `{"type": "auth", "token"}` message instead of `?token=` in its URL (the query parameter still works for older clients). Query strings are stripped from nginx's access log (`JanVaani_safe` format) and from uvicorn's access/WebSocket lines (`?<redacted>`), so PDF-link tokens and `/api/tts` text never reach the logs either.
 
 ## Architecture
 
@@ -89,7 +89,7 @@ flowchart LR
   SESS --> DB
 ```
 
-**Pipeline:** mic stream → streaming STT → (optional LLM) → field mapping → Pydantic validation. If validation fails, Janwani re-asks with TTS and returns to the mic. If it passes, the ASHA worker reviews and edits, then the final PDF is generated and submitted.
+**Pipeline:** mic stream → streaming STT → (optional LLM) → field mapping → Pydantic validation. If validation fails, JanVaani re-asks with TTS and returns to the mic. If it passes, the ASHA worker reviews and edits, then the final PDF is generated and submitted.
 
 ### Mapping text to a field
 
@@ -101,17 +101,17 @@ The questions come in a fixed order, so the **conversation state** decides which
   2. If what is left still looks like a sentence (pronouns, verbs, fillers, too many words), the value is shown at once but amber, the interview moves on, and a small AI model (Groq, `openai/gpt-oss-20b`) is asked in the background for the answer copied **exactly** from the transcript. The server checks the words are really in the transcript (an invented answer is refused), then replaces the value (`answer_refined` event, usually within a second).
   3. Timeout, no key, rate limit or a refused answer: the rule value stays, marked "needs a look" for the review. Structured answers (numbers, yes/no, choices, phone, dates) never use the AI.
   * The AI only receives the question and the transcript text (never audio). `docker compose exec backend python -m app.aibench` measures accuracy and speed on the transcripts already in the database.
-* The rule extractor (`app/extraction.py`) reads numbers (digits, Devanagari digits, and Marathi/Hindi/English number words) and matches the synonym lists for Q only. Code-switching is accepted. If synonyms from two different options appear, Janwani asks one clarification (at most 2). Weak cues such as "आहे" count only when nothing stronger matches. A product without a frequency ("गुटखा") triggers a clarification; Janwani never guesses.
+* The rule extractor (`app/extraction.py`) reads numbers (digits, Devanagari digits, and Marathi/Hindi/English number words) and matches the synonym lists for Q only. Code-switching is accepted. If synonyms from two different options appear, JanVaani asks one clarification (at most 2). Weak cues such as "आहे" count only when nothing stronger matches. A product without a frequency ("गुटखा") triggers a clarification; JanVaani never guesses.
 * The LLM runs only when the rules are unsure. Its reply must match a JSON schema built from Q's options and is validated with Pydantic. Invalid JSON is retried once, then the field goes to **needs review**. Scores are never computed by the LLM.
 * "next / पुढचा / अगला" advances the pointer. Optional fields count as skipped; required ones come back at the end. If the ASHA worker is heard asking a different question (fuzzy match against all prompts), the pointer jumps to that question.
 * Answers that were not stated stay `null`.
 
 ### Two interview modes
 
-| | 👂 **Listen** (manual, default) | 🗣 **Janwani asks** (automatic) |
+| | 👂 **Listen** (manual, default) | 🗣 **JanVaani asks** (automatic) |
 |---|---|---|
-| Who asks | the ASHA, in her own words, in any order | Janwani, aloud (TTS), in form order |
-| What Janwani does | listens to the ASHA ↔ family conversation, works out **who said what**, maps each answer to the question the ASHA asked | asks, listens, re-asks aloud if needed |
+| Who asks | the ASHA, in her own words, in any order | JanVaani, aloud (TTS), in form order |
+| What JanVaani does | listens to the ASHA ↔ family conversation, works out **who said what**, maps each answer to the question the ASHA asked | asks, listens, re-asks aloud if needed |
 | Problems | silent hint card for the ASHA (never interrupts the visit) | re-ask dialog + spoken re-ask |
 | Between questions | "waiting for the ASHA's question" + suggested next + remaining list (tap to pick) | next question is spoken |
 
@@ -129,7 +129,7 @@ You can switch modes mid-interview. Answers collected so far are kept.
    * A statement that names a CBAC topic but answers nothing is taken as the ASHA's question with its question form lost by STT ("दारू पिता का?" heard as "दारू पिटका.").
 3. **Fix a wrong label.** Every bubble's speaker label (ASHA ⇄ / Family ⇄) can be tapped to flip it. The turn is then re-processed.
 
-**Live result (2026-11-27):** a two-voice Sarvam conversation (ASHA = *priya*, respondent = *aditya*; Marathi, Hindi, English) went through the real browser mic path. All 8 question/answer pairs were labelled and mapped correctly, and Janwani spoke 0 times.
+**Live result (2026-11-27):** a two-voice Sarvam conversation (ASHA = *priya*, respondent = *aditya*; Marathi, Hindi, English) went through the real browser mic path. All 8 question/answer pairs were labelled and mapped correctly, and JanVaani spoke 0 times.
 
 ### Languages: screen vs conversation, and code-switching
 
@@ -138,9 +138,9 @@ There are two independent selectors in the header:
 | Selector | What it controls | Options |
 |---|---|---|
 | 🖥 **Screen** | the language the ASHA *reads*: buttons, labels, review table, PDF action text, translations | मराठी · हिन्दी · English |
-| 🗣 **Conversation** | the language Janwani *asks, re-asks (TTS) and listens* in | **Auto-detect** (default) · मराठी · हिन्दी · English |
+| 🗣 **Conversation** | the language JanVaani *asks, re-asks (TTS) and listens* in | **Auto-detect** (default) · मराठी · हिन्दी · English |
 
-* Every question, re-ask and extracted value is sent in all three languages. Janwani speaks in the conversation language, and when the two selectors differ the screen shows a translation (`↳ …`).
+* Every question, re-ask and extracted value is sent in all three languages. JanVaani speaks in the conversation language, and when the two selectors differ the screen shows a translation (`↳ …`).
 * **Auto-detect** starts in the screen language and then follows the respondent. `app/langdetect.py` tags every utterance (MR / HI / EN, or e.g. `HI+EN` for code-mixed speech). It uses Devanagari and romanised marker words (`aahe`, `haan`, `mujhe` …) and words that appear in only one language's prompts or synonyms; digits and words shared by Hindi and Marathi don't count.
 * **When it switches:**
   * a full sentence with ≥3 marker words switches at once;
@@ -155,7 +155,7 @@ There are two independent selectors in the header:
 
 ### The questionnaire comes from the official PDF
 
-Janwani does not hard-code the CBAC questions. It reads them, and where every answer goes, from the government PDF (`backend/app/forms/official/cbac_official.pdf`, the document from `document/`) with **PyMuPDF**:
+JanVaani does not hard-code the CBAC questions. It reads them, and where every answer goes, from the government PDF (`backend/app/forms/official/cbac_official.pdf`, the document from `document/`) with **PyMuPDF**:
 
 * **Read (`app/pdfform/analyze.py`)**
   * Covering-letter pages are scanned images with no text layer. They are reported and skipped, and kept unchanged in the output.
@@ -204,7 +204,7 @@ The coordinate-file / grid workflow (`coords.py`, `oval_coords.py`, `grids.py`, 
 
 Each problem becomes a `ValidationIssue{field_id, code: missing|invalid|out_of_range|contradiction, message}`. An age under 30 shows a **warning** but does not block the form.
 
-For each issue the server sends `validation_failed` and then `reask`. The re-ask uses the phrase template for the chosen language and is spoken with TTS. The mic opens again, and the dialog closes when a valid answer arrives. After **3 re-asks** the field switches to **manual entry**. Confidence below 0.60 is never extracted; Janwani asks the speaker to repeat.
+For each issue the server sends `validation_failed` and then `reask`. The re-ask uses the phrase template for the chosen language and is spoken with TTS. The mic opens again, and the dialog closes when a valid answer arrives. After **3 re-asks** the field switches to **manual entry**. Confidence below 0.60 is never extracted; JanVaani asks the speaker to repeat.
 
 ### Scoring and referral rules (`app/scoring.py`)
 
@@ -265,7 +265,7 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 2. Click **Log in**, then **Demo ASHA**, then **Start**. General information is prefilled from the ASHA profile (6 of 43).
 3. Open **Demo tools** and tap the sample answers ("speak") for name, identifier ("skip"), and so on. The conversation shows grey partials that turn solid, ✓ extracted values with green or amber confidence badges, and the PDF preview filling in.
 4. At **age**, tap **✗ hello**. The **re-ask dialog** opens with the question, speaker icon, TTS and a pulsing mic. Tap the correct answer and the dialog closes.
-5. *(optional)* At **A2** tap **✗ गुटखा**. Janwani asks one clarification ("how often?") instead of guessing.
+5. *(optional)* At **A2** tap **✗ गुटखा**. JanVaani asks one clarification ("how often?") instead of guessing.
 6. Or tick **Auto-play demo** to run the rest, including the scripted wrong answers.
 7. In the **Review** modal, show the score, checklist actions, transcript vs value, and confidence badges. Click **Modify**, change the address, then **Save** (this logs a correction). Click **Regenerate PDF**, then **Submit** (the record locks and the audit log is written). Then **Download PDF**: the file downloads and the app returns to the start screen for the next interview.
 8. Log in as **supervisor** to see the flagged records (noisy / manual_entry / contradiction / needs_review) and the audit log.
@@ -284,7 +284,7 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 
 * With Sarvam's own `language_code=auto`, Marathi came back romanised and tagged `en-IN` ("Mazha vay 52 varsha aahe").
 * Pinning the stream to `mr-IN`/`hi-IN` with `mode=codemix` returned clean Devanagari with English words kept as-is. All 10 test utterances were extracted correctly.
-* So Janwani **pins Sarvam to the active conversation language**. In Auto mode it detects a switch from the transcript text and **reconnects the stream in the new language** (mr → hi → en seen live).
+* So JanVaani **pins Sarvam to the active conversation language**. In Auto mode it detects a switch from the transcript text and **reconnects the stream in the new language** (mr → hi → en seen live).
 * Trade-off: a stream pinned to Marathi sometimes renders short Hindi answers in Marathi ("मैं महिला हूँ" → "मी महिला आहे"). A switch to Hindi may therefore take one or two extra answers. If the family clearly speaks Hindi throughout, choose हिन्दी as the conversation language.
 * `SARVAM_STT_LANGUAGE=auto` switches back to Sarvam's own detection. `LOG_LEVEL=DEBUG` logs every Sarvam event.
 
@@ -295,18 +295,18 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 | STT | Sarvam realtime WS `wss://api.sarvam.ai/speech-to-text-realtime/ws` (`saaras:v4`, mr-IN/hi-IN/en-IN, 16 kHz linear16, base64 `audio_input`) | key missing / provider error → **browser Web Speech** (Chrome, keyless, needs internet) → **manual entry screen** (also used when the mic is denied) |
 | STT (optional) | Wispr Flow WS (dictation-oriented, exclusive access; one socket per utterance, commit on end of speech) | same as above |
 | Extraction | Deterministic rules (free, offline) | LLM only when unsure; if the LLM is missing or fails → field marked *needs review* |
-| TTS | Browser speechSynthesis (free; uses mr-IN/hi-IN voices if the device has them) | Sarvam `bulbul:v3` via `/api/tts` if enabled (Sarvam's default voice). In *Janwani asks* mode each question is spoken with a natural lead-in in its language (a greeting first; then e.g. "बरं.", "अच्छा जी।", "Alright, next one."; "let's continue in Hindi" after a switch). The screen and the form keep the plain wording |
+| TTS | Browser speechSynthesis (free; uses mr-IN/hi-IN voices if the device has them) | Sarvam `bulbul:v3` via `/api/tts` if enabled (Sarvam's default voice). In *JanVaani asks* mode each question is spoken with a natural lead-in in its language (a greeting first; then e.g. "बरं.", "अच्छा जी।", "Alright, next one."; "let's continue in Hindi" after a switch). The screen and the form keep the plain wording |
 | Network | – | Offline banner. Drafts, queued messages and offline audio go to IndexedDB and sync on reconnect (`/api/records/{id}/audio`). |
 
 **Cost control:**
 
 * The LLM is called only for unsure answers, never for every turn.
-* STT is billed by audio duration, so audio streams only during a session and pauses while Janwani speaks.
+* STT is billed by audio duration, so audio streams only during a session and pauses while JanVaani speaks.
 * Check current Sarvam and Anthropic pricing before a pilot. Prices are not hard-coded here.
 
 The LLM call sends the `server-side-fallback` beta header with `fallbacks: "default"`; remove both in `app/providers/llm.py` if they are not wanted.
 
-**Live-verified:** the Sarvam realtime endpoint was contacted with a deliberately invalid key, and it returned the documented `{"event":"error"}` message and a 1003 close. Janwani then switched to browser STT.
+**Live-verified:** the Sarvam realtime endpoint was contacted with a deliberately invalid key, and it returned the documented `{"event":"error"}` message and a 1003 close. JanVaani then switched to browser STT.
 
 **Not verified:** Sarvam and Wispr with *valid* keys, and the Claude LLM path. No keys were available, so these adapters follow the docs but have not been exercised end to end.
 

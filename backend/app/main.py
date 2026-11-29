@@ -1,4 +1,4 @@
-"""Janwani API: FastAPI + WebSocket session endpoint."""
+"""JanVaani API: FastAPI + WebSocket session endpoint."""
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +30,7 @@ from .session import InterviewSession, display_value
 from .validation import age_band_score, validate_field, validate_record, warnings_for
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("janwani")
+log = logging.getLogger("JanVaani")
 
 
 class _RedactQueryStrings(logging.Filter):
@@ -62,11 +62,11 @@ async def lifespan(app: FastAPI):
     form = load_form()  # generated from the official PDF (python -m app.pdfform ingest)
     log.info("Form: %s (%d questions) from %s", form["version"], len(form["fields"]),
              form.get("source", {}).get("filename", "?"))
-    log.info("Janwani up: AI_MODE=%s STT=%s LLM=%s", settings.ai_mode, providers.stt_status(), providers.llm_status())
+    log.info("JanVaani up: AI_MODE=%s STT=%s LLM=%s", settings.ai_mode, providers.stt_status(), providers.llm_status())
     yield
 
 
-app = FastAPI(title="Janwani API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="JanVaani API", version="1.0.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_methods=["*"],
                    allow_headers=["*"])
 
@@ -601,7 +601,7 @@ async def tts(text: str, lang: str = "mr", if_none_match: str | None = Header(de
     return Response(audio, media_type="audio/wav", headers=headers)
 
 
-_csp_log = logging.getLogger("janwani.csp")
+_csp_log = logging.getLogger("JanVaani.csp")
 _csp_seen: dict[str, float] = {}
 
 
@@ -792,7 +792,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
                 await sess.goto(data["field_id"])
             elif kind in ("conv_lang", "lang"):  # conversation language: auto | mr | hi | en
                 await sess.set_conv_mode(data.get("mode") or data.get("lang", "auto"))
-            elif kind == "mode":  # manual (listen to ASHA <-> family) | auto (Janwani asks)
+            elif kind == "mode":  # manual (listen to ASHA <-> family) | auto (JanVaani asks)
                 await sess.set_interview_mode(data.get("mode", "manual"))
             elif kind == "relabel":  # ASHA corrects who said an utterance
                 await sess.relabel(int(data["transcript_id"]), data.get("speaker", "family"))

@@ -6,11 +6,11 @@ const run = (events: any[], s: State = reducer(initialState, { type: "start", re
   events.reduce<State>((acc, e) => reducer(acc, { type: "server", event: e }), s);
 const q = (field_id: string, source: string) => ({
   type: "question", field_id, section: "personal", text: "तुमचे वय किती पूर्ण वर्षे आहे?", label: "वय", index: 3,
-  options: [], field_type: "int", reask: false, source, mode: source === "janwani" ? "auto" : "manual",
+  options: [], field_type: "int", reask: false, source, mode: source === "JanVaani" ? "auto" : "manual",
 });
 
 describe("manual (listen) mode", () => {
-  it("waits for the ASHA; her question does not become a Janwani bubble", () => {
+  it("waits for the ASHA; her question does not become a JanVaani bubble", () => {
     let s = run([{ type: "mode", mode: "manual" }, { type: "awaiting", suggested: { field_id: "name", labels: { en: "Name" } }, remaining: [] }]);
     expect(s.mode).toBe("manual");
     expect(s.question).toBeNull();
@@ -21,13 +21,13 @@ describe("manual (listen) mode", () => {
     ], s);
     expect(s.awaiting).toBeNull();
     expect(s.question?.field_id).toBe("age");
-    expect(s.messages.map((m) => m.speaker)).toEqual(["asha"]); // no "Janwani asks" bubble
+    expect(s.messages.map((m) => m.speaker)).toEqual(["asha"]); // no "JanVaani asks" bubble
     expect(s.messages[0]).toMatchObject({ tid: 7, askedField: "age" });
   });
 
-  it("auto mode: Janwani's own question is a bubble", () => {
-    const s = run([q("age", "janwani")]);
-    expect(s.messages.at(-1)?.speaker).toBe("janwani");
+  it("auto mode: JanVaani's own question is a bubble", () => {
+    const s = run([q("age", "JanVaani")]);
+    expect(s.messages.at(-1)?.speaker).toBe("JanVaani");
   });
 
   it("silent re-ask becomes an inline hint, not the modal", () => {
@@ -37,7 +37,7 @@ describe("manual (listen) mode", () => {
     expect(s.phase).not.toBe("reask");
     const s2 = run([{ type: "answer_extracted", field_id: "age", value: 52, display: "52", confidence: 0.9, labels: { en: "Age" } }], s);
     expect(s2.hint).toBeNull();
-    expect(s2.messages.at(-1)).toMatchObject({ speaker: "janwani", mappedTo: "age" });
+    expect(s2.messages.at(-1)).toMatchObject({ speaker: "JanVaani", mappedTo: "age" });
   });
 
   it("relabel and unmapped update the right utterance", () => {

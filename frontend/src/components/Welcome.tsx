@@ -28,7 +28,7 @@ export function Welcome({ lang, setLang, onLogin }: { lang: Lang; setLang: (l: L
         <div className="flex flex-col items-center gap-4 px-5 pb-10 pt-6 text-center md:items-start md:px-0 md:py-16 md:text-left">
           <div className="flex items-center gap-2.5">
             <Mark />
-            <span className="jw-serif text-[21px] font-semibold">Janwani <span className="font-normal">·</span> <span className="font-medium">जनवाणी</span></span>
+            <span className="jw-serif text-[21px] font-semibold">JanVaani <span className="font-normal">·</span> <span className="font-medium">जनवाणी</span></span>
           </div>
           <div>
             <h1 className="jw-serif text-[clamp(30px,4vw,44px)] font-semibold leading-[1.15]">{t(lang, "welcomeTitle")}</h1>

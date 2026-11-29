@@ -20,7 +20,7 @@ export function setupPwa(): void {
       if (!("caches" in window)) return;
       const files = performance.getEntriesByType("resource").map((r) => r.name)
         .filter((u) => u.startsWith(location.origin + "/assets/"));
-      const cache = await caches.open("janwani-shell-v1");
+      const cache = await caches.open("JanVaani-shell-v1");
       await Promise.all(files.map(async (u) => { if (!(await cache.match(u))) await cache.add(u).catch(() => undefined); }));
     }).catch(() => undefined);
   });

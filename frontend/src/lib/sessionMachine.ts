@@ -1,8 +1,8 @@
 // Pure reducer for the interview UI. Server WebSocket events drive every transition, so it is easy to unit test.
 
-export type Speaker = "asha" | "family" | "filler" | "janwani";
+export type Speaker = "asha" | "family" | "filler" | "JanVaani";
 export type Phase = "idle" | "connecting" | "listening" | "reask" | "manual" | "review" | "submitted" | "error";
-/** manual = Janwani listens to the ASHA <-> family conversation; auto = Janwani asks each question aloud */
+/** manual = JanVaani listens to the ASHA <-> family conversation; auto = JanVaani asks each question aloud */
 export type InterviewMode = "manual" | "auto";
 
 export type L = "mr" | "hi" | "en";
@@ -13,8 +13,8 @@ export interface QuestionEv {
   type: "question"; field_id: string; section: string; text: string; label: string; index: number | null;
   lang?: L; texts?: Texts; labels?: Texts;
   options: Option[]; field_type: string; reask: boolean;
-  mode?: InterviewMode; source?: "janwani" | "asha" | "worker";
-  /** auto mode: what Janwani says aloud (natural lead-in + the question), per language */
+  mode?: InterviewMode; source?: "JanVaani" | "asha" | "worker";
+  /** auto mode: what JanVaani says aloud (natural lead-in + the question), per language */
   spoken?: Texts;
 }
 export interface ReaskEv {
@@ -34,7 +34,7 @@ export interface UnrecognisedEv { type: "unrecognised_question"; transcript_id: 
 export interface Progress { answered: number; total: number; remaining: number; percent: number }
 export interface Message {
   id: number; speaker: Speaker; text: string; final: boolean; confidence?: number; badge?: string;
-  texts?: Texts; // same message in every language (Janwani prompts, extracted values) -> shown in the screen language
+  texts?: Texts; // same message in every language (JanVaani prompts, extracted values) -> shown in the screen language
   lang?: L | null; langTag?: string; mixed?: boolean; // detected language of a spoken utterance
   tid?: number; // transcript id (for "tap to fix speaker")
   askedField?: string | null; // ASHA utterance recognised as this CBAC question
@@ -54,10 +54,10 @@ export interface State {
   phase: Phase;
   recordId: string | null;
   mode: InterviewMode;
-  question: QuestionEv | null; // the open question (asked by Janwani in auto mode, by the ASHA in manual mode)
+  question: QuestionEv | null; // the open question (asked by JanVaani in auto mode, by the ASHA in manual mode)
   awaiting: AwaitingEv | null; // manual mode: no open question, waiting for the ASHA
   hint: ReaskEv | ManualEv | null; // manual mode: silent problem for the ASHA (no modal, no TTS)
-  unrecognised: UnrecognisedEv | null; // manual mode: ASHA asked something Janwani could not place
+  unrecognised: UnrecognisedEv | null; // manual mode: ASHA asked something JanVaani could not place
   messages: Message[];
   partial: string | null;
   progress: Progress;
@@ -72,7 +72,7 @@ export interface State {
   mock: boolean;
   speechActive: boolean;
   convMode: ConvMode; // what the ASHA chose: auto-detect or a fixed conversation language
-  activeLang: L | null; // language Janwani is currently asking / listening in
+  activeLang: L | null; // language JanVaani is currently asking / listening in
   lastSwitch: { from: L | null; to: L; at: number } | null;
 }
 
@@ -152,15 +152,15 @@ function onEvent(s: State, ev: any): State {
       const q = ev as QuestionEv;
       const changed = s.question?.field_id !== q.field_id;
       const reask = s.reask && s.reask.field_id !== q.field_id ? null : s.reask;
-      // Only a question Janwani itself asks (auto mode) appears as a Janwani bubble. In manual mode the ASHA's own
-      // words are already in the conversation; Janwani just highlights which CBAC question it recognised.
-      const spoken = (q.source ?? "janwani") === "janwani" && (changed || q.reask);
+      // Only a question JanVaani itself asks (auto mode) appears as a JanVaani bubble. In manual mode the ASHA's own
+      // words are already in the conversation; JanVaani just highlights which CBAC question it recognised.
+      const spoken = (q.source ?? "JanVaani") === "JanVaani" && (changed || q.reask);
       return {
         ...s, question: q, reask, awaiting: null, unrecognised: null,
         hint: s.hint && s.hint.field_id !== q.field_id ? null : s.hint,
         manual: s.manual && s.manual.field_id !== q.field_id ? null : s.manual,
         phase: s.phase === "review" || s.phase === "submitted" ? s.phase : reask ? "reask" : "listening",
-        messages: spoken ? push(s, { speaker: "janwani", text: q.text, texts: q.texts, lang: q.lang, final: true }) : s.messages,
+        messages: spoken ? push(s, { speaker: "JanVaani", text: q.text, texts: q.texts, lang: q.lang, final: true }) : s.messages,
       };
     }
     case "awaiting":
@@ -199,7 +199,7 @@ function onEvent(s: State, ev: any): State {
         lastIssue: null,
         banners: { ...s.banners, noise: undefined, warning: ev.warnings?.[0]?.message ?? s.banners.warning },
         messages: push(s, {
-          speaker: "janwani", text: `✓ ${ev.display || "—"}`, final: true, confidence: ev.confidence, badge: ev.badge,
+          speaker: "JanVaani", text: `✓ ${ev.display || "—"}`, final: true, confidence: ev.confidence, badge: ev.badge,
           texts: ev.displays ? Object.fromEntries(Object.entries(ev.displays).map(([k, v]) => [k, `✓ ${v || "—"}`])) : undefined,
           fieldLabels: ev.labels, mappedTo: ev.field_id,
         }),
@@ -222,7 +222,7 @@ function onEvent(s: State, ev: any): State {
       if (ev.silent) return { ...s, hint: ev as ReaskEv }; // manual mode: quiet hint, the conversation continues
       return {
         ...s, reask: ev as ReaskEv, phase: "reask",
-        messages: push(s, { speaker: "janwani", text: ev.text, texts: ev.texts, lang: ev.lang, final: true }),
+        messages: push(s, { speaker: "JanVaani", text: ev.text, texts: ev.texts, lang: ev.lang, final: true }),
       };
     case "manual_entry":
       if (ev.silent) return { ...s, hint: ev as ManualEv };
@@ -238,7 +238,7 @@ function onEvent(s: State, ev: any): State {
     case "done":
       return {
         ...s, done: ev as DoneEv, phase: "review", reask: null, manual: null, hint: null, awaiting: null, answers: ev.answers,
-        pdfVersion: s.pdfVersion + 1, messages: push(s, { speaker: "janwani", text: ev.text, texts: ev.texts, final: true }),
+        pdfVersion: s.pdfVersion + 1, messages: push(s, { speaker: "JanVaani", text: ev.text, texts: ev.texts, final: true }),
       };
     case "error":
       return { ...s, banners: { ...s.banners, error: ev.message } };

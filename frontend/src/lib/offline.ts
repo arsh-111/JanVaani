@@ -1,5 +1,5 @@
 // IndexedDB: drafts (UI snapshot), outgoing message queue and audio captured while offline. Synced on reconnect.
-const DB = "janwani";
+const DB = "JanVaani";
 const STORES = ["drafts", "outbox", "audio"] as const;
 type Store = (typeof STORES)[number];
 

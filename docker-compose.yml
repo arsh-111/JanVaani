@@ -7,14 +7,14 @@ services:
     environment:
       AI_MODE: ${AI_MODE:-mock}
       STT_PROVIDER: ${STT_PROVIDER:-mock}
-      DATABASE_URL: sqlite:////data/janwani.db
+      DATABASE_URL: sqlite:////data/JanVaani.db
       FORM_STORE: /data/forms   # an official PDF uploaded in the app is kept here
       STT_SEND_SILENCE_FILTER: ${STT_SEND_SILENCE_FILTER:-true}  # false = stream all mic audio to STT, as before
       TTS_CACHE_ENABLED: ${TTS_CACHE_ENABLED:-true}              # false = live TTS for every question, as before
       APP_ENV: ${APP_ENV:-development}                           # production refuses the mock email provider
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}                         # empty = smtp when SMTP_USER/SMTP_PASSWORD are set (.env), else mock
     volumes:
-      - janwani-data:/data
+      - JanVaani-data:/data
     restart: unless-stopped
   frontend:
     build: ./frontend
@@ -28,4 +28,4 @@ services:
         condition: service_healthy
     restart: unless-stopped
 volumes:
-  janwani-data:
+  JanVaani-data:

@@ -83,7 +83,7 @@ describe("SpeechGate (send only speech to STT)", () => {
     expect(g.push(chunk(1), 0.08).map(marker)).toEqual([1]);
   });
 
-  it("forgets the pre-roll when muted (Janwani's own voice is never sent)", () => {
+  it("forgets the pre-roll when muted (JanVaani's own voice is never sent)", () => {
     const g = new SpeechGate();
     for (let i = 0; i < 5; i++) g.push(chunk(77), 0.004);
     g.mute();

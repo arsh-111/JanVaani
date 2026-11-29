@@ -96,7 +96,7 @@ def test_session_announces_the_gate_and_logs_seconds_without_content(client, cap
     token = login(client)
     rid = client.post("/api/sessions", json={"lang": "mr"}, headers={"Authorization": f"Bearer {token}"}).json()["record_id"]
     seen: list[dict] = []
-    with caplog.at_level(logging.INFO, logger="janwani.audio"):
+    with caplog.at_level(logging.INFO, logger="JanVaani.audio"):
         with client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=mr&conv=auto&mode=manual") as ws:
             sess = read_until(ws, {"session"}, seen)
             assert sess["audio_gate"]["enabled"] is True and sess["audio_gate"]["hangover_ms"] >= 800

@@ -158,11 +158,11 @@ def test_forgot_password_one_code_logs_out_other_devices_and_notifies(client, ca
     _register(client)
     _signup(client)
     old = client.post("/api/auth/login", json={"username": "kavita.p", "password": "Shivapur#2026"}).json()["token"]
-    with caplog.at_level(logging.INFO, logger="janwani.accounts"):
+    with caplog.at_level(logging.INFO, logger="JanVaani.accounts"):
         t = _ticket(client, "reset")
         r = client.post("/api/auth/password-reset", json={"ticket": t, "password": "Wadgaon@4455", "confirm": "Wadgaon@4455"})
     assert r.status_code == 200
-    assert accounts.OUTBOX[-1]["subject"] == "Janwani: your password was changed"  # a notice, not a second code
+    assert accounts.OUTBOX[-1]["subject"] == "JanVaani: your password was changed"  # a notice, not a second code
     assert all("kavita.pawar@" not in m.getMessage() for m in caplog.records)  # addresses are masked in logs
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {old}"}).status_code == 401  # other devices out
     assert client.post("/api/auth/login", json={"username": "kavita.p", "password": "Shivapur#2026"}).status_code == 401
@@ -206,15 +206,15 @@ def test_smtp_provider_sends_through_gmail_and_never_logs_secrets(client, monkey
             sent["msg"] = msg
 
     monkeypatch.setenv("EMAIL_PROVIDER", "smtp")
-    monkeypatch.setenv("SMTP_USER", "janwani.test@gmail.com")
+    monkeypatch.setenv("SMTP_USER", "JanVaani.test@gmail.com")
     monkeypatch.setenv("SMTP_PASSWORD", "app-password-xyz")
     monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSMTP)
     _register(client)
     with caplog.at_level(logging.DEBUG):
         r = client.post("/api/auth/otp", json={"email": EMAIL, "purpose": "signup"})
     assert r.status_code == 200
-    assert sent["server"] == ("smtp.gmail.com", 465) and sent["login"] == ("janwani.test@gmail.com", "app-password-xyz")
-    assert sent["msg"]["To"] == NORM and sent["msg"]["From"] == "Janwani <janwani.test@gmail.com>"
+    assert sent["server"] == ("smtp.gmail.com", 465) and sent["login"] == ("JanVaani.test@gmail.com", "app-password-xyz")
+    assert sent["msg"]["To"] == NORM and sent["msg"]["From"] == "JanVaani <JanVaani.test@gmail.com>"
     code = re.search(r"\d{6}", sent["msg"]["Subject"]).group(0)
     logs = " ".join(m.getMessage() for m in caplog.records)
     assert "app-password-xyz" not in logs and code not in logs and NORM not in logs

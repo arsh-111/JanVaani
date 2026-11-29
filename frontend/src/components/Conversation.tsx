@@ -5,7 +5,7 @@ import { t, type Lang } from "../lib/i18n";
 const STYLE: Record<string, string> = {
   asha: "bg-surface border-line self-start rounded-[18px_18px_18px_4px]",
   family: "bg-soft border-line self-end rounded-[18px_18px_4px_18px]",
-  janwani: "bg-rv/50 border-rv self-start rounded-[18px_18px_18px_4px]",
+  JanVaani: "bg-rv/50 border-rv self-start rounded-[18px_18px_18px_4px]",
   filler: "bg-transparent border-transparent self-center",
 };
 const BADGE: Record<string, string> = { green: "bg-ok text-ok-ink", amber: "bg-rv text-rv-ink", red: "bg-bad text-bad-ink" };
@@ -35,7 +35,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
 }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }, [messages.length, partial]);
-  const label = (s: string) => t(lang, s === "asha" ? "asha" : s === "family" ? "family" : "janwani");
+  const label = (s: string) => t(lang, s === "asha" ? "asha" : s === "family" ? "family" : "JanVaani");
   const fl = (fid?: string | null, own?: Texts) => (fid ? (own ?? fieldLabels[fid])?.[lang] ?? fid : "");
   return (
     <div className={`flex flex-col gap-2.5 overflow-y-auto p-4 ${className}`} aria-live="polite">
@@ -46,8 +46,8 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
         }
         // Spoken prompts keep the language they were spoken in, with a translation in the screen language.
         // Extracted values (no spoken language) are simply shown in the screen language.
-        const spoken = m.speaker === "janwani" && m.lang;
-        const main = spoken || m.speaker !== "janwani" ? m.text : m.texts?.[lang] ?? m.text;
+        const spoken = m.speaker === "JanVaani" && m.lang;
+        const main = spoken || m.speaker !== "JanVaani" ? m.text : m.texts?.[lang] ?? m.text;
         const translation = spoken && m.lang !== lang ? m.texts?.[lang] : undefined;
         const canFix = onRelabel && m.tid != null && (m.speaker === "asha" || m.speaker === "family");
         return (
@@ -61,9 +61,9 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
                   {label(m.speaker)} ⇄
                 </button>
               ) : <span>{label(m.speaker)}</span>}
-              {m.speaker !== "janwani" && <LangTag tag={m.langTag} mixed={m.mixed} />}
-              {m.speaker === "janwani" && spoken && <LangTag tag={String(m.lang).toUpperCase()} />}
-              {m.speaker !== "janwani" || m.badge ? <ConfidenceBadge value={m.confidence} lang={lang} /> : null}
+              {m.speaker !== "JanVaani" && <LangTag tag={m.langTag} mixed={m.mixed} />}
+              {m.speaker === "JanVaani" && spoken && <LangTag tag={String(m.lang).toUpperCase()} />}
+              {m.speaker !== "JanVaani" || m.badge ? <ConfidenceBadge value={m.confidence} lang={lang} /> : null}
             </div>
             <div className="text-ink">{main}</div>
             {translation && <div className="mt-0.5 text-[13px] text-muted" data-testid="translation">↳ {translation}</div>}
@@ -78,7 +78,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
             {m.speaker === "family" && m.unmapped && (
               <div className="jw-tag mt-1.5 bg-line font-normal text-muted" data-testid="unmapped-chip">{t(lang, "notMapped")}</div>
             )}
-            {m.speaker === "janwani" && m.fieldLabels && (
+            {m.speaker === "JanVaani" && m.fieldLabels && (
               <div className="mt-0.5 text-[11px] text-rv-ink">{t(lang, "answerFor")}: {fl(m.mappedTo, m.fieldLabels)}</div>
             )}
           </div>

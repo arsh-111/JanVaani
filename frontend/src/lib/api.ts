@@ -1,7 +1,7 @@
 export interface User { id: number; username: string; role: "asha" | "supervisor"; full_name: string; profile: Record<string, string> }
 
-const TOKEN_KEY = "janwani.token";
-const USER_KEY = "janwani.user";
+const TOKEN_KEY = "JanVaani.token";
+const USER_KEY = "JanVaani.user";
 
 export const auth = {
   get token(): string | null { return localStorage.getItem(TOKEN_KEY); },

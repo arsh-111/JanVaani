@@ -1,4 +1,4 @@
-"""Manual (listen) mode: Janwani listens to an ASHA <-> family conversation, works out who said what, and maps the
+"""Manual (listen) mode: JanVaani listens to an ASHA <-> family conversation, works out who said what, and maps the
 family's answers to the question the ASHA asked. It never speaks and never posts questions of its own."""
 import json
 
@@ -82,7 +82,7 @@ def test_manual_mode_listens_and_maps_answers(client):  # noqa: F811
         assert of(start, "mode")[0]["mode"] == "manual"
         assert start[-1]["suggested"]["field_id"] == "name"
 
-        # ASHA asks (paraphrased) -> Janwani recognises the question, family answers -> mapped to name
+        # ASHA asks (paraphrased) -> JanVaani recognises the question, family answers -> mapped to name
         ev = say(ws, "तुमचं नाव काय?")
         tr = of(ev, "final_transcript")[0]
         assert tr["speaker"] == "asha" and tr["asked_field"] == "name"
@@ -92,7 +92,7 @@ def test_manual_mode_listens_and_maps_answers(client):  # noqa: F811
         assert of(ev, "final_transcript")[0]["speaker"] == "family"
         assert of(ev, "final_transcript")[0]["mapped_to"] == "name"
         assert of(ev, "answer_extracted")[0]["value"] == "सुनीता पाटील"
-        assert of(ev, "awaiting"), "after an answer Janwani waits for the ASHA's next question"
+        assert of(ev, "awaiting"), "after an answer JanVaani waits for the ASHA's next question"
         assert not of(ev, "question")
 
         # out of order + question and answer in ONE STT segment
@@ -119,7 +119,7 @@ def test_manual_mode_listens_and_maps_answers(client):  # noqa: F811
         tr = of(ev, "final_transcript")[0]
         assert tr["volunteered"] and of(ev, "answer_extracted")[0]["field_id"] == "sex"
 
-        # a question Janwani cannot place -> hint with candidates, nothing mapped
+        # a question JanVaani cannot place -> hint with candidates, nothing mapped
         ev = say(ws, "बरं, अजून काय काय त्रास आहे?")
         assert of(ev, "unrecognised_question")
 
@@ -145,7 +145,7 @@ def test_manual_mode_listens_and_maps_answers(client):  # noqa: F811
     assert speakers["पत्ता."] == "asha"  # correction persisted
 
 
-def test_switching_to_auto_mode_makes_janwani_ask(client):  # noqa: F811
+def test_switching_to_auto_mode_makes_JanVaani_ask(client):  # noqa: F811
     token, hdr, rid = open_manual(client)
     with client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=en&conv=en&mode=manual") as ws:
         while ws.receive_json()["type"] != "awaiting":
@@ -156,7 +156,7 @@ def test_switching_to_auto_mode_makes_janwani_ask(client):  # noqa: F811
         while (e := ws.receive_json())["type"] != "pong":
             ev.append(e)
         q = of(ev, "question")[0]
-        assert q["source"] == "janwani" and q["field_id"] == "name" and q["mode"] == "auto"
+        assert q["source"] == "JanVaani" and q["field_id"] == "name" and q["mode"] == "auto"
 
 
 def test_live_observed_stt_slips(client):  # noqa: F811

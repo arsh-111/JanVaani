@@ -80,7 +80,7 @@ export class SpeechGate {
     return out;
   }
 
-  /** Janwani is speaking (or the mic is paused): close without a tail and forget the pre-roll (our own voice). */
+  /** JanVaani is speaking (or the mic is paused): close without a tail and forget the pre-roll (our own voice). */
   mute(): void {
     this.open = false;
     this.ring = [];

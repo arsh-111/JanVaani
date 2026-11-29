@@ -1,6 +1,6 @@
 """CBAC scoring and referral rules. Always computed by code, never by the LLM.
 
-Janwani does not diagnose: these are the checklist's own action rules, shown to the ASHA worker.
+JanVaani does not diagnose: these are the checklist's own action rules, shown to the ASHA worker.
 """
 from __future__ import annotations
 

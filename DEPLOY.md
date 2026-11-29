@@ -1,6 +1,6 @@
-# Deploying Janwani
+# Deploying JanVaani
 
-Janwani is two containers: **frontend** (nginx: the web app, security headers, forwards `/api` and `/ws`) and
+JanVaani is two containers: **frontend** (nginx: the web app, security headers, forwards `/api` and `/ws`) and
 **backend** (FastAPI: interviews, database, PDFs; talks to Sarvam, Groq and Gmail). Locally and on any server with
 Docker, `docker compose up -d --build` runs both. This guide covers **Railway**.
 
@@ -39,7 +39,7 @@ Every setting below has a default that reproduces `docker compose`, so the same 
    PORT=8000
    APP_ENV=production
    SECRET_KEY=<new random value, see below>
-   DATABASE_URL=sqlite:////data/janwani.db
+   DATABASE_URL=sqlite:////data/JanVaani.db
    FORM_STORE=/data/forms
    AI_MODE=real
    STT_PROVIDER=sarvam

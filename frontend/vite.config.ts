@@ -8,7 +8,7 @@ import { themeInitScript } from "./src/lib/themeConfig";
 /** Serves (dev) and emits (build) /theme-init.js from the same constants the app uses. */
 function themeInit(): Plugin {
   return {
-    name: "janwani-theme-init",
+    name: "JanVaani-theme-init",
     configureServer(server) {
       server.middlewares.use("/theme-init.js", (_req, res) => {
         res.setHeader("Content-Type", "text/javascript; charset=utf-8");

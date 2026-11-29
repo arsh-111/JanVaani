@@ -27,9 +27,9 @@ import { Mark, Welcome } from "./components/Welcome";
 interface Health { tts: { active: string } }
 
 export default function App() {
-  // Screen language: what the ASHA reads. Conversation language: what Janwani speaks/listens in ("auto" follows the family).
-  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("janwani.lang") as Lang) || "mr");
-  const [convMode, setConvMode] = useState<ConvMode>(() => (localStorage.getItem("janwani.convMode") as ConvMode) || "auto");
+  // Screen language: what the ASHA reads. Conversation language: what JanVaani speaks/listens in ("auto" follows the family).
+  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("JanVaani.lang") as Lang) || "mr");
+  const [convMode, setConvMode] = useState<ConvMode>(() => (localStorage.getItem("JanVaani.convMode") as ConvMode) || "auto");
   const [switchMsg, setSwitchMsg] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(auth.user);
   const [fixtures, setFixtures] = useState<Fixtures | null>(null);
@@ -42,8 +42,8 @@ export default function App() {
   const [autoplay, setAutoplay] = useState(false);
   const [fieldLabels, setFieldLabels] = useState<Record<string, Texts>>({});
   const [sectionTitles, setSectionTitles] = useState<Record<string, Texts>>({});
-  // Interview mode: "manual" = Janwani listens to the ASHA <-> family conversation; "auto" = Janwani asks aloud.
-  const [mode, setMode] = useState<InterviewMode>(() => (localStorage.getItem("janwani.mode") as InterviewMode) || "manual");
+  // Interview mode: "manual" = JanVaani listens to the ASHA <-> family conversation; "auto" = JanVaani asks aloud.
+  const [mode, setMode] = useState<InterviewMode>(() => (localStorage.getItem("JanVaani.mode") as InterviewMode) || "manual");
   const [typing, setTyping] = useState(false);
   const [silenceMsg, setSilenceMsg] = useState<string | null>(null);
   const [pdfSrc, setPdfSrc] = useState<string | null>(null);
@@ -75,9 +75,9 @@ export default function App() {
   modeRef.current = mode;
   const scriptPos = useRef<Record<string, number>>({});
 
-  useEffect(() => { localStorage.setItem("janwani.lang", lang); document.documentElement.lang = lang; }, [lang]);
-  useEffect(() => { localStorage.setItem("janwani.convMode", convMode); }, [convMode]);
-  useEffect(() => { localStorage.setItem("janwani.mode", mode); dispatch({ type: "setMode", mode }); }, [mode]);
+  useEffect(() => { localStorage.setItem("JanVaani.lang", lang); document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => { localStorage.setItem("JanVaani.convMode", convMode); }, [convMode]);
+  useEffect(() => { localStorage.setItem("JanVaani.mode", mode); dispatch({ type: "setMode", mode }); }, [mode]);
   useEffect(() => {
     api<Health>("/api/health").then((h) => setTtsMode(h.tts.active === "sarvam" ? "sarvam" : "browser")).catch(() => undefined);
     api<Fixtures>("/api/mock/fixtures").then(setFixtures).catch(() => undefined);
@@ -149,7 +149,7 @@ export default function App() {
       onSpeechEnd: () => send({ type: "speech_end" }),
       onSilence: () => {
         const st = stateRef.current;
-        // In Listen mode pauses are normal (the ASHA is thinking/writing): Janwani never speaks up.
+        // In Listen mode pauses are normal (the ASHA is thinking/writing): JanVaani never speaks up.
         if (modeRef.current === "auto" && st.phase === "listening" && !speakingRef.current) {
           setSilenceMsg(t(langRef.current, "silence"));
           void say(t(activeLangRef.current, "silence"), activeLangRef.current);
@@ -174,7 +174,7 @@ export default function App() {
         onLevel: (rms) => monitor.feed(rms),
         onChunk: (pcm, rms) => {
           if (active === "browser") return; // browser STT reads the mic itself
-          if (speakingRef.current) { gate?.mute(); return; } // never send (or pre-roll) Janwani's own voice
+          if (speakingRef.current) { gate?.mute(); return; } // never send (or pre-roll) JanVaani's own voice
           for (const c of gate ? gate.push(pcm, rms) : [pcm]) {
             const sock = ws.current;
             if (sock && sock.readyState === WebSocket.OPEN) sock.send(c);
@@ -204,12 +204,12 @@ export default function App() {
         void openAudio(ev.stt?.active ?? "mock");
       }
       if (ev.type === "stt_error" && ev.fallback === "browser") void openAudio("browser");
-      // Janwani only speaks when it is the interviewer (auto mode). In Listen mode problems are silent hints.
+      // JanVaani only speaks when it is the interviewer (auto mode). In Listen mode problems are silent hints.
       if ((ev.type === "reask" || ev.type === "manual_entry") && !ev.silent) void say(ev.text, ev.lang);
       if (ev.type === "question") {
         setSilenceMsg(null); setTyping(false);
         // auto mode: ask aloud, with the natural lead-in for that language ("बरं.", "अच्छा जी।", "Alright, next one.")
-        if (ev.source === "janwani") void say(ev.spoken?.[ev.lang] ?? ev.text, ev.lang);
+        if (ev.source === "JanVaani") void say(ev.spoken?.[ev.lang] ?? ev.text, ev.lang);
       }
       if (ev.type === "mode") setMode(ev.mode);
       if (ev.type === "language" && ev.switched) setSwitchMsg(t(langRef.current, modeRef.current === "manual" ? "switchedListen" : "switched", { lang: langName(ev.active) }));
@@ -331,7 +331,7 @@ export default function App() {
   const finish = () => {
     pausedRef.current = true;
     sayGen.current++;
-    stopAudio(); // mic, browser recognition, Janwani's voice
+    stopAudio(); // mic, browser recognition, JanVaani's voice
     speakingRef.current = false;
     setSpeaking(false);
     setSilenceMsg(null);
@@ -379,7 +379,7 @@ export default function App() {
         <div className={`mx-auto flex ${width} items-center gap-3 px-4 py-3`}>
           <Mark />
           <div className="min-w-0 flex-1 max-[419px]:sr-only">
-            <h1 className="jw-serif truncate text-xl font-bold leading-tight">Janwani <span className="font-medium text-muted">· जनवाणी</span></h1>
+            <h1 className="jw-serif truncate text-xl font-bold leading-tight">JanVaani <span className="font-medium text-muted">· जनवाणी</span></h1>
             <p className="text-[11px] text-muted">CBAC · NCD &amp; TB</p>
           </div>
           <div className="flex-1 min-[420px]:hidden" aria-hidden="true" />
@@ -433,7 +433,7 @@ export default function App() {
           {s.question && interviewing && (
             <div className="jw-card jw-fade p-5 sm:p-6" data-testid="current-question">
               <div className="jw-label text-center" data-testid="question-source">
-                {s.question.source === "janwani" ? "🗣 " + t(lang, "janwaniAsks") : s.question.source === "asha" ? "👂 " + t(lang, "ashaAsked") : t(lang, "currentQuestion")}
+                {s.question.source === "JanVaani" ? "🗣 " + t(lang, "JanVaaniAsks") : s.question.source === "asha" ? "👂 " + t(lang, "ashaAsked") : t(lang, "currentQuestion")}
                 {" · "}{s.question.labels?.[lang] ?? s.question.label} · {sectionTitles[s.question.section]?.[lang] ?? s.question.section}
               </div>
               <div className="mt-1 text-center text-xs font-semibold text-primary-dark" data-testid="ask-in">

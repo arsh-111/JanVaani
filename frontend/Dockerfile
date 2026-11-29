@@ -7,7 +7,7 @@ RUN npm run build
 
 FROM nginx:1.27-alpine
 # nginx.conf is a template: docker/configure-nginx.sh fills in PORT / BACKEND_URL / DNS at start (defaults = compose)
-COPY nginx.conf /etc/nginx/janwani/default.conf.template
+COPY nginx.conf /etc/nginx/JanVaani/default.conf.template
 COPY docker/configure-nginx.sh /docker-entrypoint.d/30-configure-nginx.sh
 COPY docker/security-headers.sh /docker-entrypoint.d/40-security-headers.sh
 # strip Windows line endings (a checkout on Windows may add them), make the start scripts executable

@@ -25,7 +25,7 @@ from typing import Any, Protocol
 
 from .forms import I18N_DIR, LANGS, askable, load_form, phrase, store_dir
 
-log = logging.getLogger("janwani.tts")
+log = logging.getLogger("JanVaani.tts")
 FORMAT = "wav"
 FIXED_REASKS = ("reask_missing", "reask_invalid", "reask_low_confidence")  # no {detail}: same words every time
 STATS = {"hit": 0, "miss": 0, "live": 0, "chars_sent": 0}
@@ -93,7 +93,7 @@ def store() -> AudioStore:
 # ------------------------------------------------------------------ what may be cached
 @lru_cache(maxsize=8)
 def allowed_texts(lang: str) -> frozenset[str]:
-    """Every fixed sentence Janwani can speak in `lang` for the loaded questionnaire."""
+    """Every fixed sentence JanVaani can speak in `lang` for the loaded questionnaire."""
     out: set[str] = set()
     leads = [phrase(lang, "lead_first"), phrase(lang, "lead_switch"),
              *[x for x in phrase(lang, "lead_next").split("|") if x]]

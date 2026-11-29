@@ -9,10 +9,10 @@ advances the pointer. If the ASHA worker is heard asking a different question, t
 Phases: asking -> (reask | clarify | manual) -> asking ... -> review -> submitted
 
 Two interview modes:
-  * "manual" (listen): the ASHA asks, the family answers, Janwani only listens. Each utterance is classified as
+  * "manual" (listen): the ASHA asks, the family answers, JanVaani only listens. Each utterance is classified as
     ASHA question / family answer / filler (dialogue.py). A recognised question moves the pointer to that field;
     the next family answer is mapped there. Problems become silent hints for the ASHA (no TTS interruptions).
-  * "auto" (ask): Janwani asks each question aloud (TTS in the browser) and treats the reply as the answer.
+  * "auto" (ask): JanVaani asks each question aloud (TTS in the browser) and treats the reply as the answer.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from .providers.mock import MockLLM
 from .textnorm import normalize
 from .validation import ValidationIssue, age_band_score, validate_field, validate_record, warnings_for
 
-log = logging.getLogger("janwani.session")
+log = logging.getLogger("JanVaani.session")
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 MAX_REASKS = 3  # per field, then manual entry
@@ -47,7 +47,7 @@ DONE_STATUSES = {"ok", "manual", "prefilled", "skipped", "edited", "reviewed"}
 SWITCH_AFTER = 2  # auto mode: switch conversation language after 2 consecutive family utterances in a new language
 STRONG_SWITCH = 3  # ...or at once if a single utterance has >= 3 marker words of that language
 CONV_MODES = ("auto", *LANGS)
-INTERVIEW_MODES = ("manual", "auto")  # manual = listen to ASHA <-> family; auto = Janwani asks aloud
+INTERVIEW_MODES = ("manual", "auto")  # manual = listen to ASHA <-> family; auto = JanVaani asks aloud
 
 
 def _cmd_words(kind: str) -> list[list[str]]:
@@ -99,7 +99,7 @@ class InterviewSession:
         self.lang = lang if lang in LANGS else "mr"  # active conversation language (prompts, TTS re-asks, STT)
         self.conv_mode = conv_mode if conv_mode in CONV_MODES else "auto"  # "auto" follows the respondent
         self._pending_lang: tuple[str | None, int] = (None, 0)
-        self._spoken_n = 0  # questions Janwani has read out (auto mode): picks the greeting / lead-in
+        self._spoken_n = 0  # questions JanVaani has read out (auto mode): picks the greeting / lead-in
         self._switch_note = False  # say "let's continue in <language>" before the next spoken question
         self.mode = mode if mode in INTERVIEW_MODES else "manual"
         self.answers: dict[str, Any] = {}
@@ -195,7 +195,7 @@ class InterviewSession:
         return None
 
     def spoken(self, fid: str, reask: bool = False) -> dict[str, str]:
-        """How Janwani says a question aloud (auto mode): the form wording with a natural lead-in in each language
+        """How JanVaani says a question aloud (auto mode): the form wording with a natural lead-in in each language
         (a greeting first, then varied connectors such as "बरं." / "अच्छा जी।" / "Alright, next one."), and a short
         "let's continue in <language>" after a language switch. The screen and the form keep the plain wording."""
         f = load_form()["by_id"][fid]
@@ -214,9 +214,9 @@ class InterviewSession:
         return out
 
     def ask_event(self, fid: str, reask: bool = False) -> dict[str, Any]:
-        """A question Janwani itself is about to ask aloud (auto mode): the question event plus its spoken text."""
+        """A question JanVaani itself is about to ask aloud (auto mode): the question event plus its spoken text."""
         ev = self.question_event(fid, reask=reask)
-        if ev["source"] == "janwani":
+        if ev["source"] == "JanVaani":
             ev["spoken"] = self.spoken(fid, reask)
             self._spoken_n += 1
             self._switch_note = False
@@ -232,12 +232,12 @@ class InterviewSession:
                 "options": [{"value": o["value"], "label": o["label"][self.lang], "labels": dict(o["label"])}
                             for o in f.get("options", [])],
                 "field_type": f["type"], "reask": reask, "mode": self.mode,
-                # who put this question on the table: Janwani (auto mode, spoken by TTS), the ASHA (heard in the
+                # who put this question on the table: JanVaani (auto mode, spoken by TTS), the ASHA (heard in the
                 # conversation) or the worker tapping it in the UI
-                "source": source or ("janwani" if self.mode == "auto" else "worker")}
+                "source": source or ("JanVaani" if self.mode == "auto" else "worker")}
 
     def awaiting_event(self) -> dict[str, Any]:
-        """Manual mode: no question is open; Janwani waits for the ASHA's next question (and suggests one)."""
+        """Manual mode: no question is open; JanVaani waits for the ASHA's next question (and suggests one)."""
         nxt = self.next_field()
         sug = None
         if nxt:
@@ -260,7 +260,7 @@ class InterviewSession:
 
         Default ("pinned"): the active conversation language, even in Auto mode. Live tests showed Sarvam's own
         auto-detect returns Marathi romanised ("Mazha vay 52 varsha aahe", tagged en-IN), while a pinned mr-IN/hi-IN
-        session returns clean Devanagari with English words kept in Latin (mode=codemix). Janwani detects the
+        session returns clean Devanagari with English words kept in Latin (mode=codemix). JanVaani detects the
         switch from the text itself and reconnects STT in the new language (restart_stt).
         SARVAM_STT_LANGUAGE=auto restores Sarvam's per-utterance auto-detect."""
         if self.conv_mode == "auto" and os.environ.get("SARVAM_STT_LANGUAGE", "pinned").lower() == "auto":
@@ -354,7 +354,7 @@ class InterviewSession:
         await self.emit(self.question_event(fid, source=source))
 
     async def advance(self) -> None:
-        if self.mode == "manual":  # the ASHA decides what to ask next; Janwani only suggests
+        if self.mode == "manual":  # the ASHA decides what to ask next; JanVaani only suggests
             self.pointer = None
             self.phase = "asking"
             self.save()
@@ -510,7 +510,7 @@ class InterviewSession:
         await self.emit({"type": "mode", "mode": mode})
         if self.phase in ("review", "submitted"):
             return
-        if mode == "auto":  # Janwani takes over asking, starting with the open or next question
+        if mode == "auto":  # JanVaani takes over asking, starting with the open or next question
             self.pointer = self.pointer or self.next_field()
             if self.pointer:
                 await self.emit(self.ask_event(self.pointer))
@@ -671,7 +671,7 @@ class InterviewSession:
         key = {"missing": "reask_missing", "out_of_range": "reask_out_of_range", "contradiction": "reask_contradiction",
                "low_confidence": "reask_low_confidence"}.get(code, "reask_invalid")
         await self.emit({"type": "reask", "field_id": fid, "kind": "low_confidence" if code == "low_confidence" else "reask",
-                         "silent": self.mode == "manual",  # manual mode: hint for the ASHA, Janwani does not speak
+                         "silent": self.mode == "manual",  # manual mode: hint for the ASHA, JanVaani does not speak
                          "code": code, "message": issue.message, "question": question,
                          "text": phrase(self.lang, key, question=question, detail=issue.detail), "lang": self.lang,
                          "texts": {lang: phrase(lang, key, question=prompts[lang], detail=issue.detail) for lang in LANGS},

@@ -1,4 +1,4 @@
-"""How Janwani sounds: Sarvam's default voice (configurable per language), and questions spoken with that language's natural
+"""How JanVaani sounds: Sarvam's default voice (configurable per language), and questions spoken with that language's natural
 lead-ins (greeting, connectors, "let's continue in Hindi") while the screen and the form keep the plain wording."""
 import json
 
@@ -28,7 +28,7 @@ def test_auto_mode_speaks_questions_with_natural_lead_ins_and_follows_a_language
         # first question: a greeting, then the form wording; the screen text stays the plain question
         assert q1["spoken"]["mr"] == f"{phrase('mr', 'lead_first')} {q1['texts']['mr']}"
         assert q1["text"] == q1["texts"]["mr"] and set(q1["spoken"]) == {"mr", "hi", "en"}
-        # the family answers in Hindi twice: Janwani switches and says so before the next question
+        # the family answers in Hindi twice: JanVaani switches and says so before the next question
         ws.send_text(json.dumps({"type": "utterance", "text": "मेरा नाम सुनीता पाटिल है"}))
         read_until(ws, {"language"}, seen)
         q2 = read_until(ws, {"question"}, seen)
@@ -50,4 +50,4 @@ def test_listen_mode_questions_are_not_spoken(client):  # noqa: F811
         client_q = {"type": "goto", "field_id": "age"}
         ws.send_text(json.dumps(client_q))
         q = read_until(ws, {"question"}, seen)
-        assert q["source"] != "janwani" and "spoken" not in q
+        assert q["source"] != "JanVaani" and "spoken" not in q
