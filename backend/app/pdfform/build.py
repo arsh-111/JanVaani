@@ -32,7 +32,11 @@ _STOP = {"the", "of", "in", "a", "an", "for", "to", "any", "your", "you", "do", 
 _KIND_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier", "choice", "yesno"},
                "scored": {"choice", "yesno", "derived", "number"},
                "yesno": {"yesno"},
-               "circle": {"multi"}}
+               "circle": {"multi"},
+               "choice": set()}  # fillable radio / combo box: keeps the PDF's own options, never a lexicon concept
+_WIDGET_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier"}, "checkbox": {"yesno"}}
+# Concept keys that belong to the lexicon's own form (CBAC) and must not travel to another form's matched fields.
+_FORM_SPECIFIC = ("warn_below", "warn_text", "warn_phrase")
 
 
 # ------------------------------------------------------------------ text helpers
@@ -124,6 +128,9 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
           lexicon: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     lex = lexicon or load_lexicon()
     concepts = {c["id"]: c for c in lex["fields"]}
+    # Is this PDF the lexicon's own form (the CBAC)? Only then do its form-specific rules (target-group warning,
+    # referral actions, short title, form id) apply; any other form borrows just wording, prompts and synonyms.
+    known_form = bool(analysis.get("title")) and similarity(analysis["title"], lex.get("title", {}).get("en", "")) >= 0.6
     report: dict[str, Any] = {"pages": analysis["pages"], "matched": [], "generated": [], "unused_lexicon": [],
                               "translated": [], "warnings": []}
 
@@ -162,13 +169,14 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
     pairs = []
     for i, it in enumerate(items):
         sid = sec_of_title.get(it.get("section", ""))
+        allowed = _WIDGET_TYPES.get(it["widget"]["wtype"], set()) if it.get("widget") else _KIND_TYPES[it["kind"]]
         for cid, c in concepts.items():
-            if c["type"] not in _KIND_TYPES[it["kind"]]:
+            if c["type"] not in allowed:
                 continue
             if sid and any(x["id"] == sid for x in lex["sections"]) and c["section"] != sid:
                 continue
             score = max(similarity(it["label"], t) for t in _concept_texts(c) if t)
-            if score >= MATCH_MIN:
+            if score >= MATCH_MIN and (known_form or _fits(it, c, score)):
                 pairs.append((score, i, cid))
     pairs.sort(reverse=True)
     match: dict[int, tuple[str, float]] = {}
@@ -200,6 +208,13 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
             f.pop("score_map", None)
             f.pop("extra_synonyms", None)
             f.pop("pdf_match", None)
+            if not known_form:  # scores, flags and target-group rules come from this PDF, not from the CBAC
+                for k in ("scored", "symptom", "flags", "bands", "bands_by_sex", "prefill"):
+                    f.pop(k, None)
+                for k in _FORM_SPECIFIC:
+                    f.get("validation", {}).pop(k, None)
+                for o in f.get("options", []):
+                    o.pop("score", None)
             f["label"] = {**f["label"], "en": clean_label(it["label"])}
             report["matched"].append({"field_id": cid, "pdf_label": it["label"], "page": it["page"] + 1,
                                       "score": round(score, 2)})
@@ -214,14 +229,20 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
             f["applies_if"] = {"field": sex_id, "equals": "F"}
         elif re.search(r"\bmen only\b|\bmales? only\b", stitle, re.I) and sex_id:
             f["applies_if"] = {"field": sex_id, "equals": "M"}
-        if it["kind"] == "yesno":
+        if it["kind"] == "yesno" and not it.get("widget"):  # a Yes/No grid of symptoms (a checkbox is just yes/no)
             f["symptom"] = True
-        if it["kind"] == "yesno" and (star_note or dstar_note):  # footnote markers on the label decide TB flags
+        if it["kind"] == "yesno" and not it.get("widget") and (star_note or dstar_note):  # footnote markers on the label decide TB flags
             lab = it["label"].rstrip()
             f["flags"] = ["tb_dstar"] if lab.endswith("**") and dstar_note else ["tb_star"] if lab.endswith("*") and star_note else []
         layout[f["id"]] = _place(it, f, report)
         fields.append(f)
 
+    for f in fields:  # bands that differ by sex (CBAC waist) -> the generic form: bands chosen by another answer
+        by_sex = f.pop("bands_by_sex", None)
+        if by_sex and sex_id:
+            f["bands_by"] = {"field": sex_id, "bands": by_sex}
+        elif by_sex:
+            report["warnings"].append(f"{f['id']}: bands depend on sex, but the form has no sex question")
     with_fields = {f["section"] for f in fields}  # "Part B" only groups B1/B2: no questions of its own
     sections = [s for s in sections if s["id"] in with_fields]
     total = next((it for it in analysis["items"] if it["kind"] == "total"), None)
@@ -231,33 +252,97 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
         if cid not in used:
             report["unused_lexicon"].append({"field_id": cid, "label": c["label"]["en"]})
 
-    title = dict(lex.get("title", {}))
+    title = dict(lex.get("title", {})) if known_form else tr(analysis.get("title") or "Form")
     if analysis.get("title"):
-        if similarity(analysis["title"], title.get("en", "")) < 0.6:
-            title = tr(analysis["title"])
         title["en"] = analysis["title"]
+    short = dict(lex.get("short_title", {})) if known_form else tr(_short(title["en"]))
+    scored = any(f.get("scored") for f in fields)
+    notes_found = {"threshold": threshold is not None, "refer": refer_note is not None, "star": star_note is not None,
+                   "dstar": dstar_note is not None}
+    actions = [a for a in lex.get("scoring", {}).get("actions", [])
+               if known_form and notes_found.get(a.get("requires_note", ""), True)]
     form = {
-        "form_id": lex.get("form_id", "cbac"),
+        "form_id": lex.get("form_id", "cbac") if known_form else slug(title["en"], 24),
+        "short_title": short,
         "version": f"pdf-{analysis['sha256'][:10]}",
         "title": title,
         "languages": list(LANGS),
         "sections": sections,
         "option_sets": lex.get("option_sets", {}),
         "commands": lex.get("commands", {}),
-        "scoring": {"high_risk_above": threshold if threshold is not None else 4,
-                    "threshold_from_pdf": threshold is not None},
+        "scoring": {"enabled": scored or bool(actions),
+                    "high_risk_above": threshold if threshold is not None else (4 if scored and known_form else None),
+                    "threshold_from_pdf": threshold is not None, "actions": actions},
         "rules": {"high_risk": thr_note["text"] if thr_note else None, "refer_any_yes": refer_note,
                   "tb_star": star_note, "tb_dstar": dstar_note},
         "source": {"sha256": analysis["sha256"], "page_count": analysis["page_count"],
                    "form_pages": [p["page"] for p in analysis["pages"] if str(p.get("role", "")).startswith("form")]},
         "fields": fields,
     }
-    if not threshold:
+    if not threshold and scored and known_form:
         report["warnings"].append("No 'score above N' sentence found: high-risk threshold defaulted to 4")
+    ocr = analysis.get("ocr", {})
+    scanned = [p["page"] + 1 for p in analysis["pages"] if str(p.get("role", "")).startswith("scanned")]
+    if ocr.get("pages"):
+        nums = ", ".join(str(p + 1) for p in ocr["pages"])
+        report["warnings"].append(f"{'Page ' + nums + ' was' if len(ocr['pages']) == 1 else 'Pages ' + nums + ' were'} "
+                                  "read with OCR: check every question and its wording before publishing")
+    elif ocr.get("needed") and not ocr.get("available"):
+        report["warnings"].append("This PDF is scanned (no text layer) and OCR is not installed: build the backend "
+                                  "with WITH_OCR=true, or upload the digital / fillable version of the form")
+    if any(it.get("widget") for it in items):
+        report["warnings"].append("Fillable PDF: questions come from its own form fields; check the labels")
     report["summary"] = {"questions": len(fields), "matched": len(report["matched"]),
                          "generated": len(report["generated"]), "sections": [s["title"]["en"] for s in sections],
-                         "high_risk_above": form["scoring"]["high_risk_above"]}
+                         "high_risk_above": form["scoring"]["high_risk_above"], "scoring": form["scoring"]["enabled"],
+                         "scanned_pages": scanned, "ocr_pages": [p + 1 for p in ocr.get("pages", [])],
+                         "fillable": any(it.get("widget") for it in items)}
     return form, layout, report
+
+
+def _short(title: str) -> str:
+    """A short header title from a long form title: the text in brackets ("(CBAC)") or the first words."""
+    m = re.search(r"\(([^)]{2,24})\)", title)
+    if m:
+        return m.group(1)
+    words = title.split()
+    return " ".join(words[:5]) + ("…" if len(words) > 5 else "")
+
+
+# Label words -> (type, kind) for a question the lexicon does not know. First match wins; order matters
+# ("date of birth" is a date, "name of the village" is a place, "facility name" is a facility).
+_LABEL_TYPES = [
+    (r"\bdate\b|\bdob\b|\bdd\s*/\s*mm", ("date", None)),
+    (r"e-?mail", ("email", None)),
+    (r"\bpin\s*(code)?\b|\bpincode\b|postal code|zip", ("pincode", None)),
+    (r"phone|mobile|telephone|contact (no|number)", ("phone", None)),
+    (r"aadh?aa?r|\buid\b|voter id|epic", ("identifier", None)),
+    (r"\bage\b|\bweight\b|\bheight\b|how many|number of|\bincome\b|\bamount\b|\bno\.? of\b", ("number", None)),
+    (r"address", ("text", "address")),
+    (r"\bphc\b|\bchc\b|hospital|health (centre|center|facility)|sub[- ]?cent|\bfacility\b|school|anganwadi", ("text", "facility")),
+    (r"village|\btown\b|\bcity\b|\bdistrict\b|\btaluka\b|\bblock\b|\bstate\b|\bward\b", ("text", "place")),
+    (r"\bname\b", ("text", "person_name")),
+]
+
+
+def _fits(it: dict[str, Any], c: dict[str, Any], score: float) -> bool:
+    """Another form borrowing a lexicon concept (for its mr/hi prompts and synonyms): only a close match whose
+    type agrees with what the label itself says ("Name of school" is not the respondent's name)."""
+    if score < 0.75:
+        return False
+    if it["kind"] != "text":
+        return True
+    typ, kind = field_type_from_label(it["label"])
+    same = c["type"] == typ or {c["type"], typ} <= {"int", "number"}
+    return same and (kind is None or c.get("kind") == kind)
+
+
+def field_type_from_label(label: str) -> tuple[str, str | None]:
+    low = label.lower()
+    for pat, out in _LABEL_TYPES:
+        if re.search(pat, low):
+            return ("int", None) if out[0] == "number" and re.search(r"\bage\b|how many|number of|\bno\.? of", low) else out
+    return "text", None
 
 
 def _generated(it: dict[str, Any], sid: str, tr, lex: dict[str, Any], taken: set[str]) -> dict[str, Any]:
@@ -267,8 +352,8 @@ def _generated(it: dict[str, Any], sid: str, tr, lex: dict[str, Any], taken: set
         fid += "_x"
     f: dict[str, Any] = {"id": fid, "generated": True, "label": tr(label)}
     low = label.lower()
-    if it["kind"] == "yesno":
-        f.update(type="yesno", required=True, options=copy.deepcopy(lex["option_sets"]["yes_no"]))
+    if it["kind"] == "yesno":  # a fillable checkbox may stay unticked: not required
+        f.update(type="yesno", required=not it.get("widget"), options=copy.deepcopy(lex["option_sets"]["yes_no"]))
         q = label.rstrip("*").strip()
         prompt = q if q.endswith("?") else (q + "?" if re.match(r"(do|does|are|is|have|has|any)\b", low)
                                             else f"Do you have {q[:1].lower() + q[1:]}?")
@@ -280,6 +365,11 @@ def _generated(it: dict[str, Any], sid: str, tr, lex: dict[str, Any], taken: set
                          "synonyms": {"en": [norm(txt)]}})
         f.update(type="choice", required=True, scored=True, options=opts)
         prompt = label if label.endswith("?") else f"{label}?"
+    elif it["kind"] == "choice":  # fillable radio group / combo box: the PDF's own options
+        f.update(type="choice", required=False,
+                 options=[{"value": slug(o["text"], 24), "label": tr(o["text"]), "synonyms": {"en": [norm(o["text"])]}}
+                          for o in it["options"]])
+        prompt = f"{label}: " + ", ".join(o["text"] for o in it["options"]) + "?"
     elif it["kind"] == "circle":
         opts = [{"value": slug(o["text"], 24), "score": 0, "label": tr(o["text"]),
                  "synonyms": {"en": [norm(o["text"])]}} for o in it["options"]]
@@ -288,11 +378,13 @@ def _generated(it: dict[str, Any], sid: str, tr, lex: dict[str, Any], taken: set
         f.update(type="multi", required=True, options=opts)
         prompt = f"{label}: " + ", ".join(o["text"] for o in it["options"]) + "?"
     else:
-        typ = ("date" if "date" in low else "phone" if re.search(r"phone|mobile|telephone", low) else
-               "int" if re.search(r"\bage\b", low) else "text")
+        typ, kind = field_type_from_label(low)
         f.update(type=typ, required=False)
+        if kind:
+            f["kind"] = kind
         if it.get("codes"):
             f.update(type="yesno", options=copy.deepcopy(lex["option_sets"]["yes_no"]))
+            f.pop("kind", None)
         prompt = f"What is the {label[:1].lower() + label[1:]}?"
     f["prompts"] = tr(prompt)
     return f
@@ -301,6 +393,16 @@ def _generated(it: dict[str, Any], sid: str, tr, lex: dict[str, Any], taken: set
 def _place(it: dict[str, Any], f: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     """Where this field's answer goes on the PDF, and align the field's options/bands with the PDF's rows."""
     page = it["page"]
+    wid = it.get("widget")
+    if wid:  # fillable field: filled by its name; choices map our option value -> the PDF's own on-state / export
+        lay = {"kind": "widget", "page": page, "name": wid["name"], "wtype": wid["wtype"], "rect": it["value_rect"]}
+        if wid["wtype"] == "checkbox":
+            lay["on"] = wid.get("on", "Yes")
+        if it.get("options"):
+            lay["options"] = {o["value"]: po["on"] for o, po in zip(f.get("options", []), it["options"])}
+            lay["option_rects"] = {o["value"]: po["rect"] for o, po in zip(f.get("options", []), it["options"])
+                                   if po.get("rect")}
+        return lay
     if it["kind"] in ("text", "yesno"):
         lay: dict[str, Any] = {"kind": it["kind"], "page": page, "rect": it["value_rect"]}
         if it.get("codes"):

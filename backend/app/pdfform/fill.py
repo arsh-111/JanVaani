@@ -15,7 +15,7 @@ from typing import Any
 import pymupdf
 
 from ..config import APP_DIR
-from ..forms import fields, load_form, load_layout, template_path
+from ..forms import bands_of, fields, load_form, load_layout, template_path
 from ..scoring import compute
 
 INK = (0.05, 0.16, 0.55)  # blue-black "pen"
@@ -153,11 +153,9 @@ def _band_index(bands: list[dict[str, Any]], value: Any) -> int | None:
 def _row_for(f: dict[str, Any], lay: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any] | None:
     if f["type"] == "derived":
         key = _band_index(f.get("bands", []), answers.get(f.get("derived_from", "")))
-    elif f.get("bands_by_sex"):
-        sex = answers.get("sex")
-        bands = f["bands_by_sex"].get(sex) if sex else None
-        key = next((i for i, b in enumerate(bands or []) if isinstance(answers.get(f["id"]), (int, float))
-                    and answers[f["id"]] <= b["max"]), None)
+    elif f.get("bands_by"):  # bands chosen by another answer (e.g. waist bands by sex)
+        bands = bands_of(f, answers)
+        key = _band_index(bands, answers.get(f["id"])) if bands else None
     else:
         key = answers.get(f["id"])
     return next((r for r in lay.get("rows", []) if r["key"] == key), None) if key is not None else None
@@ -190,6 +188,8 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
                 for r in lay["id_types"].get(_id_type(value), []):
                     ring_words(page, r, width=0.9, max_extra=3)
             w.text(page, lay["rect"], display(f, value))
+        elif kind == "widget":
+            _fill_widget(page, lay, f, value, w)
         elif kind == "yesno":
             if value in ("Y", "N"):
                 w.text(page, lay["rect"], _label(f, value), size=9.5, align="center", bold=value == "Y")
@@ -220,6 +220,33 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
     return finish(doc)
 
 
+def _fill_widget(page: pymupdf.Page, lay: dict[str, Any], f: dict[str, Any], value: Any, w: _Writer) -> None:
+    """Fillable PDF: set the form's own field by name, so the result is still a real filled form.
+    Text the standard PDF form fonts cannot show (Devanagari) is drawn on the page in the field's box instead."""
+    if value in (None, "", []):
+        return
+    for wd in page.widgets() or []:
+        if wd.field_name != lay["name"]:
+            continue
+        if lay["wtype"] == "text":
+            text = display(f, value)
+            if text.isascii():
+                wd.field_value = text
+                wd.update()
+            else:
+                w.text(page, lay["rect"], text)
+        elif lay["wtype"] == "checkbox":
+            wd.field_value = value == "Y"
+            wd.update()
+        elif lay["wtype"] == "radio":  # the chosen button by its position (on-state names are often missing)
+            r = lay.get("option_rects", {}).get(value)
+            wd.field_value = bool(r) and all(abs(a - b) < 0.6 for a, b in zip(wd.rect, r))
+            wd.update()
+        elif lay["wtype"] == "choice" and value in lay.get("options", {}):
+            wd.field_value = lay["options"][value]
+            wd.update()
+
+
 def finish(doc: pymupdf.Document) -> bytes:
     """Every text box embeds its font: keep only the glyphs used and merge duplicates (MBs -> ~template size)."""
     doc.subset_fonts()
@@ -238,7 +265,8 @@ def _footer(doc: pymupdf.Document, meta: dict[str, Any], w: _Writer) -> None:
         parts.append(f"Confirmed by: {meta['confirmed_by']}")
     if meta.get("submitted_at"):
         parts.append(meta["submitted_at"])
-    parts.append("Screening checklist only, not a diagnosis")
+    if load_form().get("scoring", {}).get("enabled"):  # screening forms with scores / referral actions
+        parts.append("Screening checklist only, not a diagnosis")
     r = page.rect
     page.insert_text((24, r.height - 14), "  ·  ".join(parts), fontsize=6.5, color=(0.45, 0.45, 0.45))
 
@@ -247,7 +275,7 @@ def sample_answers() -> dict[str, Any]:
     """Synthetic record (no real person) used by `python -m app.pdfform sample` and the calibration preview."""
     ans: dict[str, Any] = {
         "asha_name": "Sunita Pawar", "village": "Shivapur", "mpw_anm_name": "Rekha Jadhav", "sub_centre": "Shivapur SC",
-        "phc": "Wadgaon PHC", "date": date.today().isoformat(), "name": "रमेश पाटील", "identifier": "123456789012",
+        "phc": "Wadgaon PHC", "date": date.today().isoformat(), "name": "रमेश पाटील", "identifier": "234567890124",
         "age": 52, "sex": "F", "health_insurance_scheme": "Y", "telephone": "9876543210",
         "address": "घर क्र. 12, शिवापूर, ता. हवेली, जि. पुणे", "a2_tobacco": "daily", "a3_alcohol": "N", "a4_waist": 92,
         "a5_activity": "lt150", "a6_family_history": "Y", "c_cooking_fuel": ["firewood", "cow_dung"],
@@ -257,4 +285,22 @@ def sample_answers() -> dict[str, Any]:
     for f in fields():
         if f["type"] == "yesno" and f["id"] not in ans:
             ans[f["id"]] = "Y" if f["id"] in ("b1_cough_2wk", "b1_night_sweats", "b2_breast_lump") else "N"
-    return {k: v for k, v in ans.items() if k in by_id}
+    ans = {k: v for k, v in ans.items() if k in by_id}
+    for f in fields():  # any other form: a plausible synthetic value per type
+        if f["id"] not in ans and f["type"] != "derived":
+            v = date.today().isoformat() if f["type"] == "date" else _SAMPLE.get(f.get("kind") or f["type"])
+            opts = [o["value"] for o in f.get("options", []) if o.get("on_pdf", True)]
+            if f["type"] in ("choice", "yesno") and opts:
+                v = opts[0]
+            elif f["type"] == "multi" and opts:
+                v = opts[:1]
+            elif f["type"] in ("int", "number"):
+                v = f.get("validation", {}).get("min") or 35
+            if v is not None:
+                ans[f["id"]] = v
+    return ans
+
+
+_SAMPLE = {"person_name": "Sample Person", "place": "Shivapur", "facility": "Shivapur PHC", "address": "House 12, Shivapur",
+           "text": "Sample", "phone": "9876543210", "pincode": "411001",
+           "email": "sample@example.org", "identifier": "234567890124"}

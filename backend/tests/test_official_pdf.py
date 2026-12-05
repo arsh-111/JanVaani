@@ -67,8 +67,9 @@ def test_form_comes_from_pdf(analysis):
     assert {o["value"]: o["score"] for o in by["a2_tobacco"]["options"]} == {"never": 0, "past_or_sometimes": 1, "daily": 2}
     assert [(b["min"], b["max"], b["score"]) for b in by["a1_age"]["bands"] if b.get("on_pdf", True)] == \
         [(30, 39, 0), (40, 49, 1), (50, 999, 2)]
-    assert [b["max"] for b in by["a4_waist"]["bands_by_sex"]["F"]] == [80, 90, 999]
-    assert [b["max"] for b in by["a4_waist"]["bands_by_sex"]["M"]] == [90, 100, 999]
+    assert by["a4_waist"]["bands_by"]["field"] == "sex"  # bands chosen by another answer (generic rule)
+    assert [b["max"] for b in by["a4_waist"]["bands_by"]["bands"]["F"]] == [80, 90, 999]
+    assert [b["max"] for b in by["a4_waist"]["bands_by"]["bands"]["M"]] == [90, 100, 999]
     assert form["scoring"]["high_risk_above"] == 4
     assert by["b1_cough_2wk"]["flags"] == ["tb_star"] and by["b1_family_tb"]["flags"] == ["tb_dstar"]
     assert by["b1_fits"]["flags"] == []
@@ -251,8 +252,15 @@ def test_upload_official_pdf(client, tmp_path):
 
     r = client.post("/api/forms/official", content=pdf, headers={**sup, "X-Filename": "cbac.pdf"})
     assert r.status_code == 200, r.text
+    draft = r.json()  # an upload is a draft until the supervisor publishes it
+    assert draft["draft"] is True and draft["summary"]["questions"] == 44 and draft["source"]["filename"] == "cbac.pdf"
+    assert client.get("/api/forms/official", headers=asha).json()["uploaded"] is False  # interviews unchanged
+    assert client.get("/api/forms/draft", headers=asha).status_code == 403
+    r = client.post("/api/forms/draft/publish", headers=sup)
+    assert r.status_code == 200, r.text
     body = r.json()
     assert body["uploaded"] is True and body["summary"]["questions"] == 44 and body["source"]["filename"] == "cbac.pdf"
+    assert client.get("/api/forms/draft", headers=sup).status_code == 404
     assert (tmp_path / "forms" / "active" / "template.pdf").read_bytes() == pdf
     q = {x["id"]: x for x in body["questions"]}
     assert q["a6_family_history"]["page"] == 3 and q["b2_breast_lump"]["applies_if"]["equals"] == "F"

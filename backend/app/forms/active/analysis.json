@@ -1508,5 +1508,10 @@
     412.87
    ]
   }
- ]
+ ],
+ "ocr": {
+  "needed": false,
+  "available": false,
+  "pages": []
+ }
 }

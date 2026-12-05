@@ -323,7 +323,14 @@
    "B2: Women only",
    "Part C: Circle all that Apply"
   ],
-  "high_risk_above": 4
+  "high_risk_above": 4,
+  "scoring": true,
+  "scanned_pages": [
+   1,
+   2
+  ],
+  "ocr_pages": [],
+  "fillable": false
  },
  "source": {
   "filename": "cbac_official.pdf",

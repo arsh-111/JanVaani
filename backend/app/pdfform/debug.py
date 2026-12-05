@@ -41,7 +41,11 @@ def overlay() -> bytes:
 
     for fid, lay in layout.items():
         page = doc[lay["page"]]
-        if lay["kind"] in ("text", "yesno"):
+        if lay["kind"] == "widget":  # fillable field: its own box, and each radio button
+            box(page, lay["rect"], BLUE, f"{fid} ({lay['wtype']})")
+            for val, r in lay.get("option_rects", {}).items():
+                page.draw_oval(pymupdf.Rect(r), color=RED, width=0.6)
+        elif lay["kind"] in ("text", "yesno"):
             box(page, lay["rect"], GREEN, fid)
             for key, rects in lay.get("id_types", {}).items():
                 for r in rects:

@@ -1,8 +1,11 @@
-"""Read a CBAC-style form PDF with PyMuPDF and return its questionnaire *and* exact geometry.
+"""Read a form PDF with PyMuPDF and return its questionnaire *and* exact geometry.
 
-Nothing here knows the CBAC questions in advance: the structure comes from the PDF's own ruled tables
-(`page.find_tables()`), cell texts and word/character boxes (`get_text("words")`, `search_for`). The result is a
-list of items in reading order, each carrying the rectangles where an answer must go on the official page:
+Nothing here knows any form's questions in advance. Per page, in this order:
+  1. fillable fields (AcroForm widgets: acroform.py) — the form's own fields, exact names and positions;
+  2. ruled tables (`page.find_tables()`), cell texts and word boxes — table forms such as the CBAC;
+  3. "Label: ______" lines on pages without tables (freeform.py);
+  4. scanned pages: OCR when installed and the whole document is scanned (freeform.py), else reported, not guessed.
+The result is a list of items in reading order, each carrying the rectangles where an answer must go on the page:
 
   text      label cell + the free area to write in (after the label, or a "______" blank, or the empty cell next to it)
   scored    a question with a range of options; per option the score digit to circle ("Circle Any") and the
@@ -11,7 +14,8 @@ list of items in reading order, each carrying the rectangles where an answer mus
   yesno     a symptom label and its empty "Yes/No" answer cell
   circle    "Circle all that apply" lines: a label and the option words to circle
 
-plus notes (footnotes, the risk threshold sentence). Scanned pages without a text layer are reported, not guessed.
+  choice    a fillable radio group / combo box: its options and what to set for each
+plus notes (footnotes, the risk threshold sentence).
 All coordinates are PDF points in PyMuPDF's top-left origin space.
 """
 from __future__ import annotations
@@ -22,6 +26,9 @@ from typing import Any
 
 import pymupdf
 
+from .acroform import read_widgets
+from .freeform import label_lines, ocr_available, ocr_textpage, ruled_cells
+
 R = lambda r: [round(float(v), 2) for v in r]  # noqa: E731  JSON-friendly rect
 
 
@@ -30,9 +37,9 @@ def _clean(s: str) -> str:
 
 
 class _Page:
-    def __init__(self, page: pymupdf.Page):
+    def __init__(self, page: pymupdf.Page, textpage: pymupdf.TextPage | None = None):
         self.page = page
-        self.words = page.get_text("words")  # x0, y0, x1, y1, word, block, line, wno
+        self.words = page.get_text("words", textpage=textpage)  # x0, y0, x1, y1, word, block, line, wno
 
     def words_in(self, rect) -> list[tuple]:
         r = pymupdf.Rect(rect)
@@ -330,16 +337,44 @@ def analyze(pdf: bytes | str) -> dict[str, Any]:
     notes: list[dict[str, Any]] = []
     pages: list[dict[str, Any]] = []
     title = ""
+    # OCR only when the whole document has no text layer (a fully scanned form). Scanned cover / instruction pages
+    # in an otherwise digital form (e.g. the CBAC's first two pages) are skipped as before.
+    fully_scanned = all(len(p.get_text().strip()) < 20 for p in doc)
+    ocr = {"needed": fully_scanned and any(p.get_images() for p in doc), "available": ocr_available(), "pages": []}
     for pno, page in enumerate(doc):
         info = {"page": pno, "size": R(page.rect)[2:], "text_chars": len(page.get_text().strip()),
                 "images": len(page.get_images())}
-        if info["text_chars"] < 20:
+        textpage = None
+        if info["text_chars"] < 20 and info["images"] and ocr["needed"]:
+            textpage = ocr_textpage(page)
+            if textpage is not None:
+                ocr["pages"].append(pno)
+        if info["text_chars"] < 20 and textpage is None:
             info["role"] = "scanned/image page: no text layer, no questions read" if info["images"] else "blank"
             pages.append(info)
             continue
-        pg = _Page(page)
-        tabs = page.find_tables()
         before = len(items)
+        pg = _Page(page, textpage)
+        if not title and pg.words:  # until a table heading says otherwise: the page's first line
+            first = min(pg.words, key=lambda w: (w[1], w[0]))
+            first_line = _clean(" ".join(w[4] for w in pg.words if (w[5], w[6]) == (first[5], first[6])))
+        else:
+            first_line = ""
+        if page.first_widget is not None:  # fillable PDF: the form's own fields, exact names and positions
+            items.extend(read_widgets(page, pno))
+            title = title or first_line
+            info["role"] = f"form page (fillable fields): {len(items) - before} answer places"
+            pages.append(info)
+            continue
+        tabs = page.find_tables() if textpage is None else None
+        if tabs is None or not tabs.tables:  # no tables found: blank ruled grid, else "Label: ______" lines
+            found = ruled_cells(page, pg.words, pno) or label_lines(pg.words, page.rect.width, pno)
+            items.extend(found)
+            title = title or first_line
+            info["role"] = (f"form page{' (OCR)' if textpage is not None else ''}: "
+                            f"{len(items) - before} answer places")
+            pages.append(info)
+            continue
         table_rects = []
         for t in tabs.tables:
             rows = _rows(pg, t)
@@ -367,7 +402,7 @@ def analyze(pdf: bytes | str) -> dict[str, Any]:
             merged.append(dict(n))
     notes = merged
     return {"sha256": hashlib.sha256(data).hexdigest(), "page_count": doc.page_count, "pages": pages,
-            "title": title, "sections": sections, "items": items, "notes": notes}
+            "title": title, "sections": sections, "items": items, "notes": notes, "ocr": ocr}
 
 
 if __name__ == "__main__":  # python -m app.pdfform.analyze form.pdf  -> dump what was read
