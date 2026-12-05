@@ -21,7 +21,6 @@ from .forms import load_form
 from .providers import llm_status, make_llm
 from .providers.base import LLMProvider
 
-TEXT_FIELDS = {"name", "asha_name", "mpw_anm_name", "village", "sub_centre", "phc", "address"}
 BUILT_IN = [
     ("name", "my name is abhi"), ("name", "Mazha poorn naav Harshal Shivaji Shirke."),
     ("name", "माझं पूर्ण नाव Harshal आहे, Harshal Shivaji Shirke."), ("name", "Achha karke diya hai waise usne."),
@@ -34,8 +33,9 @@ BUILT_IN = [
 
 
 def _from_db(limit: int = 80) -> list[tuple[str, str]]:
+    text_fields = [f["id"] for f in load_form()["fields"] if f["type"] == "text"]
     with get_db() as db:
-        rows = db.query(Transcript.field_id, Transcript.text).filter(Transcript.field_id.in_(TEXT_FIELDS)) \
+        rows = db.query(Transcript.field_id, Transcript.text).filter(Transcript.field_id.in_(text_fields)) \
             .order_by(Transcript.id.desc()).limit(500).all()
     seen, out = set(), []
     for fid, text in rows:
@@ -52,7 +52,7 @@ async def main(send_all: bool, pace: float = 2.0) -> None:
     status = llm_status()
     print(f"AI: {status['active']} {status.get('model', '')}" + (f"  ({status['warning']})" if status.get("warning") else ""))
     form = load_form()["by_id"]
-    cases = BUILT_IN + [c for c in _from_db() if c not in BUILT_IN]
+    cases = [c for c in BUILT_IN if c[0] in form] + [c for c in _from_db() if c not in BUILT_IN]
     times: list[float] = []
     fails = 0
     print(f"{'field':12} {'heard':48} {'rules':30} {'AI?':4} {'AI result':30} ms")

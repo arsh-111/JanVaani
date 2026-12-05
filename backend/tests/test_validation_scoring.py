@@ -1,5 +1,10 @@
 from app.forms import applicable_fields, load_form
-from app.scoring import compute, waist_score
+from app.forms import load_form
+from app.scoring import compute, field_score
+
+
+def waist_score(waist, sex):  # CBAC waist bands chosen by sex, now through the generic "bands_by" rule
+    return field_score(load_form()["by_id"]["a4_waist"], {"a4_waist": waist, "sex": sex})
 from app.validation import record_model, validate_field, validate_record, validate_value, warnings_for
 
 from .conftest import full_female_answers
@@ -38,7 +43,9 @@ def test_waist_range_and_phone_and_options():
 
 
 def test_aadhaar_must_be_12_digits_and_identifier_optional():
-    assert validate_value("identifier", "123456789012") == ("123456789012", [])
+    assert validate_value("identifier", "234567890124") == ("234567890124", [])  # synthetic, valid check digit
+    assert codes(validate_value("identifier", "123456789012")[1]) == [("identifier", "invalid")]  # Verhoeff fails
+    assert codes(validate_value("identifier", "034567890124")[1]) == [("identifier", "invalid")]  # cannot start 0/1
     assert codes(validate_value("identifier", "12345678901")[1]) == [("identifier", "invalid")]
     assert validate_value("identifier", None) == (None, [])
     assert validate_value("identifier", "abc1234567")[0] == "ABC1234567"

@@ -169,8 +169,13 @@ def _text(f: dict[str, Any], text: str) -> Extraction:
 
 
 # ------------------------------------------------------------------ person names
-# Fields that hold a person's name: never keep the sentence around it, never take an ASHA prompt as a name.
-NAME_FIELDS = {"name", "asha_name", "mpw_anm_name"}
+# Fields that hold a person's name (form field "kind": "person_name"): never keep the sentence around it, never
+# take an ASHA prompt as a name.
+
+
+def kind_of(f: dict[str, Any]) -> str:
+    """The form's declared kind of a free-text field: person_name | place | facility | address | text."""
+    return f.get("kind") or "text"
 # Carrier phrases and fillers around a name, longest first (mr / hi / en and romanised speech).
 NAME_CARRIERS = [
     "माझे पूर्ण नाव", "माझं पूर्ण नाव", "माझे नाव", "माझं नाव", "पूर्ण नाव", "माझं पूर्ण", "माझे पूर्ण", "माझा", "माझं", "माझे",
@@ -281,8 +286,7 @@ SENTENCE_WORDS = {normalize(w) for w in [
     "क्या", "का", "की", "के", "को", "से", "में",
 ]}
 # Longest plausible answer, in words, per kind of field.
-MAX_WORDS = {"name": 4, "place": 5, "address": 14}
-PLACE_FIELDS = {"village", "sub_centre", "phc"}
+MAX_WORDS = {"person_name": 4, "place": 5, "facility": 5, "address": 14, "text": 14}
 
 
 def needs_ai(field_id: str, ex: "Extraction") -> bool:
@@ -291,11 +295,11 @@ def needs_ai(field_id: str, ex: "Extraction") -> bool:
     f = load_form()["by_id"].get(field_id) or {}
     if f.get("type") != "text" or ex.status != "ok" or not isinstance(ex.value, str):
         return False
-    kind = "name" if field_id in NAME_FIELDS else "place" if field_id in PLACE_FIELDS else "address"
+    kind = kind_of(f)
     words = [w for w in re.split(r"[\s,]+", ex.value) if w]
-    if len(words) > MAX_WORDS[kind] or ex.meta.get("name_check") == "unsure":
+    if len(words) > MAX_WORDS.get(kind, 14) or ex.meta.get("name_check") == "unsure":
         return True
-    allowed = ADDRESS_WORDS if kind == "address" else set()
+    allowed = ADDRESS_WORDS if kind in ("address", "text") else set()
     return any(normalize(w) in SENTENCE_WORDS - allowed for w in words)
 
 
@@ -332,7 +336,7 @@ CASE_ENDINGS = {"ला", "ले", "त", "ात", "मध्ये", "मध�
 
 def tidy(field_id: str, value: str) -> str:
     """Same presentation as the rules: names in title case, other text with a capital first letter."""
-    if field_id in NAME_FIELDS:
+    if kind_of(load_form()["by_id"].get(field_id, {})) == "person_name":
         return " ".join(t[:1].upper() + t[1:] for t in value.split())
     return value[:1].upper() + value[1:]
 
@@ -353,10 +357,29 @@ def extract(field_id: str, text: str) -> Extraction:
         if digits.startswith("91") and len(digits) == 12:
             digits = digits[2:]
         return Extraction("ok", digits, CONF_NUMBER) if digits else Extraction("none")
+    if t == "pincode":
+        digits = parse_digit_string(text)
+        return Extraction("ok", digits, CONF_NUMBER) if len(digits) == 6 else Extraction("none")
+    if t == "email":
+        return _email(text)
     if t == "identifier":
         return _identifier(text)
     if t == "date":
         return _date(text)
     if t == "text":
-        return _name(f, text) if field_id in NAME_FIELDS else _text(f, text)
+        return _name(f, text) if kind_of(f) == "person_name" else _text(f, text)
     return Extraction("none")
+
+
+# Spoken email ("kavita dot pawar at the rate gmail dot com", "@" in Devanagari speech) -> kavita.pawar@gmail.com
+_EMAIL_SAYS = [(r"\b(at the rate( of)?|at sign|at)\b|ॲट द रेट|एट द रेट|ॲट|एट", "@"), (r"\b(dot|period)\b|डॉट", "."),
+               (r"\bunderscore\b|अंडरस्कोर", "_"), (r"\b(dash|hyphen)\b|डॅश|डैश", "-")]
+
+
+def _email(text: str) -> Extraction:
+    t = text.lower()
+    for pat, rep in _EMAIL_SAYS:
+        t = re.sub(pat, rep, t)
+    t = re.sub(r"\s*([@._-])\s*", r"\1", t)
+    m = re.search(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", t)
+    return Extraction("ok", m.group(0), CONF_TEXT) if m else Extraction("none")

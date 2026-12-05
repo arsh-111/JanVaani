@@ -1,7 +1,8 @@
 """Pydantic v2 validation built dynamically from the form JSON.
 
-Per-field types/ranges come from a model generated with `create_model`; cross-field rules
-(waist band by sex, B2 only for females, A1 band vs age) are checked explicitly.
+Per-field types/ranges come from a model generated with `create_model`; cross-field rules come from the form
+definition too: an answer to a question whose `applies_if` is false, a banded answer whose deciding answer
+(`bands_by`) is missing, and a derived value that does not match its source.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import (AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter,
                       ValidationError, create_model)
 
-from .forms import applies, fields, load_form
+from .forms import applies, condition_fields, condition_met, derived_value, describe_condition, fields, load_form
 
 IssueCode = Literal["missing", "invalid", "out_of_range", "contradiction"]
 
@@ -29,6 +30,24 @@ class ValidationWarning(BaseModel):
     field_id: str
     code: str
     message: str
+    phrase: str | None = None
+
+
+# Verhoeff check digit (the scheme Aadhaar numbers use): catches every single-digit error and adjacent swap.
+_VD = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
+       [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8], [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+       [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3], [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
+       [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]]
+_VP = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4]]
+for _i in range(2, 8):
+    _VP.append([_VP[1][_VP[_i - 1][j]] for j in range(10)])
+
+
+def verhoeff_ok(digits: str) -> bool:
+    c = 0
+    for i, d in enumerate(reversed(digits)):
+        c = _VD[c][_VP[i % 8][int(d)]]
+    return c == 0
 
 
 def _check_identifier(v: str) -> str:
@@ -36,6 +55,8 @@ def _check_identifier(v: str) -> str:
     if v.isdigit():
         if len(v) != 12:
             raise ValueError("Aadhaar must be exactly 12 digits")
+        if v[0] in "01" or not verhoeff_ok(v):
+            raise ValueError("this is not a valid Aadhaar number (check digit does not match); please check it")
         return v
     if re.fullmatch(r"[A-Z]{3}\d{7}", v):
         return v
@@ -60,6 +81,11 @@ def _annotation(f: dict[str, Any]) -> Any:
         return Annotated[list[Literal[tuple(o["value"] for o in f["options"])]], Field(min_length=1)]  # type: ignore[misc]
     if t == "phone":
         return Annotated[str, StringConstraints(strip_whitespace=True, pattern=v.get("pattern", r"^\d{10}$"))]
+    if t == "pincode":
+        return Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[1-9]\d{5}$")]
+    if t == "email":
+        return Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254,
+                                                pattern=r"^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$")]
     if t == "date":
         return date
     if t == "identifier":
@@ -71,10 +97,10 @@ def _annotation(f: dict[str, Any]) -> Any:
 
 @lru_cache(maxsize=1)
 def record_model() -> type[BaseModel]:
-    """The CBAC record model, generated from the form read from the official PDF. Every field is Optional; required-ness is applied
-    separately because it depends on applies_if (B2 is required only for women)."""
+    """The record model, generated from the form read from the official PDF. Every field is Optional; required-ness
+    is applied separately because it depends on applies_if (a conditional question is required only when it applies)."""
     defs = {f["id"]: (Optional[_annotation(f)], None) for f in fields()}
-    return create_model("CBACRecord", __config__=ConfigDict(extra="ignore"), **defs)  # type: ignore[call-overload]
+    return create_model("FormRecord", __config__=ConfigDict(extra="ignore"), **defs)  # type: ignore[call-overload]
 
 
 @lru_cache(maxsize=64)
@@ -99,6 +125,12 @@ def _issue_from_error(field_id: str, err: dict[str, Any]) -> ValidationIssue:
     if etype == "string_pattern_mismatch" and f["type"] == "phone":
         return ValidationIssue(field_id=field_id, code="invalid", message=f"{label} must be a 10-digit mobile number",
                                detail="10 digits")
+    if etype == "string_pattern_mismatch" and f["type"] == "pincode":
+        return ValidationIssue(field_id=field_id, code="invalid", message=f"{label} must be a 6-digit PIN code",
+                               detail="6 digits")
+    if etype == "string_pattern_mismatch" and f["type"] == "email":
+        return ValidationIssue(field_id=field_id, code="invalid", message=f"{label} must be an email address",
+                               detail="name@example.com")
     msg = str(err.get("msg", "invalid value")).removeprefix("Value error, ")
     return ValidationIssue(field_id=field_id, code="invalid", message=f"{label}: {msg}")
 
@@ -123,42 +155,46 @@ def validate_value(field_id: str, value: Any) -> tuple[Any, list[ValidationIssue
     return coerced, []
 
 
-def age_band_score(age: Any) -> int | None:
-    if not isinstance(age, int):
-        return None
-    for band in load_form()["by_id"]["a1_age"]["bands"]:
-        if band["min"] <= age <= band["max"]:
-            return band["score"]
-    return None
-
-
 def cross_field_issues(answers: dict[str, Any], only: str | None = None) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
-    sex = answers.get("sex")
-    for f in fields():  # B2 only for females
-        if f["section"] == "B2" and answers.get(f["id"]) is not None and sex is not None and sex != "F":
-            issues.append(ValidationIssue(field_id=f["id"], code="contradiction",
-                                          message=f"{f['label']['en']}: Part B2 applies only to women", detail="sex is not F"))
-    # waist band depends on sex. Checked on the whole record only: questions can be asked in any order (Listen mode),
-    # so a waist answered before sex is accepted now and scored once sex is known.
-    if answers.get("a4_waist") is not None and sex is None and only is None:
-        issues.append(ValidationIssue(field_id="a4_waist", code="contradiction",
-                                      message="Waist score depends on sex, which is not recorded yet", detail="sex missing"))
-    a1 = answers.get("a1_age")  # A1 band must match the age
-    if a1 is not None and answers.get("age") is not None and a1 != age_band_score(answers["age"]):
-        issues.append(ValidationIssue(field_id="a1_age", code="contradiction",
-                                      message="A1 age score does not match the recorded age", detail=f"age {answers['age']}"))
+    by_id = load_form()["by_id"]
+    for f in fields():
+        fid, val = f["id"], answers.get(f["id"])
+        if _empty(val):
+            continue
+        cond = f.get("applies_if")  # answered although its condition is false (e.g. women-only question, sex male)
+        if cond and all(not _empty(answers.get(c)) for c in condition_fields(cond)) and not condition_met(cond, answers):
+            issues.append(ValidationIssue(field_id=fid, code="contradiction",
+                                          message=f"{f['label']['en']}: applies only when {describe_condition(cond)}",
+                                          detail="condition not met"))
+        by = f.get("bands_by")  # banded score decided by another answer; checked on the whole record only: in Listen
+        # mode questions come in any order, so e.g. a waist answered before sex is accepted now and scored later
+        if by and only is None and _empty(answers.get(by["field"])):
+            src = by_id.get(by["field"], {}).get("label", {}).get("en", by["field"])
+            issues.append(ValidationIssue(field_id=fid, code="contradiction",
+                                          message=f"{f['label']['en']}: score depends on {src}, which is not recorded yet",
+                                          detail=f"{by['field']} missing"))
+        if f["type"] == "derived" and not _empty(answers.get(f.get("derived_from", ""))) \
+                and val != derived_value(f, answers):
+            src = by_id.get(f["derived_from"], {}).get("label", {}).get("en", f["derived_from"])
+            issues.append(ValidationIssue(field_id=fid, code="contradiction",
+                                          message=f"{f['label']['en']} does not match the recorded {src}",
+                                          detail=f"{f['derived_from']} {answers[f['derived_from']]}"))
     if only:
         issues = [i for i in issues if i.field_id == only]
     return issues
 
 
 def warnings_for(answers: dict[str, Any]) -> list[ValidationWarning]:
+    """Non-blocking notes declared on a field: validation.warn_below (e.g. CBAC: age below 30 is outside the target
+    group). `warn_text` is the English message; `warn_phrase` names the spoken phrase in the i18n files."""
     out = []
-    age = answers.get("age")
-    if isinstance(age, int) and age < load_form()["by_id"]["age"]["validation"]["warn_below"]:
-        out.append(ValidationWarning(field_id="age", code="outside_target",
-                                     message="Age below 30: outside the CBAC target group (30+). Not blocking."))
+    for f in fields():
+        v, rule = answers.get(f["id"]), f.get("validation", {})
+        if "warn_below" in rule and isinstance(v, (int, float)) and not isinstance(v, bool) and v < rule["warn_below"]:
+            out.append(ValidationWarning(field_id=f["id"], code="outside_target", phrase=rule.get("warn_phrase"),
+                                         message=rule.get("warn_text") or
+                                         f"{f['label']['en']} below {rule['warn_below']}: outside the target group. Not blocking."))
     return out
 
 
@@ -175,7 +211,8 @@ def validate_record(answers: dict[str, Any]) -> list[ValidationIssue]:
     by_id = load_form()["by_id"]
     issues: list[ValidationIssue] = []
     applicable = {f["id"] for f in fields() if applies(f, answers) and f["type"] != "derived"}
-    payload = {k: v for k, v in answers.items() if (k in applicable or k == "a1_age") and not _empty(v)}
+    derived = {f["id"] for f in fields() if f["type"] == "derived"}
+    payload = {k: v for k, v in answers.items() if (k in applicable or k in derived) and not _empty(v)}
     try:
         record_model().model_validate(payload)
     except ValidationError as e:

@@ -27,12 +27,12 @@ from . import extraction, scoring
 from .db import ExtractedAnswer, Record, Transcript, User, audit, get_db
 from .dialogue import classify, split_turns, topic_scores
 from .langdetect import detect, label as lang_label
-from .forms import LANGS, applicable_fields, applies, askable, fields, load_form, phrase, prefill_values
+from .forms import LANGS, applicable_fields, applies, apply_rules, askable, fields, load_form, phrase, prefill_values
 from .config import settings
 from .providers.base import LLMProvider, STTProvider
 from .providers.mock import MockLLM
 from .textnorm import normalize
-from .validation import ValidationIssue, age_band_score, validate_field, validate_record, warnings_for
+from .validation import ValidationIssue, validate_field, validate_record, warnings_for
 
 log = logging.getLogger("JanVaani.session")
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -638,15 +638,9 @@ class InterviewSession:
 
     async def _accepted(self, fid: str, value: Any, conf: float, method: str, text: str) -> None:
         f = load_form()["by_id"][fid]
-        if fid == "age":
-            self.answers["a1_age"] = age_band_score(value)
-        if fid == "sex" and value != "F":  # B2 no longer applies: drop anything recorded there
-            for b2 in (x for x in fields() if x["section"] == "B2"):
-                self.answers.pop(b2["id"], None)
-                self.meta.pop(b2["id"], None)
-        warns = [w.model_dump() for w in warnings_for(self.answers) if w.field_id == fid]
-        if warns:
-            warns = [{**w, "message": phrase(self.lang, "warn_age_below_30")} for w in warns]
+        apply_rules(self.answers, self.meta)  # derived scores + drop answers whose condition no longer holds
+        warns = [{**w.model_dump(), "message": phrase(self.lang, w.phrase) if w.phrase else w.message}
+                 for w in warnings_for(self.answers) if w.field_id == fid]
         await self.emit({"type": "answer_extracted", "field_id": fid, "value": value, "labels": dict(f["label"]),
                          "volunteered": bool(self.meta.get(fid, {}).get("volunteered")),
                          "display": display_value(f, value, self.lang),

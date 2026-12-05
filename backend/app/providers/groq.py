@@ -58,15 +58,13 @@ class SpanAnswer(BaseModel):
     value: str = ""
 
 
+_KIND_TEXT = {"person_name": "person name", "facility": "health facility name", "place": "village or place name",
+              "address": "address"}
+
+
 def field_kind(field: dict[str, Any]) -> str:
-    fid = field["id"]
-    if fid in ("name", "asha_name", "mpw_anm_name"):
-        return "person name"
-    if fid in ("phc", "sub_centre"):
-        return "health facility name"
-    if fid == "village":
-        return "village or place name"
-    return "address" if fid == "address" else field["label"]["en"]
+    """What the answer is, for the prompt: from the form's declared kind, else the field's own label."""
+    return _KIND_TEXT.get(field.get("kind", ""), field["label"]["en"])
 
 
 class GroqLLM(LLMProvider):
