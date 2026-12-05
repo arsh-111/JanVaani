@@ -15,13 +15,6 @@ interface RecordView {
   warnings: { field_id: string; message: string }[]; patch_errors?: Issue[];
 }
 
-const ACTION_TEXT: Record<string, Record<Lang, string>> = {
-  risk_high: { en: "Score above 4: may be at risk; prioritise for the weekly NCD day.", hi: "स्कोर 4 से अधिक: साप्ताहिक एनसीडी दिवस के लिए प्राथमिकता दें।", mr: "गुण 4 पेक्षा जास्त: साप्ताहिक एनसीडी दिवसासाठी प्राधान्य द्या." },
-  refer_mo: { en: "Refer to the nearest facility with a Medical Officer.", hi: "निकटतम चिकित्सा अधिकारी वाली सुविधा में रेफ़र करें।", mr: "वैद्यकीय अधिकारी असलेल्या जवळच्या केंद्रात संदर्भित करा." },
-  tb_sputum: { en: "Sputum sample collection and transport to nearest TB testing centre.", hi: "बलगम का नमूना लेकर निकटतम टीबी जाँच केंद्र भेजें।", mr: "थुंकीचा नमुना जवळच्या क्षयरोग तपासणी केंद्रात पाठवा." },
-  tb_tracing: { en: "Tracing of all family members by ANM/MPW.", hi: "एएनएम/एमपीडब्ल्यू द्वारा परिवार के सभी सदस्यों की ट्रेसिंग।", mr: "एएनएम/एमपीडब्ल्यूमार्फत कुटुंबातील सर्व सदस्यांचा शोध." },
-};
-
 export function mask(item: Pick<Item, "sensitive" | "value" | "display">): string {
   if (item.sensitive && typeof item.value === "string" && item.value.length > 4) return "XXXX-XXXX-" + item.value.slice(-4);
   return item.display || "—";
@@ -70,18 +63,21 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
         <PanelHeader title={t(lang, "review")} onClose={onClose} closeLabel={t(lang, "close")} />
         {!rec ? <p className="p-6 text-muted">…</p> : (
           <div className="overflow-y-auto px-5 py-4">
-            <div className="mb-3 grid gap-2 sm:grid-cols-2">
-              <div className={`rounded-2xl p-4 ${rec.score.high_risk ? "bg-bad text-bad-ink" : "bg-ok text-ok-ink"}`}>
-                <div className="text-sm font-semibold">{t(lang, "score")}</div>
-                <div className="jw-serif text-4xl font-bold" data-testid="score-total">{rec.score.total}</div>
+            {rec.score.enabled !== false && (  /* forms without scoring: no score card */
+              <div className="mb-3 grid gap-2 sm:grid-cols-2" data-testid="score-card">
+                <div className={`rounded-2xl p-4 ${rec.score.high_risk ? "bg-bad text-bad-ink" : "bg-ok text-ok-ink"}`}>
+                  <div className="text-sm font-semibold">{t(lang, "score")}</div>
+                  <div className="jw-serif text-4xl font-bold" data-testid="score-total">{rec.score.total}</div>
+                </div>
+                <div className="rounded-2xl border-[1.5px] border-line p-4 text-sm">
+                  <div className="font-semibold">{t(lang, "actions")}</div>
+                  {rec.score.actions.length === 0 ? <p className="text-muted">—</p> :
+                    <ul className="list-disc pl-5">{rec.score.actions.map((a) => (
+                      <li key={a}>{rec.score.action_texts?.[a]?.[lang] ?? rec.score.action_texts?.[a]?.en ?? a}</li>))}</ul>}
+                </div>
               </div>
-              <div className="rounded-2xl border-[1.5px] border-line p-4 text-sm">
-                <div className="font-semibold">{t(lang, "actions")}</div>
-                {rec.score.actions.length === 0 ? <p className="text-muted">—</p> :
-                  <ul className="list-disc pl-5">{rec.score.actions.map((a) => <li key={a}>{ACTION_TEXT[a]?.[lang] ?? a}</li>)}</ul>}
-              </div>
-            </div>
-            {rec.warnings.map((w) => <p key={w.field_id} className="mb-2 rounded-xl bg-rv px-3 py-2 text-sm text-rv-ink">⚠ {t(lang, "warnOutside")}</p>)}
+            )}
+            {rec.warnings.map((w) => <p key={w.field_id} className="mb-2 rounded-xl bg-rv px-3 py-2 text-sm text-rv-ink">⚠ {w.message}</p>)}
             {rec.issues.length > 0 && (
               <div className="mb-3 rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink">
                 <b>{t(lang, "issues")}:</b> {rec.issues.map((i) => i.message).join("; ")}
@@ -166,6 +162,6 @@ export function Editor({ item, value, onChange }: { item: Pick<Item, "type" | "l
     );
   }
   return <input className={cls} aria-label={item.label} type={item.type === "date" ? "date" : "text"}
-    inputMode={["int", "number", "phone"].includes(item.type) ? "numeric" : "text"}
+    inputMode={["int", "number", "phone", "pincode"].includes(item.type) ? "numeric" : item.type === "email" ? "email" : "text"}
     value={value == null ? "" : String(value)} onChange={(e) => onChange(e.target.value)} />;
 }

@@ -9,7 +9,7 @@ import { Panel } from "./Panel";
 import { SupervisorReview } from "./SupervisorReview";
 
 interface Row {
-  id: string; status: string; flags: string[]; name: string | null; asha: string; score: number; created_at: string;
+  id: string; status: string; flags: string[]; name: string | null; asha: string; score: number | null; created_at: string;
   locked: boolean; to_review?: number; draft?: boolean;
 }
 type View = "review" | "all" | "drafts";
@@ -64,7 +64,7 @@ export function Supervisor({ lang }: { lang: Lang }) {
                     <div className="min-w-0">
                       <div className="font-semibold">{r.name || "—"} <span className="text-xs font-normal text-muted">#{r.id.slice(0, 8)}</span></div>
                       <div className="text-xs text-muted">
-                        {t(lang, "byAsha", { name: r.asha })} · {new Date(r.created_at).toLocaleString()} · {known("rs_", r.status)} · {t(lang, "scoreN", { n: r.score })}
+                        {t(lang, "byAsha", { name: r.asha })} · {new Date(r.created_at).toLocaleString()} · {known("rs_", r.status)}{r.score != null && <> · {t(lang, "scoreN", { n: r.score })}</>}
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-wrap justify-end gap-2">

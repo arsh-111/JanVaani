@@ -42,6 +42,7 @@ The microphone needs **HTTPS or localhost**.
 | `GROQ_API_KEY` / `GROQ_MODEL` | – / `openai/gpt-oss-20b` | Groq key (free plan) and model for answer extraction |
 | `AI_REFINE_TIMEOUT_S` | `3` | Longest wait for the AI clean-up; after that the rule result stays, marked "needs a look" |
 | `LLM_API_KEY` / `LLM_MODEL` | – / `claude-opus-5-5` | Only for `LLM_PROVIDER=anthropic` |
+| `WITH_OCR` (build) / `OCR_ENABLED` / `OCR_LANGUAGES` | `false` / `auto` / `eng+hin+mar` | `WITH_OCR=true` builds the backend with Tesseract (English, Hindi, Marathi; ~100 MB larger image) so fully scanned form PDFs can be read. `OCR_ENABLED=false` switches it off at runtime |
 | `SECRET_KEY` | dev value | Signs login tokens. Change it in production. |
 
 Keys are read only on the server; the browser never receives them. A missing key never crashes the app: `/api/health` reports "key not set" (for developers; the UI does not show configuration warnings to users), and the app falls back (see below).
@@ -173,9 +174,11 @@ JanVaani does not hard-code the CBAC questions. It reads them, and where every a
   * "B2: Women **only**" → asked only for women; `*` / `**` footnotes → sputum / family-tracing actions.
   * `forms/lexicon/cbac_lexicon.json` is only a *translation memory*. Each PDF question is matched to its closest concept there to get a stable id, the spoken Marathi/Hindi/English prompts, synonyms and validation ranges. On the official CBAC all 44 questions match.
   * A question the lexicon does not know still becomes a field, with an English prompt generated from the PDF text and Marathi/Hindi via Sarvam Translate in real mode (otherwise English). Lexicon concepts missing from the PDF are dropped.
+* **Other forms (not only the CBAC).** The reader tries, per page: **fillable fields** (AcroForm widgets: text, checkbox → yes/no, radio group / combo box → choice, filled back by field name; Devanagari text is drawn on the page because PDF form fonts cannot show it), **ruled tables** (as above), a **blank ruled grid** rebuilt from the drawn lines (PyMuPDF's table finder skips a table whose answer column is empty), and **"Label: ______" lines**. A **fully scanned** PDF is read with **OCR** when the backend is built with `WITH_OCR=true`; scanned cover pages inside a digital form (the CBAC's) are never OCR'd. Question types for unknown labels come from the label (date, email, PIN code, phone, Aadhaar/ID, numbers, and the kind of text: person name, place, facility, address).
+* **Form rules are data, not code.** `form.json` declares everything the engine applies: `applies_if` conditions (`equals`, `not_equals`, `in`, `gte`/`lte`, `answered`, combined with `all`/`any`/`not`), derived scores (`derived_from` + `bands`), bands chosen by another answer (`bands_by`, e.g. CBAC waist by sex), non-blocking warnings (`validation.warn_below`), and `scoring` (`enabled`, threshold, `actions` with their mr/hi/en texts). The CBAC's own rules (target-group warning, referral actions, short title) live in its lexicon and apply only when the PDF *is* the CBAC; any other form borrows just wording, prompts and synonyms. A form without scoring has no score card. New answer types: `pincode`, `email`; Aadhaar numbers are checked with the Verhoeff check digit.
 * **Output:** `forms/active/{form.json, layout.json, report.json, template.pdf}`. `python -m app.pdfform ingest [pdf]` regenerates it; the Docker build runs this.
-* **Upload in the app (supervisor):** *Official form PDF → Upload official PDF*.
-  * Stored in `FORM_STORE` (`/data/forms`, which survives restarts). The questionnaire is rebuilt immediately; new interviews ask its questions and fill that PDF.
+* **Upload in the app (supervisor):** *Official form PDF → Upload official PDF* → **draft → review → publish**.
+  * The upload is read into a **draft** (`FORM_STORE/draft`); interviews keep using the current form. The supervisor checks each question and can edit its label and spoken prompts (mr/hi/en), answer type, kind of text, required, options, or leave it out, then **publishes** it (`FORM_STORE/active`, which survives restarts) or discards it. Publishing is refused while a kept question depends on a left-out one. Edits and publishing are audited.
   * The panel lists every question read (page, options, scores, women-only, new-to-lexicon) and links to:
     * the official PDF, a sample fill on synthetic data,
     * an **alignment overlay** (every detected box drawn and labelled),
@@ -246,7 +249,10 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 | POST | `/api/records/{id}/submit` | Final validation, then `confirmed_answers`, lock, audit |
 | GET | `/api/records/{id}/pdf` | The official PDF, filled |
 | GET | `/api/forms/official` | Questions, options, scores and pages read from the official PDF |
-| POST/DELETE | `/api/forms/official` | Upload an official PDF (raw `application/pdf` body, supervisor) / revert to bundled |
+| POST/DELETE | `/api/forms/official` | Upload a form PDF into a draft (raw `application/pdf` body, supervisor) / revert to bundled |
+| GET/DELETE | `/api/forms/draft` | Supervisor: the draft read from an upload / discard it |
+| PATCH | `/api/forms/draft/fields/{id}` | Supervisor: edit a draft question (`label`, `prompts`, `type`, `kind`, `required`, `options`, `include`) |
+| POST | `/api/forms/draft/publish` | Supervisor: the reviewed draft becomes the active form |
 | GET | `/api/forms/official/{template,sample,overlay,grid}.pdf` | The PDF, a synthetic sample fill, the alignment overlay, the coordinate grid |
 | POST | `/api/records/{id}/review` | Supervisor: `{field_id, action: confirm|correct, value}` on an answer that needs a look (also after submit); audited, correction logged |
 | DELETE | `/api/records/{id}` | Supervisor: remove an interview permanently (answers, transcripts, corrections, saved audio); refused while it is open on an ASHA's device; audited without content |
