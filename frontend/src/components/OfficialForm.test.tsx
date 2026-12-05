@@ -10,7 +10,7 @@ const info = (over: Partial<FormInfo> = {}): FormInfo => ({
       prompt: { en: "Do you smoke?", mr: "तुम्ही धूम्रपान करता का?" }, applies_if: null,
       options: [{ label: "Never", score: 0, on_pdf: true }, { label: "Daily", score: 2, on_pdf: true }] },
     { id: "b2_breast_lump", section: "B2: Women only", type: "yesno", label: "Lump in the breast", page: 4, generated: false,
-      prompt: { en: "Lump?" }, applies_if: { field: "sex", equals: "F" }, options: [] },
+      prompt: { en: "Lump?" }, applies_if: { field: "sex", equals: "F" }, applies_text: { en: "Sex = Female" }, options: [] },
     { id: "b1_chest_pain", section: "B1: Women and Men", type: "yesno", label: "Chest pain", page: 4, generated: true,
       prompt: { en: "Do you have chest pain?" }, applies_if: null, options: [] },
   ],
@@ -37,23 +37,24 @@ describe("OfficialForm (questionnaire read from the official PDF)", () => {
     const list = screen.getByTestId("question-list");
     expect(list).toHaveTextContent("Part A: Risk Assessment");
     expect(list).toHaveTextContent("Daily = 2");
-    expect(list).toHaveTextContent("women only");
+    expect(list).toHaveTextContent("only if Sex = Female"); // the form's own condition, not a fixed "women only"
     expect(list).toHaveTextContent("new: not in the lexicon");
     expect(screen.getByRole("link", { name: "Alignment overlay" }).getAttribute("href")).toContain("/api/forms/official/overlay.pdf");
   });
 
-  it("uploads a PDF as the raw body and shows the new form", async () => {
-    const calls = mockFetch((url, init) => (init?.method === "POST" ? info({ uploaded: true, source: { filename: "new.pdf", form_pages: [0] } }) : info()));
+  it("uploads a PDF as the raw body and opens it as a draft to review", async () => {
+    const calls = mockFetch((url, init) => (init?.method === "POST" ? info({ uploaded: true, draft: true, source: { filename: "new.pdf", form_pages: [0] } })
+      : url === "/api/forms/draft" ? { __status: 404, detail: "No draft form" } : info()));
     render(<OfficialForm lang="mr" />);
     await screen.findByTestId("questions-read");
     const file = new File(["%PDF-1.5"], "new.pdf", { type: "application/pdf" });
     fireEvent.change(screen.getByTestId("pdf-input"), { target: { files: [file] } });
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("फॉर्म अद्ययावत झाला"));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("3 प्रश्न वाचले"));
+    expect(screen.getByTestId("form-draft")).toHaveTextContent("new.pdf"); // review before it is used
     const post = calls.find((c) => c.init?.method === "POST")!;
     expect(post.url).toBe("/api/forms/official");
     expect((post.init!.headers as Record<string, string>)["X-Filename"]).toBe("new.pdf");
     expect(post.init!.body).toBe(file);
-    expect(screen.getByText("new.pdf", { exact: false })).toBeInTheDocument();
   });
 
   it("explains a rejected PDF (e.g. a scan without text)", async () => {

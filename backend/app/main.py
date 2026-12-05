@@ -24,10 +24,11 @@ from .auth import current_user, make_token, require_role, user_from_token, user_
 from .config import settings
 from .db import (AshaEmail, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
                  init_db, verify_password)
-from .forms import FORMS_DIR, LANGS, active_dir, applicable_fields, load_form, load_layout, phrases, public_form
+from .forms import (FORMS_DIR, LANGS, active_dir, applicable_fields, apply_rules, display_name, load_form, load_layout,
+                    phrase, phrases, public_form)
 from .pdf import render_record
 from .session import InterviewSession, display_value
-from .validation import age_band_score, validate_field, validate_record, warnings_for
+from .validation import validate_field, validate_record, warnings_for
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("JanVaani")
@@ -94,23 +95,49 @@ def get_form() -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ official form PDF (questionnaire source)
-def _form_info() -> dict[str, Any]:
-    form = load_form()
-    report_path = active_dir() / "report.json"
-    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+def _form_view(form: dict[str, Any], report: dict[str, Any], uploaded: bool,
+               layout: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What was read from a form PDF, for the supervisor: questions, options, scores, pages, conditions."""
+    from .forms import describe_condition
+
     secs = {s["id"]: s["title"]["en"] for s in form["sections"]}
+    by_id = {f["id"]: f for f in form["fields"]}
+    layout = layout or {}
     return {
-        "version": form["version"], "title": form["title"], "source": form.get("source", {}),
-        "uploaded": active_dir() != FORMS_DIR / "active", "scoring": form.get("scoring", {}), "rules": form.get("rules", {}),
-        "summary": report.get("summary"), "pages": report.get("pages", []), "warnings": report.get("warnings", []),
+        "version": form["version"], "title": form["title"], "short_title": form.get("short_title", {}),
+        "source": form.get("source", {}), "uploaded": uploaded, "scoring": form.get("scoring", {}),
+        "rules": form.get("rules", {}), "summary": report.get("summary"), "pages": report.get("pages", []),
+        "warnings": report.get("warnings", []),
         "questions": [{"id": f["id"], "section": secs.get(f["section"], f["section"]), "type": f["type"],
-                       "label": f["label"]["en"], "prompt": f.get("prompts", {}),
+                       "kind": f.get("kind"), "label": f["label"]["en"], "labels": f["label"],
+                       "prompt": f.get("prompts", {}), "required": bool(f.get("required")),
+                       "excluded": bool(f.get("excluded")), "scored": bool(f.get("scored")),
+                       "fillable": layout.get(f["id"], {}).get("kind") == "widget",
                        "page": f.get("pdf", {}).get("page", -1) + 1, "generated": bool(f.get("generated")),
-                       "options": [{"label": o["label"]["en"], "score": o.get("score"), "on_pdf": o.get("on_pdf", True)}
+                       "options": [{"value": o["value"], "label": o["label"]["en"], "labels": o["label"],
+                                    "score": o.get("score"), "on_pdf": o.get("on_pdf", True)}
                                    for o in f.get("options", [])] if f["type"] in ("choice", "multi") or f.get("scored") else [],
-                       "applies_if": f.get("applies_if")}
+                       "applies_if": f.get("applies_if"),
+                       "applies_text": {lang: describe_condition(f.get("applies_if"), lang, by_id) for lang in LANGS}
+                       if f.get("applies_if") else None}
                       for f in form["fields"]],
     }
+
+
+def _form_info() -> dict[str, Any]:
+    report_path = active_dir() / "report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+    return _form_view(load_form(), report, active_dir() != FORMS_DIR / "active", load_layout())
+
+
+def _draft_info() -> dict[str, Any]:
+    from .pdfform.store import read_draft
+
+    draft = read_draft()
+    if not draft:
+        raise HTTPException(status_code=404, detail="No draft form")
+    form, layout, report = draft
+    return {**_form_view(form, report, True, layout), "draft": True}
 
 
 @app.get("/api/forms/official")
@@ -121,8 +148,9 @@ def official_form(user: User = Depends(current_user)) -> dict[str, Any]:
 
 @app.post("/api/forms/official")
 async def upload_official_form(request: Request, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    """Upload the official form PDF (raw application/pdf body). The questionnaire is rebuilt from it and new
-    interviews ask its questions and fill this PDF."""
+    """Upload a form PDF (raw application/pdf body). It is read into a *draft* questionnaire: the supervisor reviews
+    and edits it, then publishes it (POST /api/forms/draft/publish); only then do new interviews ask its questions
+    and fill this PDF. The active form is unchanged until then."""
     from .pdfform.store import FormPdfError, ingest
     from .pdfform.translate import sarvam_translator
 
@@ -135,7 +163,62 @@ async def upload_official_form(request: Request, user: User = Depends(require_ro
     with get_db() as db:
         audit(db, "form_upload", user.id, None, filename=name, sha256=report["source"]["sha256"],
               questions=report["summary"]["questions"])
-    return {**_form_info(), "report": report}
+    return {**_draft_info(), "report": report}
+
+
+@app.get("/api/forms/draft")
+def get_form_draft(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    return _draft_info()
+
+
+class DraftFieldIn(BaseModel):
+    label: dict[str, str] | None = None
+    prompts: dict[str, str] | None = None
+    type: str | None = None
+    kind: str | None = None
+    required: bool | None = None
+    include: bool | None = None
+    options: list[dict[str, Any]] | None = None
+
+
+@app.patch("/api/forms/draft/fields/{field_id}")
+def edit_form_draft(field_id: str, body: DraftFieldIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Edit one question of the draft: label, spoken prompts, type, kind, required, options, include / exclude."""
+    from .pdfform.store import FormPdfError, edit_draft_field
+
+    try:
+        edit_draft_field(field_id, body.model_dump(exclude_none=True))
+    except FormPdfError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    with get_db() as db:
+        audit(db, "form_draft_edit", user.id, None, field=field_id, keys=sorted(body.model_dump(exclude_none=True)))
+    return _draft_info()
+
+
+@app.post("/api/forms/draft/publish")
+def publish_form_draft(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """The reviewed draft becomes the active form: new interviews ask its questions and fill its PDF."""
+    from .pdfform.store import FormPdfError, publish_draft
+
+    try:
+        report = publish_draft()
+    except FormPdfError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    info = _form_info()
+    with get_db() as db:
+        audit(db, "form_publish", user.id, None, sha256=(report.get("source") or {}).get("sha256"),
+              questions=len(info["questions"]))
+    return info
+
+
+@app.delete("/api/forms/draft")
+def discard_form_draft(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    from .pdfform.store import discard_draft
+
+    discard_draft()
+    with get_db() as db:
+        audit(db, "form_draft_discard", user.id, None)
+    return _form_info()
 
 
 @app.delete("/api/forms/official")
@@ -168,7 +251,7 @@ def official_form_pdf(kind: str, request: Request, token: str | None = Query(def
     else:
         raise HTTPException(status_code=404, detail="Unknown PDF")
     return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="cbac-{kind}.pdf"', "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": f'inline; filename="{load_form().get('form_id', 'form')}-{kind}.pdf"', "Cache-Control": "no-store"})
 
 
 @app.get("/api/i18n/{lang}")
@@ -383,7 +466,8 @@ def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
         it["reviewed_by"] = (rec.field_meta or {}).get(it["field_id"], {}).get("reviewed_by")
     return {"id": rec.id, "status": rec.status, "locked": rec.locked, "language": rec.language, "answers": answers,
             "items": items, "issues": [i.model_dump() for i in issues], "flags": rec.flags or [],
-            "warnings": [w.model_dump() for w in warnings_for(answers)], "score": scoring.compute(answers),
+            "warnings": [{**w.model_dump(), "message": phrase(lang, w.phrase) if w.phrase else w.message}
+                         for w in warnings_for(answers)], "score": scoring.compute(answers),
             "created_at": rec.created_at.isoformat() if rec.created_at else None,
             "submitted_at": rec.submitted_at.isoformat() if rec.submitted_at else None,
             "transcripts": [{"text": t.text, "speaker": t.speaker, "field_id": t.field_id, "confidence": t.confidence}
@@ -403,14 +487,15 @@ def list_records(flagged: bool = False, view: str | None = None,
         recs = db.scalars(q).all()
         users = {u.id: u.full_name for u in db.scalars(select(User)).all()}
     out = []
+    scored = load_form().get("scoring", {}).get("enabled", False)
     for r in recs:
         flags = list(r.flags or [])
         draft = review.is_draft(r.status, r.updated_at)
         to_review = len(review.open_items(r.answers or {}, r.field_meta or {})) if not draft else 0
         if (view == "drafts") != draft or (view == "review" and not to_review):
             continue
-        out.append({"id": r.id, "status": r.status, "flags": flags, "name": (r.answers or {}).get("name"),
-                    "asha": users.get(r.created_by), "score": scoring.compute(r.answers or {})["total"],
+        out.append({"id": r.id, "status": r.status, "flags": flags, "name": display_name(r.answers or {}),
+                    "asha": users.get(r.created_by), "score": scoring.compute(r.answers or {})["total"] if scored else None,
                     "created_at": r.created_at.isoformat() if r.created_at else None, "locked": r.locked,
                     "to_review": to_review, "draft": draft})
     return out
@@ -450,11 +535,7 @@ async def patch_record(record_id: str, body: PatchIn, user: User = Depends(requi
                 answers[fid] = coerced
                 meta.setdefault(fid, {})
                 meta[fid].update(status="edited", confidence=1.0, method="manual", value=coerced)
-        answers["a1_age"] = age_band_score(answers.get("age"))
-        if answers.get("sex") not in (None, "F"):
-            for f in load_form()["fields"]:
-                if f["section"] == "B2":
-                    answers.pop(f["id"], None)
+        apply_rules(answers, meta)  # derived scores + drop answers whose condition no longer holds
         rec.answers, rec.field_meta = answers, meta
         db.commit()
         audit(db, "edit", user.id, rec.id, fields=list(body.answers.keys()), rejected=len(errors))
@@ -497,7 +578,7 @@ def review_answer(record_id: str, body: ReviewIn, user: User = Depends(require_r
                 db.add(Correction(record_id=rec.id, field_id=body.field_id, old_value=answers.get(body.field_id),
                                   new_value=coerced, user_id=user.id))
             answers[body.field_id] = coerced
-            answers["a1_age"] = age_band_score(answers.get("age"))
+            apply_rules(answers, meta)
             review.mark_reviewed(meta, body.field_id, user.id, "correct", coerced)
         rec.answers, rec.field_meta = answers, meta
         db.commit()
@@ -563,7 +644,7 @@ def record_pdf(record_id: str, request: Request, token: str | None = Query(defau
     rec = _load_record(record_id, user)
     pdf = _filled_pdf(rec, lang)
     return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="cbac-{rec.id[:8]}.pdf"', "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": f'inline; filename="{load_form().get('form_id', 'form')}-{rec.id[:8]}.pdf"', "Cache-Control": "no-store"})
 
 
 @app.post("/api/records/{record_id}/audio")

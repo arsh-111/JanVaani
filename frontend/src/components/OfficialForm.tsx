@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, auth } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
+import { FormDraft } from "./FormDraft";
 
 type Texts = Partial<Record<Lang, string>>;
-interface Question {
+export interface Question {
   id: string; section: string; type: string; label: string; prompt: Texts; page: number; generated: boolean;
-  options: { label: string; score: number | null; on_pdf: boolean }[]; applies_if: { field: string; equals: string } | null;
+  options: { value?: string; label: string; labels?: Texts; score: number | null; on_pdf: boolean }[];
+  applies_if: Record<string, unknown> | null; applies_text?: Texts | null;
+  labels?: Texts; kind?: string | null; required?: boolean; excluded?: boolean; scored?: boolean; fillable?: boolean;
 }
 export interface FormInfo {
-  version: string; title: Texts; uploaded: boolean;
+  version: string; title: Texts; uploaded: boolean; draft?: boolean;
   source: { filename?: string; page_count?: number; form_pages?: number[] };
-  scoring: { high_risk_above?: number }; warnings: string[]; questions: Question[];
+  scoring: { high_risk_above?: number | null; enabled?: boolean }; warnings: string[]; questions: Question[];
 }
 
 const pdfLink = (kind: string, v: string) =>
@@ -19,21 +22,27 @@ const pdfLink = (kind: string, v: string) =>
 /** Supervisor panel: the official PDF that the questionnaire is read from (and that gets filled). */
 export function OfficialForm({ lang, onChanged }: { lang: Lang; onChanged?: (f: FormInfo) => void }) {
   const [info, setInfo] = useState<FormInfo | null>(null);
+  const [draft, setDraft] = useState<FormInfo | null>(null); // an uploaded PDF waiting for review / publish
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [open, setOpen] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { void api<FormInfo>("/api/forms/official").then(setInfo).catch(() => setInfo(null)); }, []);
+  useEffect(() => {
+    void api<FormInfo>("/api/forms/official").then(setInfo).catch(() => setInfo(null));
+    void api<FormInfo>("/api/forms/draft").then(setDraft).catch(() => setDraft(null)); // 404 = no draft
+  }, []);
 
   const done = (f: FormInfo) => { setInfo(f); setOpen(true); setMsg({ kind: "ok", text: t(lang, "formChanged") }); onChanged?.(f); };
 
   async function upload(f: File) {
     setBusy(true); setMsg(null);
     try {
-      done(await api<FormInfo>("/api/forms/official", {
+      const d = await api<FormInfo>("/api/forms/official", {
         method: "POST", body: f, headers: { "Content-Type": "application/pdf", "X-Filename": f.name },
-      }));
+      });
+      setDraft(d);
+      setMsg({ kind: "ok", text: t(lang, "draftReady", { n: d.questions.length }) });
     } catch (e) {
       setMsg({ kind: "err", text: e instanceof ApiError ? String(e.message) : String(e) });
     } finally {
@@ -70,7 +79,7 @@ export function OfficialForm({ lang, onChanged }: { lang: Lang; onChanged?: (f: 
           </p>
           <p className="text-sm text-muted" data-testid="questions-read">
             {t(lang, "questionsRead", { n: info.questions.length, pages: formPages })}
-            {info.scoring.high_risk_above != null ? ` · score > ${info.scoring.high_risk_above} = high risk` : ""}
+            {info.scoring.enabled !== false && info.scoring.high_risk_above != null ? ` · score > ${info.scoring.high_risk_above} = high risk` : ""}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -96,6 +105,13 @@ export function OfficialForm({ lang, onChanged }: { lang: Lang; onChanged?: (f: 
       {info.warnings.length > 0 && (
         <ul className="mt-2 list-disc pl-5 text-xs text-rv-ink">{info.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
       )}
+      {draft && (
+        <div className="mt-3">
+          <FormDraft draft={draft} lang={lang} onDraft={setDraft}
+            onPublished={(f) => { setDraft(null); done(f); }}
+            onDiscarded={(f) => { setDraft(null); setInfo(f); setMsg(null); }} />
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-2 text-sm">
         {(["template", "sample", "overlay", "grid"] as const).map((k) => (
           <a key={k} href={pdfLink(k, info.version)} target="_blank" rel="noreferrer"
@@ -118,7 +134,11 @@ export function OfficialForm({ lang, onChanged }: { lang: Lang; onChanged?: (f: 
                     <div className="flex flex-wrap items-baseline gap-x-2">
                       <span className="font-semibold">{q.label}</span>
                       <span className="text-xs text-muted">{q.type} · {t(lang, "pageN", { n: q.page })}</span>
-                      {q.applies_if && <span className="jw-tag bg-soft text-ink">{t(lang, "onlyIfFemale")}</span>}
+                      {q.applies_if && (
+                        <span className="jw-tag bg-soft text-ink">
+                          {t(lang, "onlyIf", { cond: q.applies_text?.[lang] ?? q.applies_text?.en ?? "" })}
+                        </span>
+                      )}
                       {q.generated && <span className="jw-tag bg-rv text-rv-ink">{t(lang, "newQuestion")}</span>}
                     </div>
                     {q.prompt[lang] && <div className="text-xs text-muted">🗣 {q.prompt[lang]}</div>}
