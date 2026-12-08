@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FormDraft } from "./FormDraft";
-import type { FormInfo } from "./OfficialForm";
+import type { FormInfo } from "./FormLibrary";
 import { ReviewModal } from "./ReviewModal";
 
 const draft = (over: Partial<FormInfo> = {}): FormInfo => ({
@@ -32,7 +32,7 @@ describe("FormDraft: review a newly read form before publishing", () => {
   it("edits a question's wording, type, required and inclusion, then publishes", async () => {
     const calls = mockFetch((url) => (url.endsWith("/publish") ? { ...draft(), draft: false } : draft()));
     const onDraft = vi.fn(), onPublished = vi.fn();
-    render(<FormDraft draft={draft()} lang="en" onDraft={onDraft} onPublished={onPublished} onDiscarded={vi.fn()} />);
+    render(<FormDraft draft={draft()} lang="en" base="/api/forms/ration/versions/1" onDraft={onDraft} onPublished={onPublished} onDiscarded={vi.fn()} />);
     expect(screen.getByTestId("form-draft")).toHaveTextContent("Fillable PDF: check the labels");
     fireEvent.click(screen.getAllByTestId("edit-question")[0]);
     fireEvent.change(screen.getByTestId("label-en"), { target: { value: "Applicant's full name" } });
@@ -43,7 +43,7 @@ describe("FormDraft: review a newly read form before publishing", () => {
     fireEvent.click(screen.getByTestId("save-question"));
     await waitFor(() => expect(onDraft).toHaveBeenCalled());
     const patch = calls.find((c) => c.init?.method === "PATCH")!;
-    expect(patch.url).toBe("/api/forms/draft/fields/form_full_name");
+    expect(patch.url).toBe("/api/forms/ration/versions/1/fields/form_full_name");
     const body = JSON.parse(String(patch.init!.body));
     expect(body.label.en).toBe("Applicant's full name");
     expect(body.prompts.mr).toBe("अर्जदाराचे पूर्ण नाव काय आहे?");
@@ -51,12 +51,12 @@ describe("FormDraft: review a newly read form before publishing", () => {
     expect(body.include).toBe(true);
     fireEvent.click(screen.getByTestId("publish-form"));
     await waitFor(() => expect(onPublished).toHaveBeenCalled());
-    expect(calls.some((c) => c.url === "/api/forms/draft/publish" && c.init?.method === "POST")).toBe(true);
+    expect(calls.some((c) => c.url === "/api/forms/ration/versions/1/publish" && c.init?.method === "POST")).toBe(true);
   });
 
   it("choice options can be added; scored questions keep the PDF's type and options", () => {
     mockFetch(() => draft());
-    render(<FormDraft draft={draft()} lang="en" onDraft={vi.fn()} onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    render(<FormDraft draft={draft()} lang="en" base="/api/forms/ration/versions/1" onDraft={vi.fn()} onPublished={vi.fn()} onDiscarded={vi.fn()} />);
     fireEvent.click(screen.getAllByTestId("edit-question")[1]);
     expect(screen.getAllByTestId("option-input")).toHaveLength(2);
     fireEvent.click(screen.getByTestId("add-option"));
@@ -66,6 +66,39 @@ describe("FormDraft: review a newly read form before publishing", () => {
     expect(screen.queryByTestId("type-select")).toBeNull();
     expect(screen.queryByTestId("option-input")).toBeNull();
     expect(screen.getAllByTestId("draft-question")[2]).toHaveTextContent("scored: from the PDF");
+  });
+});
+
+describe("FormDraft: translation stays on the server", () => {
+  it("fills Marathi / Hindi through the local endpoint and says what is left", async () => {
+    const calls = mockFetch((url) => (url.endsWith("/translate")
+      ? { ...draft(), untranslated: 1, translation: { from_memory: 2, machine: 0, remaining: 3, model_installed: false } } : draft()));
+    const onDraft = vi.fn();
+    render(<FormDraft draft={draft({ untranslated: 3 })} lang="en" base="/api/forms/ration/versions/1" onDraft={onDraft}
+      onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    expect(screen.getByTestId("untranslated-count")).toHaveTextContent("3 questions still need");
+    fireEvent.click(screen.getByTestId("translate-local"));
+    await waitFor(() => expect(screen.getByTestId("translate-note")).toHaveTextContent("2 from earlier forms"));
+    expect(screen.getByTestId("translate-note")).toHaveTextContent("model is not installed");
+    expect(calls.every((c) => c.url.startsWith("/api/"))).toBe(true); // only this app's own server is called
+  });
+
+  it("household blocks: per-person questions are marked and the member limit can be changed", async () => {
+    const calls = mockFetch(() => draft());
+    const d = draft({ groups: [{ id: "member", max: 8, rows: 8, count_field: "household_size" }],
+      questions: [{ id: "q2_name", section: "Members", type: "text", label: "Name of the person", prompt: { en: "Name?" }, page: 1,
+        generated: true, group: "member", needs_review: true, applies_if: null, options: [], untranslated: ["hi", "mr"] }] });
+    render(<FormDraft draft={d} lang="en" base="/api/forms/census/versions/1" onDraft={vi.fn()} onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    const row = screen.getByTestId("draft-question");
+    expect(row).toHaveTextContent("asked for each person");
+    expect(row).toHaveTextContent("check: read by OCR");
+    expect(row).toHaveTextContent("needs hi, mr");
+    fireEvent.change(screen.getByTestId("group-max"), { target: { value: "16" } });
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "PATCH")).toBe(true));
+    const patch = calls.find((c) => c.init?.method === "PATCH")!;
+    expect(patch.url).toBe("/api/forms/census/versions/1");
+    expect(JSON.parse(String(patch.init!.body))).toEqual({ group_max: { member: 16 } });
   });
 });
 

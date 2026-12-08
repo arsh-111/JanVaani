@@ -27,7 +27,9 @@ from . import extraction, scoring
 from .db import ExtractedAnswer, Record, Transcript, User, audit, get_db
 from .dialogue import classify, split_turns, topic_scores
 from .langdetect import detect, label as lang_label
-from .forms import LANGS, applicable_fields, applies, apply_rules, askable, fields, load_form, phrase, prefill_values
+from .forms.groups import current_member, resolve_member
+from .forms import (COMPUTED, LANGS, applicable_fields, applies, apply_rules, askable, fields, load_form, phrase,
+                    prefill_values)
 from .config import settings
 from .providers.base import LLMProvider, STTProvider
 from .providers.mock import MockLLM
@@ -170,6 +172,15 @@ class InterviewSession:
             elif rec.status == "review":  # resumed after Stop / review: in progress again
                 rec.status = "in_progress"
             db.commit()
+
+    def for_member(self, fid: str | None) -> str | None:
+        """Speech matched a household-block question (matched on member 1's copy): the member being interviewed."""
+        if not fid:
+            return fid
+        form = load_form()
+        member = current_member(form, self.pointer, lambda x: self.m(x)["status"] in DONE_STATUSES,
+                                lambda f: applies(f, self.answers))
+        return resolve_member(form, fid, member)
 
     def m(self, fid: str) -> dict[str, Any]:
         return self.meta.setdefault(fid, {"status": "pending", "attempts": 0, "clarifications": 0})
@@ -436,6 +447,8 @@ class InterviewSession:
 
     async def _turn(self, text: str, confidence: float, provider: str, stt_lang: str | None) -> None:
         cls = classify(text)
+        cls = {**cls, **{k: self.for_member(cls.get(k)) for k in ("field_id", "topic") if cls.get(k)},
+               "candidates": [self.for_member(c) for c in cls.get("candidates") or []]}
         speaker = cls["speaker"]
         form = load_form()["by_id"]
         asked = cls.get("field_id") if speaker == "asha" else None
@@ -469,7 +482,7 @@ class InterviewSession:
                 if asked != self.pointer or self.mode == "manual":
                     await self.goto(asked, source="asha")
             elif self.mode == "manual":
-                cands = cls.get("candidates") or [f for f, _ in topic_scores(text)[:3]]
+                cands = cls.get("candidates") or [self.for_member(f) for f, _ in topic_scores(text)[:3]]
                 await self.emit({"type": "unrecognised_question", "transcript_id": tid, "text": text,
                                  "candidates": [{"field_id": c, "labels": dict(form[c]["label"])} for c in cands
                                                 if c in form and applies(form[c], self.answers)][:3]})
@@ -496,7 +509,7 @@ class InterviewSession:
         await self.emit({"type": "relabeled", "transcript_id": transcript_id, "speaker": speaker})
         if speaker == "asha":
             cls = classify(text)
-            fid = cls.get("field_id") or next((f for f, _ in topic_scores(text)), None)
+            fid = self.for_member(cls.get("field_id") or next((f for f, _ in topic_scores(text)), None))
             if fid:
                 await self.goto(fid, source="asha")
         elif self.pointer:
@@ -746,7 +759,7 @@ class InterviewSession:
         if force and self.phase not in ("review", "submitted"):
             for f in applicable_fields(self.answers):
                 fid = f["id"]
-                if f["type"] == "derived" or self.m(fid)["status"] in DONE_STATUSES | {"needs_review", "manual_pending"}:
+                if f["type"] in COMPUTED or self.m(fid)["status"] in DONE_STATUSES | {"needs_review", "manual_pending"}:
                     continue
                 if f.get("required"):
                     self.m(fid)["status"] = "needs_review"

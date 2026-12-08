@@ -287,7 +287,7 @@ def sample_answers() -> dict[str, Any]:
             ans[f["id"]] = "Y" if f["id"] in ("b1_cough_2wk", "b1_night_sweats", "b2_breast_lump") else "N"
     ans = {k: v for k, v in ans.items() if k in by_id}
     for f in fields():  # any other form: a plausible synthetic value per type
-        if f["id"] not in ans and f["type"] != "derived":
+        if f["id"] not in ans and f["type"] not in ("derived", "auto"):
             v = date.today().isoformat() if f["type"] == "date" else _SAMPLE.get(f.get("kind") or f["type"])
             opts = [o["value"] for o in f.get("options", []) if o.get("on_pdf", True)]
             if f["type"] in ("choice", "yesno") and opts:

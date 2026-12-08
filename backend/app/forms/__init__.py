@@ -1,32 +1,68 @@
 """Form definition loader.
 
-The questionnaire is generated from the official PDF (see app/pdfform): `active/form.json` (questions),
-`active/layout.json` (where each answer goes on that PDF) and `active/template.pdf` (the PDF itself).
-A PDF uploaded at runtime lives in FORM_STORE/active and takes precedence over the bundled one.
+A questionnaire is generated from a form PDF (see app/pdfform): `form.json` (questions), `layout.json` (where each
+answer goes on that PDF) and `template.pdf` (the PDF itself), in one folder per form version. The form library
+(registry.py) keeps many forms and versions; each interview and record is pinned to one version.
+
+Which version the code below works on is a *scope* (a context variable): the WebSocket session and every record
+route enter the scope of their record's form (`form_scope`), so `load_form()`, `fields()`, validation, scoring and
+PDF filling all follow that record without passing the form around. Outside any scope: the default form (the
+latest published CBAC, or the built-in one).
 """
 from __future__ import annotations
 
 import copy
 import json
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 FORMS_DIR = Path(__file__).resolve().parent
 BUNDLED_DIR = FORMS_DIR / "active"
 I18N_DIR = FORMS_DIR.parent / "i18n"
 LANGS = ("mr", "hi", "en")
 
+_SCOPE: ContextVar[Path | None] = ContextVar("janvaani_form_dir", default=None)
+_DEFAULT: list[Path | None] = [None]  # the default form's folder, set by the registry (None = legacy lookup)
+
 
 def store_dir() -> Path:
     return Path(os.environ.get("FORM_STORE") or FORMS_DIR.parents[1] / "data" / "forms")
 
 
+def set_default_dir(path: Path | None) -> None:
+    _DEFAULT[0] = path
+
+
+def use_form_dir(path: Path | None) -> None:
+    """Enter a form version's scope for the rest of this request / task (and the tasks it starts)."""
+    _SCOPE.set(path)
+
+
+@contextmanager
+def form_scope(path: Path | None) -> Iterator[None]:
+    token = _SCOPE.set(path)
+    try:
+        yield
+    finally:
+        _SCOPE.reset(token)
+
+
 def active_dir() -> Path:
-    uploaded = store_dir() / "active"
+    d = _SCOPE.get() or _DEFAULT[0]
+    if d is not None:
+        return d
+    uploaded = store_dir() / "active"  # layout before the form library (still read when no registry is set up)
     return uploaded if (uploaded / "form.json").exists() else BUNDLED_DIR
+
+
+def form_key() -> str:
+    """Cache key of the form in scope: its folder (a published version's files never change)."""
+    return str(active_dir())
 
 
 def template_path() -> Path:
@@ -46,7 +82,9 @@ def load_layout() -> dict[str, Any]:
                 layout[fid] = _shifted(layout[fid], *shift)
         for fid, patch in ov.items():
             layout.setdefault(fid, {}).update(patch)
-    return layout
+    from .groups import expand_layout
+
+    return expand_layout(layout, load_form())
 
 
 def _shifted(obj: Any, dx: float, dy: float) -> Any:
@@ -60,25 +98,36 @@ def _shifted(obj: Any, dx: float, dy: float) -> Any:
 
 
 def reload_form() -> None:
-    """A new official PDF was ingested: drop every cache derived from the old questionnaire."""
+    """A form's files changed (ingest, draft edit, publish): drop every cache derived from questionnaires."""
     from .. import dialogue, langdetect, validation
 
-    load_form.cache_clear()
-    validation.record_model.cache_clear()
+    _load_form.cache_clear()
+    validation._record_model.cache_clear()
     validation._adapter.cache_clear()
-    dialogue.topic_index.cache_clear()
-    langdetect.lexicon.cache_clear()
+    dialogue._topic_index.cache_clear()
+    langdetect._lexicon.cache_clear()
     from .. import ttscache
 
-    ttscache.allowed_texts.cache_clear()  # the fixed sentences that may be cached follow the new questions
+    ttscache._allowed_texts.cache_clear()  # the fixed sentences that may be cached follow the new questions
 
 
-@lru_cache(maxsize=1)
 def load_form() -> dict[str, Any]:
-    path = active_dir() / "form.json"
+    """The questionnaire in scope (see form_scope), with repeating groups expanded into one block per member."""
+    return _load_form(form_key())
+
+
+load_form.cache_clear = reload_form  # type: ignore[attr-defined]  # older callers / tests
+
+
+@lru_cache(maxsize=16)
+def _load_form(key: str) -> dict[str, Any]:
+    path = Path(key) / "form.json"
     if not path.exists():
         raise RuntimeError("No form generated yet: run `python -m app.pdfform ingest` (reads the official PDF).")
     raw = json.loads(path.read_text(encoding="utf-8"))
+    from .groups import expand
+
+    expand(raw)
     sets = raw.get("option_sets", {})
     for f in raw["fields"]:
         if "options_ref" in f:
@@ -254,11 +303,19 @@ def apply_rules(answers: dict[str, Any], meta: dict[str, Any] | None = None) -> 
                 answers.pop(f["id"], None)
             else:
                 answers[f["id"]] = v
+        elif f["type"] == "auto":  # e.g. a member's serial number on the household schedule: written, never asked
+            if f.get("auto") == "member_index" and f.get("member") and applies(f, answers):
+                answers[f["id"]] = f["member"]
+            else:
+                answers.pop(f["id"], None)
     return dropped
 
 
+COMPUTED = ("derived", "auto")  # filled by code from other answers, never asked
+
+
 def askable(f: dict[str, Any]) -> bool:
-    return f["type"] != "derived"
+    return f["type"] not in COMPUTED
 
 
 def applicable_fields(answers: dict[str, Any]) -> list[dict[str, Any]]:

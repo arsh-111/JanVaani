@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
-import type { FormInfo, Question } from "./OfficialForm";
+import { PdfLinks, type FormInfo, type Question } from "./FormLibrary";
 
 type Texts = Partial<Record<Lang, string>>;
 const LANG_ORDER: Lang[] = ["en", "mr", "hi"];
@@ -14,19 +14,29 @@ const KINDS = ["person_name", "place", "facility", "address", "text"];
  * spoken question in mr/hi/en, answer type, kind of text, required, options, ask or leave out) before the draft is
  * published. Interviews keep using the current form until then.
  */
-export function FormDraft({ draft, lang, onDraft, onPublished, onDiscarded }: {
-  draft: FormInfo; lang: Lang; onDraft: (d: FormInfo) => void; onPublished: (f: FormInfo) => void; onDiscarded: (f: FormInfo) => void;
+export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded }: {
+  draft: FormInfo; lang: Lang; base: string; onDraft: (d: FormInfo) => void; onPublished: (f: FormInfo) => void; onDiscarded: () => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const groups = draft.groups ?? [];
+  const [groupMax, setGroupMax] = useState<Record<string, number>>(Object.fromEntries(groups.map((g) => [g.id, g.max ?? 1])));
 
   const call = async <T,>(fn: () => Promise<T>, then: (r: T) => void) => {
     setBusy(true); setError(null);
     try { then(await fn()); } catch (e) { setError(e instanceof ApiError ? String(e.message) : String(e)); } finally { setBusy(false); }
   };
   const save = (id: string, patch: Record<string, unknown>) =>
-    call(() => api<FormInfo>(`/api/forms/draft/fields/${id}`, { method: "PATCH", json: patch }), (d) => { onDraft(d); setEditing(null); });
+    call(() => api<FormInfo>(`${base}/fields/${encodeURIComponent(id)}`, { method: "PATCH", json: patch }), (d) => { onDraft(d); setEditing(null); });
+  const translate = () => call(() => api<FormInfo & { translation: { from_memory: number; machine: number; remaining: number; model_installed: boolean } }>(
+    `${base}/translate`, { method: "POST" }), (d) => {
+    onDraft(d);
+    const s = d.translation;
+    setNote(t(lang, "translateDone", { memory: s.from_memory, machine: s.machine, remaining: s.remaining }) +
+      (s.model_installed || !s.remaining ? "" : " " + t(lang, "translateNoModel")));
+  });
 
   const kept = draft.questions.filter((q) => !q.excluded).length;
   return (
@@ -37,7 +47,27 @@ export function FormDraft({ draft, lang, onDraft, onPublished, onDiscarded }: {
       {draft.warnings.length > 0 && (
         <ul className="mt-2 list-disc pl-5 text-xs text-rv-ink">{draft.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
       )}
+      <PdfLinks info={draft} lang={lang} />
       {error && <p role="alert" className="mt-2 rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink">{error}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-bg p-3 text-sm">
+        <span data-testid="untranslated-count">{t(lang, "untranslatedN", { n: draft.untranslated ?? 0 })}</span>
+        <button disabled={busy} className="jw-btn jw-ghost min-h-11 text-sm" onClick={() => void translate()} data-testid="translate-local">
+          {t(lang, "translateLocal")}
+        </button>
+        {note && <span role="status" className="text-xs text-muted" data-testid="translate-note">{note}</span>}
+      </div>
+      {groups.map((g) => (
+        <div key={g.id} className="mt-2 flex flex-wrap items-end gap-2 rounded-xl bg-bg p-3 text-sm" data-testid="group-settings">
+          <label className="text-xs font-semibold">{t(lang, "groupMax")}
+            <input type="number" min={1} max={40} className="jw-input mt-1 min-h-11 w-24 text-sm" value={groupMax[g.id] ?? 1}
+              onChange={(e) => setGroupMax({ ...groupMax, [g.id]: Number(e.target.value) })} data-testid="group-max" />
+          </label>
+          <button disabled={busy} className="jw-btn jw-ghost min-h-11 text-sm"
+            onClick={() => void call(() => api<FormInfo>(base, { method: "PATCH", json: { group_max: { [g.id]: groupMax[g.id] } } }), onDraft)}>
+            {t(lang, "saveGroup")}
+          </button>
+        </div>
+      ))}
       <ol className="mt-3 divide-y divide-line rounded-xl border-[1.5px] border-line" data-testid="draft-questions">
         {draft.questions.map((q) => (
           <li key={q.id} className={`px-3 py-2 text-sm ${q.excluded ? "opacity-60" : ""}`} data-testid="draft-question">
@@ -47,7 +77,13 @@ export function FormDraft({ draft, lang, onDraft, onPublished, onDiscarded }: {
                 <span className="text-xs text-muted">{q.type}{q.kind ? ` · ${q.kind}` : ""}{q.required ? " · *" : ""}</span>{" "}
                 {q.excluded && <span className="jw-tag bg-line text-ink">{t(lang, "excludedTag")}</span>}{" "}
                 {q.fillable && <span className="jw-tag bg-soft text-ink">{t(lang, "fillableTag")}</span>}{" "}
-                {q.scored && <span className="jw-tag bg-soft text-ink">{t(lang, "fixedTag")}</span>}
+                {q.scored && <span className="jw-tag bg-soft text-ink">{t(lang, "fixedTag")}</span>}{" "}
+                {q.group && <span className="jw-tag bg-soft text-ink">{t(lang, "perPersonTag")}</span>}{" "}
+                {q.needs_review && <span className="jw-tag bg-rv text-rv-ink" data-testid="ocr-check">{t(lang, "checkTag")}</span>}{" "}
+                {!q.excluded && (q.untranslated?.length ?? 0) > 0 && (
+                  <span className="jw-tag bg-line text-ink">{t(lang, "untranslatedTag", { langs: q.untranslated!.join(", ") })}</span>
+                )}{" "}
+                {(q.machine?.length ?? 0) > 0 && <span className="jw-tag bg-rv text-rv-ink">{t(lang, "machineTag")}</span>}
                 {q.prompt[lang] && <div className="text-xs text-muted">{q.prompt[lang]}</div>}
               </div>
               {editing !== q.id && (
@@ -64,11 +100,11 @@ export function FormDraft({ draft, lang, onDraft, onPublished, onDiscarded }: {
       </ol>
       <div className="mt-3 flex flex-wrap gap-2">
         <button disabled={busy || kept === 0} className="jw-btn jw-primary min-h-12" data-testid="publish-form"
-          onClick={() => void call(() => api<FormInfo>("/api/forms/draft/publish", { method: "POST" }), onPublished)}>
+          onClick={() => void call(() => api<FormInfo>(`${base}/publish`, { method: "POST" }), onPublished)}>
           {t(lang, "publishForm")}
         </button>
         <button disabled={busy} className="jw-btn jw-ghost min-h-12" data-testid="discard-draft"
-          onClick={() => void call(() => api<FormInfo>("/api/forms/draft", { method: "DELETE" }), onDiscarded)}>
+          onClick={() => void call(() => api<void>(base, { method: "DELETE" }), onDiscarded)}>
           {t(lang, "discardDraft")}
         </button>
       </div>
@@ -127,8 +163,13 @@ function QuestionEditor({ q, lang, busy, onSave, onCancel }: {
         <fieldset className="text-xs font-semibold">
           <legend>{t(lang, "fOptions")}</legend>
           {options.map((o, i) => (
-            <input key={i} className={field} value={o.label.en ?? ""} data-testid="option-input"
-              onChange={(e) => setOptions(options.map((x, j) => (j === i ? { ...x, label: { ...x.label, en: e.target.value } } : x)))} />
+            <div key={i} className="grid gap-1 sm:grid-cols-3">
+              {LANG_ORDER.map((l) => (
+                <input key={l} className={field} value={o.label[l] ?? ""} lang={l} aria-label={`${t(lang, "fOptions")} ${i + 1} (${l})`}
+                  data-testid={l === "en" ? "option-input" : `option-input-${l}`}
+                  onChange={(e) => setOptions(options.map((x, j) => (j === i ? { ...x, label: { ...x.label, [l]: e.target.value } } : x)))} />
+              ))}
+            </div>
           ))}
           <button type="button" className="jw-btn jw-ghost mt-1 min-h-11 text-sm" data-testid="add-option"
             onClick={() => setOptions([...options, { value: "", label: { en: "" } }])}>+ {t(lang, "addOption")}</button>

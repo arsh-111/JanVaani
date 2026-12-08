@@ -5,7 +5,8 @@ import { SpeechGate, type GateOptions } from "./lib/vad";
 import { langName, t, type Lang } from "./lib/i18n";
 import { offline, syncOffline } from "./lib/offline";
 import { initialState, progressText, reducer, type ConvMode, type InterviewMode, type Texts } from "./lib/sessionMachine";
-import { browserSttSupported, setTtsMode, speak, startBrowserStt, stopSpeaking } from "./lib/speech";
+import { browserSttSupported, setSpeechRecord, setTtsMode, speak, startBrowserStt, stopSpeaking } from "./lib/speech";
+import type { LibraryForm } from "./components/FormLibrary";
 import { inlinePdfSupported, keepAwake } from "./lib/device";
 import { AnswerInput } from "./components/AnswerInput";
 import { Collapsible } from "./components/Collapsible";
@@ -43,6 +44,8 @@ export default function App() {
   const [fieldLabels, setFieldLabels] = useState<Record<string, Texts>>({});
   const [sectionTitles, setSectionTitles] = useState<Record<string, Texts>>({});
   const [formTitle, setFormTitle] = useState<Texts>({}); // the active form's short title (header)
+  const [forms, setForms] = useState<LibraryForm[] | null>(null); // published forms a worker can start on
+  const [formId, setFormId] = useState<string | null>(() => localStorage.getItem("JanVaani.formId"));
   // Interview mode: "manual" = JanVaani listens to the ASHA <-> family conversation; "auto" = JanVaani asks aloud.
   const [mode, setMode] = useState<InterviewMode>(() => (localStorage.getItem("JanVaani.mode") as InterviewMode) || "manual");
   const [typing, setTyping] = useState(false);
@@ -83,16 +86,28 @@ export default function App() {
     api<Health>("/api/health").then((h) => setTtsMode(h.tts.active === "sarvam" ? "sarvam" : "browser")).catch(() => undefined);
     api<Fixtures>("/api/mock/fixtures").then(setFixtures).catch(() => undefined);
   }, []);
-  // The active form (its title, question labels, sections): loaded again on every login, so a form the supervisor
-  // has just published is what the next interview shows.
+  // Published forms to choose from (field workers): loaded on every login, so a form the supervisor has just
+  // published is offered at once. The last choice is remembered on this device.
   useEffect(() => {
-    api<{ fields: { id: string; label: Texts }[]; sections?: { id: string; title: Texts }[]; short_title?: Texts; title?: Texts }>("/api/form")
+    if (!user || user.role === "supervisor") return;
+    api<LibraryForm[]>("/api/forms").then((list) => {
+      setForms(list);
+      setFormId((cur) => (cur && list.some((f) => f.form_id === cur) ? cur : (list.find((f) => f.default) ?? list[0])?.form_id ?? null));
+    }).catch(() => setForms(null));
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (formId) localStorage.setItem("JanVaani.formId", formId); }, [formId]);
+  useEffect(() => { setSpeechRecord(s.recordId ?? null); }, [s.recordId]);
+  // The interview's own form (title, question labels, sections): the record's version while interviewing, else
+  // the chosen form's published version.
+  useEffect(() => {
+    const q = s.recordId ? `?record_id=${encodeURIComponent(s.recordId)}` : formId ? `?form_id=${encodeURIComponent(formId)}` : "";
+    api<{ fields: { id: string; label: Texts }[]; sections?: { id: string; title: Texts }[]; short_title?: Texts; title?: Texts }>(`/api/form${q}`)
       .then((f) => {
         setFormTitle(f.short_title ?? f.title ?? {});
         setFieldLabels(Object.fromEntries(f.fields.map((x) => [x.id, x.label])));
         setSectionTitles(Object.fromEntries((f.sections ?? []).map((x) => [x.id, x.title])));
       }).catch(() => undefined);
-  }, [user?.id]);
+  }, [user?.id, s.recordId, formId]);
 
   // ---------------------------------------------------------------- transport
   const send = useCallback((msg: object) => {
@@ -227,7 +242,7 @@ export default function App() {
   const start = async () => {
     if (!auth.token || !user) { setShowLogin(true); return; }
     try {
-      const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: { lang: convMode === "auto" ? "mr" : convMode } });
+      const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: { lang: convMode === "auto" ? "mr" : convMode, form_id: formId } });
       scriptPos.current = {};
       pausedRef.current = false;
       dispatch({ type: "start", recordId: r.record_id });
@@ -417,6 +432,26 @@ export default function App() {
                 <h2 className="jw-serif text-[clamp(28px,4vw,40px)] font-medium leading-tight">{t(lang, "readyTitle")}</h2>
                 <p className="mx-auto mt-2 max-w-sm text-muted">{t(lang, "readySub")}</p>
               </div>
+              {forms && forms.length === 0 && <p className="rounded-2xl bg-rv px-4 py-2 text-sm text-rv-ink" role="status">{t(lang, "noForms")}</p>}
+              {forms && forms.length > 1 && (
+                <fieldset className="w-full max-w-md text-left" data-testid="form-picker">
+                  <legend className="jw-label mb-2 text-center">{t(lang, "chooseForm")}</legend>
+                  <div className="grid gap-2" role="radiogroup">
+                    {forms.map((f) => (
+                      <button key={f.form_id} type="button" role="radio" aria-checked={formId === f.form_id} onClick={() => setFormId(f.form_id)}
+                        data-testid={`pick-${f.form_id}`}
+                        className={`min-h-14 rounded-2xl border-[1.5px] px-4 py-2 text-left transition-colors ${
+                          formId === f.form_id ? "border-primary bg-soft" : "border-line bg-surface hover:border-primary-soft"}`}>
+                        <span className="block font-semibold">{f.short_title[lang] ?? f.short_title.en ?? f.form_id}</span>
+                        <span className="block text-xs text-muted">
+                          {t(lang, "formQuestionsN", { n: f.question_count })}
+                          {f.groups.map((g) => ` · ${t(lang, "membersUpTo", { n: g.max ?? 1 })}`).join("")}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               <RoundButton onClick={start} testId="start" label={t(lang, "start")} icon="mic" />
               <button type="button" onClick={() => setShowSettings(true)} data-testid="settings-summary"
                 className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm text-muted hover:border-primary-soft hover:text-ink">{summary} ▾</button>

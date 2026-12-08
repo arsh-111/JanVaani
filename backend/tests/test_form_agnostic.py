@@ -8,6 +8,7 @@ pymupdf = pytest.importorskip("pymupdf")
 
 from app import extraction  # noqa: E402
 from app.forms import apply_rules, condition_met, describe_condition, reload_form  # noqa: E402
+from tests.conftest import login  # noqa: E402
 from app.pdfform.analyze import analyze  # noqa: E402
 from app.pdfform.build import build, field_type_from_label  # noqa: E402
 from app.pdfform.store import bundled_pdf  # noqa: E402
@@ -195,60 +196,62 @@ def test_cbac_scanned_cover_pages_are_not_ocrd(monkeypatch):
     assert called == [] and not a["ocr"]["needed"] and len(a["items"]) > 40
 
 
-def test_fill_fillable_pdf(tmp_path, monkeypatch):
-    from app.pdfform.store import ingest, publish_draft
+def test_fill_fillable_pdf(tmp_path):
+    from app.forms import form_scope, load_form
+    from app.pdfform.fill import render_record
+    from app.pdfform.store import ingest
 
-    monkeypatch.setenv("FORM_STORE", str(tmp_path / "forms"))
-    ingest(fillable_pdf(), "ration.pdf")
-    publish_draft()
-    try:
-        from app.forms import load_form
-        from app.pdfform.fill import render_record
-
+    ingest(fillable_pdf(), "ration.pdf", target=tmp_path / "v1")
+    with form_scope(tmp_path / "v1"):
         ids = {f["label"]["en"]: f["id"] for f in load_form()["fields"]}
         out = pymupdf.open(stream=render_record({ids["Full name"]: "Kavita Pawar", ids["PIN code"]: "411001",
                                                  ids["Date of birth"]: "1980-04-02", ids["Has an existing card"]: "Y",
                                                  ids["Category"]: "bpl", ids["Gender"]: "male",
                                                  ids["Mobile number"]: "रमेश"}), filetype="pdf")
-        vals = {w.field_name: w.field_value for w in out[0].widgets()}
-        assert vals["full_name"] == "Kavita Pawar" and vals["pin"] == "411001" and vals["dob"] == "02/04/1980"
-        assert vals["has_card"] not in ("Off", False, None, "") and vals["category"] == "BPL"
-        radios = {round(w.rect.x0): w.field_value for w in out[0].widgets() if w.field_name == "gender"}
-        assert radios[320] not in ("Off", False)  # "Male" set (test radios share one on-state, so only this is checked)
-        assert "रमेश" in out[0].get_text()  # Devanagari drawn on the page (form fonts cannot show it)
-    finally:
-        reload_form()
+    vals = {w.field_name: w.field_value for w in out[0].widgets()}
+    assert vals["full_name"] == "Kavita Pawar" and vals["pin"] == "411001" and vals["dob"] == "02/04/1980"
+    assert vals["has_card"] not in ("Off", False, None, "") and vals["category"] == "BPL"
+    radios = {round(w.rect.x0): w.field_value for w in out[0].widgets() if w.field_name == "gender"}
+    assert radios[320] not in ("Off", False)  # "Male" set (test radios share one on-state, so only this is checked)
+    assert "रमेश" in out[0].get_text()  # Devanagari drawn on the page (form fonts cannot show it)
 
 
-# ------------------------------------------------------------------ a whole interview on a non-CBAC form
+# ------------------------------------------------------------------ the form library over the API
 @pytest.fixture()
-def table_client(tmp_path, monkeypatch):
+def sup_client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     from app import config
-    from app.pdfform.store import ingest, publish_draft
 
-    monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{tmp_path / 't.db'}")
+    monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{tmp_path / 'd.db'}")
     monkeypatch.setenv("FORM_STORE", str(tmp_path / "forms"))
-    ingest(table_pdf(), "scholarship.pdf")
-    publish_draft()
     from app.main import app
 
     with TestClient(app) as c:
+        c.headers.update(login(c))
         yield c
-    monkeypatch.undo()
-    reload_form()
 
 
-def test_interview_on_a_form_without_scoring(table_client):
-    from app.forms import load_form
+def _publish(c, pdf: bytes, name: str) -> dict:
+    draft = c.post("/api/forms", content=pdf, headers={"X-Filename": name})
+    assert draft.status_code == 200, draft.text
+    d = draft.json()
+    r = c.post(f"/api/forms/{d['form_id']}/versions/{d['version']}/publish")
+    assert r.status_code == 200, r.text
+    return r.json()
 
-    ids = {f["label"]["en"]: f["id"] for f in load_form()["fields"]}
-    token = table_client.post("/api/auth/login", json={"username": "asha", "password": "asha123"}).json()["token"]
-    h = {"Authorization": f"Bearer {token}"}
-    rid = table_client.post("/api/sessions", json={"lang": "en"}, headers=h).json()["record_id"]
+
+def test_interview_on_a_form_without_scoring(sup_client):
+    c = sup_client
+    form_id = _publish(c, table_pdf(), "scholarship.pdf")["form_id"]
+    h = login(c, "asha", "asha123")
+    assert form_id in {f["form_id"] for f in c.get("/api/forms", headers=h).json()}  # listed for the worker
+    ids = {f["label"]["en"]: f["id"] for f in c.get(f"/api/form?form_id={form_id}").json()["fields"]}
+    started = c.post("/api/sessions", json={"lang": "en", "form_id": form_id}, headers=h).json()
+    rid, token = started["record_id"], h["Authorization"].split()[1]
+    assert started["form_id"] == form_id and started["form_version"] == 1
     seen: list[dict] = []
-    with table_client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=en&conv=en&mode=auto") as ws:
+    with c.websocket_connect(f"/ws/session/{rid}?token={token}&lang=en&conv=en&mode=auto") as ws:
         read_until(ws, {"question"}, seen)
         for label, said in [("Age", "I am 42 years old"), ("Name of applicant", "my name is Kavita Pawar")]:
             ws.send_text(json.dumps({"type": "goto", "field_id": ids[label]}))
@@ -260,65 +263,88 @@ def test_interview_on_a_form_without_scoring(table_client):
         done = read_until(ws, {"done"}, seen)
     assert done["score"]["enabled"] is False and done["score"]["actions"] == []
     assert done["answers"][ids["Age"]] == 42 and done["answers"][ids["Name of applicant"]] == "Kavita Pawar"
-    rows = table_client.get("/api/records?view=all", headers={
-        "Authorization": "Bearer " + table_client.post("/api/auth/login", json={"username": "supervisor", "password": "super123"}).json()["token"]}).json()
-    assert rows[0]["name"] == "Kavita Pawar" and rows[0]["score"] is None
-
-
-# ------------------------------------------------------------------ draft -> review -> publish
-@pytest.fixture()
-def sup_client(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from app import config
-
-    monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{tmp_path / 'd.db'}")
-    monkeypatch.setenv("FORM_STORE", str(tmp_path / "forms"))
-    reload_form()
-    from app.main import app
-
-    with TestClient(app) as c:
-        token = c.post("/api/auth/login", json={"username": "supervisor", "password": "super123"}).json()["token"]
-        c.headers["Authorization"] = f"Bearer {token}"
-        yield c
-    monkeypatch.undo()
-    reload_form()
+    rows = c.get("/api/records?view=all").json()
+    assert rows[0]["name"] == "Kavita Pawar" and rows[0]["score"] is None and rows[0]["form_id"] == form_id
+    rec = c.get(f"/api/records/{rid}").json()  # read with its own form, not the default CBAC
+    assert rec["form"]["form_id"] == form_id and {i["field_id"] for i in rec["items"]} <= set(ids.values())
+    assert c.get(f"/api/form?record_id={rid}", headers=h).json()["form_id"] == form_id
+    assert c.get(f"/api/records/{rid}/pdf?token={token}").content[:4] == b"%PDF"
 
 
 def test_draft_review_and_publish(sup_client):
     c = sup_client
-    draft = c.post("/api/forms/official", content=fillable_pdf(), headers={"X-Filename": "ration.pdf"}).json()
-    assert draft["draft"] is True
-    assert c.get("/api/form").json()["form_id"] == "cbac"  # interviews still use the active form
+    draft = c.post("/api/forms", content=fillable_pdf(), headers={"X-Filename": "ration.pdf"}).json()
+    assert draft["draft"] is True and draft["status"] == "draft"
+    base = f"/api/forms/{draft['form_id']}/versions/{draft['version']}"
+    assert c.get("/api/form").json()["form_id"] == "cbac"  # interviews never see a draft
+    assert draft["form_id"] not in {f["form_id"] for f in c.get("/api/forms", headers=login(c, "asha", "asha123")).json()}
     q = {x["label"]: x for x in draft["questions"]}
     name, email, cat, card = q["Full name"]["id"], q["Email address"]["id"], q["Category"]["id"], q["Has an existing card"]["id"]
-    r = c.patch(f"/api/forms/draft/fields/{name}", json={"label": {"en": "Applicant's full name", "mr": "अर्जदाराचे पूर्ण नाव"},
-                                                        "prompts": {"en": "What is the applicant's full name?"},
-                                                        "required": True})
+    r = c.patch(f"{base}/fields/{name}", json={"label": {"en": "Applicant's full name", "mr": "अर्जदाराचे पूर्ण नाव"},
+                                               "prompts": {"en": "What is the applicant's full name?"},
+                                               "required": True})
     assert r.status_code == 200, r.text
-    assert c.patch(f"/api/forms/draft/fields/{email}", json={"type": "text"}).status_code == 200
-    assert c.patch(f"/api/forms/draft/fields/{email}", json={"include": False}).status_code == 200
-    r = c.patch(f"/api/forms/draft/fields/{cat}", json={"options": [{"value": "apl", "label": {"en": "APL card"}},
-                                                                    {"value": "bpl", "label": {"en": "BPL card"}},
-                                                                    {"label": {"en": "No card yet"}}]})
+    assert c.patch(f"{base}/fields/{email}", json={"type": "text"}).status_code == 200
+    assert c.patch(f"{base}/fields/{email}", json={"include": False}).status_code == 200
+    r = c.patch(f"{base}/fields/{cat}", json={"options": [{"value": "apl", "label": {"en": "APL card"}},
+                                                          {"value": "bpl", "label": {"en": "BPL card"}},
+                                                          {"label": {"en": "No card yet"}}]})
     assert r.status_code == 200, r.text
-    assert c.patch(f"/api/forms/draft/fields/{card}", json={"type": "text"}).status_code == 422  # yes/no stays yes/no
-    assert c.patch(f"/api/forms/draft/fields/{name}", json={"label": {"mr": "x"}}).status_code == 422  # English needed
-    info = c.post("/api/forms/draft/publish").json()
+    assert c.patch(f"{base}/fields/{card}", json={"type": "text"}).status_code == 422  # yes/no stays yes/no
+    assert c.patch(f"{base}/fields/{name}", json={"label": {"mr": "x"}}).status_code == 422  # English needed
+    info = c.post(f"{base}/publish").json()
     by = {x["id"]: x for x in info["questions"]}
     assert email not in by and by[name]["label"] == "Applicant's full name" and by[name]["required"]
     assert by[name]["labels"]["mr"] == "अर्जदाराचे पूर्ण नाव"
     assert [o["label"] for o in by[cat]["options"]] == ["APL card", "BPL card", "No card yet"]
-    assert c.get("/api/form").json()["title"]["en"] == "Household Ration Card Application"
+    assert c.patch(f"{base}/fields/{name}", json={"required": False}).status_code == 422  # published = frozen
+    assert c.get(f"/api/form?form_id={draft['form_id']}").json()["title"]["en"] == "Household Ration Card Application"
+    assert c.get("/api/form").json()["form_id"] == "cbac"  # the default form is still the CBAC
     audit = [a["action"] for a in c.get("/api/audit").json()]
     assert {"form_upload", "form_draft_edit", "form_publish"} <= set(audit)
+    # the supervisor's Marathi is remembered: the next upload of a form with the same wording starts translated
+    again = c.post("/api/forms", content=fillable_pdf(), headers={"X-Filename": "ration2.pdf"}).json()
+    assert again["version"] == 2 and again["status"] == "draft"
+    assert {x["label"]: x for x in again["questions"]}["Full name"]["labels"]["en"] == "Full name"
+    # editing a published version: a new draft copy (v3 after the v2 draft is discarded)
+    assert c.delete(f"/api/forms/{draft['form_id']}/versions/2").status_code == 204
+    copy = c.post(f"{base}/edit").json()
+    assert copy["version"] == 2 and copy["status"] == "draft" and {x["id"] for x in copy["questions"]} == set(by)
+    assert c.post(f"{base}/edit").status_code == 409  # one draft at a time
+
+
+def test_remembered_translation_is_reused(sup_client):
+    c = sup_client
+    d = c.post("/api/forms", content=fillable_pdf(), headers={"X-Filename": "ration.pdf"}).json()
+    base = f"/api/forms/{d['form_id']}/versions/{d['version']}"
+    fid = {x["label"]: x for x in d["questions"]}["Full name"]["id"]
+    c.patch(f"{base}/fields/{fid}", json={"label": {"en": "Full name", "mr": "पूर्ण नाव", "hi": "पूरा नाम"}})
+    c.delete(base)
+    again = c.post("/api/forms", content=fillable_pdf(), headers={"X-Filename": "ration.pdf"}).json()
+    q = {x["label"]: x for x in again["questions"]}["Full name"]
+    assert q["labels"]["mr"] == "पूर्ण नाव" and q["labels"]["hi"] == "पूरा नाम" and "mr" not in q["untranslated"]
+    r = c.post(f"/api/forms/{again['form_id']}/versions/{again['version']}/translate").json()
+    assert r["translation"]["model_installed"] is False  # no local model in tests: nothing machine-made, no API call
 
 
 def test_publish_refuses_a_kept_question_that_depends_on_an_excluded_one(sup_client):
     c = sup_client
-    c.post("/api/forms/official", content=bundled_pdf().read_bytes())
-    assert c.patch("/api/forms/draft/fields/sex", json={"include": False}).status_code == 200
-    r = c.post("/api/forms/draft/publish")
+    d = c.post("/api/forms", content=bundled_pdf().read_bytes()).json()
+    assert d["form_id"] == "cbac" and d["version"] == 2  # the CBAC again: a new version of the built-in form
+    base = f"/api/forms/cbac/versions/2"
+    assert c.patch(f"{base}/fields/sex", json={"include": False}).status_code == 200
+    r = c.post(f"{base}/publish")
     assert r.status_code == 422 and "depends on an excluded question" in r.json()["detail"]
-    assert c.delete("/api/forms/draft").json()["uploaded"] is False
-    assert c.get("/api/forms/draft").status_code == 404
+    assert c.delete(base).status_code == 204
+    assert c.get(base).status_code == 404
+    assert c.get("/api/forms/cbac/versions/1").json()["status"] == "published"
+
+
+def test_archived_form_is_hidden_from_workers(sup_client):
+    c = sup_client
+    form_id = _publish(c, table_pdf(), "scholarship.pdf")["form_id"]
+    h = login(c, "asha", "asha123")
+    assert c.post(f"/api/forms/{form_id}/archive", json={"archived": True}).json()["status"] == "archived"
+    assert form_id not in {f["form_id"] for f in c.get("/api/forms", headers=h).json()}
+    assert c.post("/api/sessions", json={"form_id": form_id}, headers=h).status_code == 404
+    assert form_id in {f["form_id"] for f in c.get("/api/forms").json()}  # the supervisor still sees it

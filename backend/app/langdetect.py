@@ -10,7 +10,7 @@ from collections import Counter
 from functools import lru_cache
 from typing import Any
 
-from .forms import LANGS, fields, load_form
+from .forms import LANGS, fields, form_key, load_form
 from .textnorm import _HI, _MR, normalize
 
 MR_WORDS = """आहे आहेत नाही नाय होय हो होतो होते होती होता माझं माझे माझा माझी माझ्या तुम्ही तुमचे तुमचा तुमची तुमच्या
@@ -37,8 +37,12 @@ HI_ROMAN += ["mujhe", "mujhko", "hum", "hamara", "khansi", "bukhar", "han"]
 MR_ROMAN += ["mala", "amhi", "khokla", "taap", "aani"]
 
 
-@lru_cache(maxsize=1)
 def lexicon() -> dict[str, str]:
+    return _lexicon(form_key())
+
+
+@lru_cache(maxsize=16)
+def _lexicon(key: str) -> dict[str, str]:
     """token -> language, only for tokens that belong to exactly one language."""
     votes: dict[str, set[str]] = {}
 

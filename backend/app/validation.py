@@ -14,7 +14,8 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import (AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter,
                       ValidationError, create_model)
 
-from .forms import applies, condition_fields, condition_met, derived_value, describe_condition, fields, load_form
+from .forms import (COMPUTED, applies, condition_fields, condition_met, derived_value, describe_condition, fields,
+                    form_key, load_form)
 
 IssueCode = Literal["missing", "invalid", "out_of_range", "contradiction"]
 
@@ -90,21 +91,29 @@ def _annotation(f: dict[str, Any]) -> Any:
         return date
     if t == "identifier":
         return Annotated[str, AfterValidator(_check_identifier)]
-    if t == "derived":
+    if t in ("derived", "auto"):
         return int
     raise ValueError(f"unknown field type {t}")
 
 
-@lru_cache(maxsize=1)
 def record_model() -> type[BaseModel]:
     """The record model, generated from the form read from the official PDF. Every field is Optional; required-ness
     is applied separately because it depends on applies_if (a conditional question is required only when it applies)."""
+    return _record_model(form_key())
+
+
+@lru_cache(maxsize=16)
+def _record_model(key: str) -> type[BaseModel]:
     defs = {f["id"]: (Optional[_annotation(f)], None) for f in fields()}
     return create_model("FormRecord", __config__=ConfigDict(extra="ignore"), **defs)  # type: ignore[call-overload]
 
 
-@lru_cache(maxsize=64)
-def _adapter(field_id: str) -> TypeAdapter:
+def _field_adapter(field_id: str) -> TypeAdapter:
+    return _adapter(form_key(), field_id)
+
+
+@lru_cache(maxsize=1024)
+def _adapter(key: str, field_id: str) -> TypeAdapter:
     return TypeAdapter(_annotation(load_form()["by_id"][field_id]))
 
 
@@ -145,7 +154,7 @@ def validate_value(field_id: str, value: Any) -> tuple[Any, list[ValidationIssue
     if _empty(value):
         return None, ([_issue_from_error(field_id, {"type": "missing"})] if f.get("required") else [])
     try:
-        coerced = _adapter(field_id).validate_python(value)
+        coerced = _field_adapter(field_id).validate_python(value)
     except ValidationError as e:
         return None, [_issue_from_error(field_id, e.errors()[0])]
     if isinstance(coerced, date):
@@ -210,8 +219,8 @@ def validate_record(answers: dict[str, Any]) -> list[ValidationIssue]:
     """Full-record validation (before review, on PATCH and on submit)."""
     by_id = load_form()["by_id"]
     issues: list[ValidationIssue] = []
-    applicable = {f["id"] for f in fields() if applies(f, answers) and f["type"] != "derived"}
-    derived = {f["id"] for f in fields() if f["type"] == "derived"}
+    applicable = {f["id"] for f in fields() if applies(f, answers) and f["type"] not in COMPUTED}
+    derived = {f["id"] for f in fields() if f["type"] in COMPUTED}
     payload = {k: v for k, v in answers.items() if (k in applicable or k in derived) and not _empty(v)}
     try:
         record_model().model_validate(payload)

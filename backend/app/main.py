@@ -24,8 +24,9 @@ from .auth import current_user, make_token, require_role, user_from_token, user_
 from .config import settings
 from .db import (AshaEmail, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
                  init_db, verify_password)
-from .forms import (FORMS_DIR, LANGS, active_dir, applicable_fields, apply_rules, display_name, load_form, load_layout,
-                    phrase, phrases, public_form)
+from .forms import (COMPUTED, FORMS_DIR, LANGS, applicable_fields, apply_rules, display_name, form_scope, load_form, load_layout,
+                    phrase, phrases, public_form, use_form_dir)
+from .forms import registry
 from .pdf import render_record
 from .session import InterviewSession, display_value
 from .validation import validate_field, validate_record, warnings_for
@@ -90,85 +91,176 @@ def health() -> dict[str, Any]:
 
 
 @app.get("/api/form")
-def get_form() -> dict[str, Any]:
+def get_form(form_id: str | None = None, version: int | None = None, record_id: str | None = None,
+             authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """The questionnaire an interview screen shows: a record's own version (record_id, login needed), a published
+    form (its latest version, or a given one) or, without parameters, the default form."""
+    if record_id:
+        user = user_from_token((authorization or "").removeprefix("Bearer ").strip())
+        if not user:
+            raise HTTPException(status_code=401, detail="Not logged in")
+        _load_record(record_id, user)  # enters the record's form scope
+        return public_form()
+    if form_id:
+        with get_db() as db:
+            try:
+                v = registry.get_version(db, form_id, version) if version else registry.latest_published(db, form_id)
+            except registry.RegistryError:
+                v = None
+            if v is None or v.status == "draft":
+                raise HTTPException(status_code=404, detail="No published form with that id")
+            use_form_dir(registry.dir_of(v))
     return public_form()
 
 
-# ------------------------------------------------------------------ official form PDF (questionnaire source)
+# ------------------------------------------------------------------ form library (PDF -> questionnaire)
 def _form_view(form: dict[str, Any], report: dict[str, Any], uploaded: bool,
                layout: dict[str, Any] | None = None) -> dict[str, Any]:
-    """What was read from a form PDF, for the supervisor: questions, options, scores, pages, conditions."""
+    """What was read from a form PDF, for the supervisor: questions, options, scores, pages, conditions, groups.
+    `form` is the stored questionnaire: a household block's questions appear once (as the template)."""
     from .forms import describe_condition
 
     secs = {s["id"]: s["title"]["en"] for s in form["sections"]}
     by_id = {f["id"]: f for f in form["fields"]}
     layout = layout or {}
+
+    def untranslated(texts: dict[str, str] | None) -> list[str]:
+        texts = texts or {}
+        return [lang for lang in LANGS if lang != "en" and (not texts.get(lang) or texts.get(lang) == texts.get("en"))]
+
+    machine = {lang: set(v) for lang, v in (form.get("machine_text") or {}).items()}
+
+    def machine_langs(*texts: dict[str, str] | None) -> list[str]:
+        from .pdfform.localize import key
+
+        return sorted({lang for t in texts if t for lang, keys in machine.items()
+                       if key(t.get("en", "")) in keys and t.get(lang) and t.get(lang) != t.get("en")})
+
+    questions = [{"id": f["id"], "section": secs.get(f["section"], f["section"]), "type": f["type"],
+                  "machine": machine_langs(f["label"], f.get("prompts")),
+                  "kind": f.get("kind"), "label": f["label"]["en"], "labels": f["label"],
+                  "prompt": f.get("prompts", {}), "required": bool(f.get("required")),
+                  "excluded": bool(f.get("excluded")), "scored": bool(f.get("scored")),
+                  "group": f.get("group"), "confidence": f.get("confidence"), "needs_review": bool(f.get("needs_review")),
+                  "fillable": layout.get(f["id"], {}).get("kind") == "widget",
+                  "page": f.get("pdf", {}).get("page", -1) + 1, "generated": bool(f.get("generated")),
+                  "untranslated": sorted(set(untranslated(f["label"]) + untranslated(f.get("prompts")))),
+                  "options": [{"value": o["value"], "label": o["label"]["en"], "labels": o["label"],
+                               "score": o.get("score"), "on_pdf": o.get("on_pdf", True), "code": o.get("code")}
+                              for o in f.get("options", [])] if f["type"] in ("choice", "multi") or f.get("scored") else [],
+                  "applies_if": f.get("applies_if"),
+                  "applies_text": {lang: describe_condition(f.get("applies_if"), lang, by_id) for lang in LANGS}
+                  if f.get("applies_if") else None}
+                 for f in form["fields"]]
     return {
         "version": form["version"], "title": form["title"], "short_title": form.get("short_title", {}),
         "source": form.get("source", {}), "uploaded": uploaded, "scoring": form.get("scoring", {}),
         "rules": form.get("rules", {}), "summary": report.get("summary"), "pages": report.get("pages", []),
-        "warnings": report.get("warnings", []),
-        "questions": [{"id": f["id"], "section": secs.get(f["section"], f["section"]), "type": f["type"],
-                       "kind": f.get("kind"), "label": f["label"]["en"], "labels": f["label"],
-                       "prompt": f.get("prompts", {}), "required": bool(f.get("required")),
-                       "excluded": bool(f.get("excluded")), "scored": bool(f.get("scored")),
-                       "fillable": layout.get(f["id"], {}).get("kind") == "widget",
-                       "page": f.get("pdf", {}).get("page", -1) + 1, "generated": bool(f.get("generated")),
-                       "options": [{"value": o["value"], "label": o["label"]["en"], "labels": o["label"],
-                                    "score": o.get("score"), "on_pdf": o.get("on_pdf", True)}
-                                   for o in f.get("options", [])] if f["type"] in ("choice", "multi") or f.get("scored") else [],
-                       "applies_if": f.get("applies_if"),
-                       "applies_text": {lang: describe_condition(f.get("applies_if"), lang, by_id) for lang in LANGS}
-                       if f.get("applies_if") else None}
-                      for f in form["fields"]],
+        "warnings": report.get("warnings", []), "groups": form.get("groups", []), "questions": questions,
+        "untranslated": sum(1 for q in questions if q["untranslated"] and not q["excluded"]),
     }
 
 
-def _form_info() -> dict[str, Any]:
-    report_path = active_dir() / "report.json"
-    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
-    return _form_view(load_form(), report, active_dir() != FORMS_DIR / "active", load_layout())
+def _version_row(v: Any) -> dict[str, Any]:
+    return {"form_id": v.form_id, "version": v.version, "status": v.status, "builtin": v.builtin,
+            "filename": v.filename, "question_count": v.question_count,
+            "created_at": v.created_at.isoformat() if v.created_at else None,
+            "published_at": v.published_at.isoformat() if v.published_at else None}
 
 
-def _draft_info() -> dict[str, Any]:
+def _version_view(v: Any) -> dict[str, Any]:
     from .pdfform.store import read_draft
 
-    draft = read_draft()
-    if not draft:
-        raise HTTPException(status_code=404, detail="No draft form")
-    form, layout, report = draft
-    return {**_form_view(form, report, True, layout), "draft": True}
+    got = read_draft(registry.dir_of(v))
+    if not got:
+        raise HTTPException(status_code=404, detail="The files of this form version are missing")
+    form, layout, report = got
+    return {**_form_view(form, report, not v.builtin, layout), **_version_row(v), "draft": v.status == "draft",
+            "library_version": v.version}
 
 
-@app.get("/api/forms/official")
-def official_form(user: User = Depends(current_user)) -> dict[str, Any]:
-    """What the app read from the official PDF: questions, options, scores, pages."""
-    return _form_info()
+def _version_or_404(db: Any, form_id: str, version: int) -> Any:
+    try:
+        return registry.get_version(db, form_id, version)
+    except registry.RegistryError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
-@app.post("/api/forms/official")
-async def upload_official_form(request: Request, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    """Upload a form PDF (raw application/pdf body). It is read into a *draft* questionnaire: the supervisor reviews
-    and edits it, then publishes it (POST /api/forms/draft/publish); only then do new interviews ask its questions
-    and fill this PDF. The active form is unchanged until then."""
-    from .pdfform.store import FormPdfError, ingest
-    from .pdfform.translate import sarvam_translator
+def _draft_or_422(db: Any, form_id: str, version: int) -> Any:
+    v = _version_or_404(db, form_id, version)
+    if v.status != "draft":
+        raise HTTPException(status_code=422, detail="A published form cannot be changed: make a new draft of it first")
+    return v
+
+
+@app.get("/api/forms")
+def list_forms(user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    """Forms an interview can be started on (every active form's latest published version). Supervisors also get
+    archived forms, drafts and the version history."""
+    from .db import FormDef, FormVersion
+
+    with get_db() as db:
+        out = []
+        for f, v in registry.published(db, include_archived=user.role == "supervisor"):
+            with form_scope(registry.dir_of(v)):
+                form = load_form()
+            out.append({"form_id": f.id, "version": v.version, "title": form.get("title", f.title),
+                        "short_title": form.get("short_title") or form.get("title", f.title), "status": f.status,
+                        "question_count": v.question_count, "builtin": v.builtin,
+                        "groups": [{"id": g["id"], "max": g.get("max")} for g in form.get("groups", [])],
+                        "default": f.id == registry.BUILTIN_ID})
+        if user.role != "supervisor":
+            return [x for x in out if x["status"] == "active"]
+        for x in out:
+            x["versions"] = [_version_row(v) for v in db.scalars(select(FormVersion).where(
+                FormVersion.form_id == x["form_id"]).order_by(FormVersion.version.desc()))]
+        listed = {x["form_id"] for x in out}
+        for f in db.scalars(select(FormDef).order_by(FormDef.created_at)):  # forms with only a draft so far
+            if f.id not in listed:
+                versions = list(db.scalars(select(FormVersion).where(FormVersion.form_id == f.id)
+                                           .order_by(FormVersion.version.desc())))
+                if versions:
+                    out.append({"form_id": f.id, "version": None, "title": f.title, "short_title": f.title,
+                                "status": f.status, "question_count": versions[0].question_count, "builtin": False,
+                                "groups": [], "default": False, "versions": [_version_row(v) for v in versions]})
+        return out
+
+
+@app.post("/api/forms")
+async def upload_form(request: Request, form_id: str | None = None,
+                      user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Upload a form PDF (raw application/pdf body). It is read into a *draft* version: of `form_id` when given,
+    else of the form its title names (new or existing). The supervisor reviews and edits it, then publishes it;
+    interviews never see a draft. No external service is called: reading, OCR and translation run on this server."""
+    from .pdfform.store import FormPdfError
 
     data = await request.body()
-    name = (request.headers.get("x-filename") or "form.pdf").replace("/", "_")[:120]
+    name = (request.headers.get("x-filename") or "form.pdf").replace("/", "_").replace("\\", "_")[:120]
+
+    def work() -> Any:
+        with get_db() as db:
+            v = registry.create_from_upload(db, data, name, user.id, form_id)
+            from .pdfform import localize
+
+            localize.fill_from_memory(db, registry.dir_of(v), fresh=True)  # wording translated before is reused at once
+            return v
+
     try:
-        report = await run_in_threadpool(ingest, data, name, None, sarvam_translator())
-    except FormPdfError as e:
+        v = await run_in_threadpool(work)
+    except (FormPdfError, registry.RegistryError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     with get_db() as db:
-        audit(db, "form_upload", user.id, None, filename=name, sha256=report["source"]["sha256"],
-              questions=report["summary"]["questions"])
-    return {**_draft_info(), "report": report}
+        v = registry.get_version(db, v.form_id, v.version)
+        view = _version_view(v)
+        audit(db, "form_upload", user.id, None, form_id=v.form_id, version=v.version, filename=name,
+              sha256=v.sha256, questions=len(view["questions"]))
+        return view
 
 
-@app.get("/api/forms/draft")
-def get_form_draft(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    return _draft_info()
+@app.get("/api/forms/{form_id}/versions/{version}")
+def get_form_version(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    with get_db() as db:
+        return _version_view(_version_or_404(db, form_id, version))
 
 
 class DraftFieldIn(BaseModel):
@@ -181,77 +273,145 @@ class DraftFieldIn(BaseModel):
     options: list[dict[str, Any]] | None = None
 
 
-@app.patch("/api/forms/draft/fields/{field_id}")
-def edit_form_draft(field_id: str, body: DraftFieldIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    """Edit one question of the draft: label, spoken prompts, type, kind, required, options, include / exclude."""
+@app.patch("/api/forms/{form_id}/versions/{version}/fields/{field_id}")
+def edit_form_field(form_id: str, version: int, field_id: str, body: DraftFieldIn,
+                    user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Edit one question of a draft: label, spoken prompts (each language), type, kind, required, options,
+    include / exclude. Wording typed in Marathi / Hindi is remembered for later forms (translation memory)."""
+    from .pdfform import localize
     from .pdfform.store import FormPdfError, edit_draft_field
 
-    try:
-        edit_draft_field(field_id, body.model_dump(exclude_none=True))
-    except FormPdfError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
+    patch = body.model_dump(exclude_none=True)
     with get_db() as db:
-        audit(db, "form_draft_edit", user.id, None, field=field_id, keys=sorted(body.model_dump(exclude_none=True)))
-    return _draft_info()
+        v = _draft_or_422(db, form_id, version)
+        try:
+            f = edit_draft_field(registry.dir_of(v), field_id, patch)
+        except FormPdfError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        localize.remember_field(db, registry.dir_of(v), f, patch, user.id)
+        audit(db, "form_draft_edit", user.id, None, form_id=form_id, version=version, field=field_id, keys=sorted(patch))
+        return _version_view(v)
 
 
-@app.post("/api/forms/draft/publish")
-def publish_form_draft(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    """The reviewed draft becomes the active form: new interviews ask its questions and fill its PDF."""
-    from .pdfform.store import FormPdfError, publish_draft
+class DraftFormIn(BaseModel):
+    title: dict[str, str] | None = None
+    short_title: dict[str, str] | None = None
+    group_max: dict[str, int] | None = None  # household block id -> most members one interview may record
 
-    try:
-        report = publish_draft()
-    except FormPdfError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
-    info = _form_info()
+
+@app.patch("/api/forms/{form_id}/versions/{version}")
+def edit_form_version(form_id: str, version: int, body: DraftFormIn,
+                      user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    from .pdfform.store import FormPdfError, edit_draft_form
+
     with get_db() as db:
-        audit(db, "form_publish", user.id, None, sha256=(report.get("source") or {}).get("sha256"),
-              questions=len(info["questions"]))
-    return info
+        v = _draft_or_422(db, form_id, version)
+        try:
+            edit_draft_form(registry.dir_of(v), body.model_dump(exclude_none=True))
+        except FormPdfError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        audit(db, "form_draft_edit", user.id, None, form_id=form_id, version=version, keys=sorted(body.model_dump(exclude_none=True)))
+        return _version_view(v)
 
 
-@app.delete("/api/forms/draft")
-def discard_form_draft(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    from .pdfform.store import discard_draft
+@app.post("/api/forms/{form_id}/versions/{version}/translate")
+def translate_form_version(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Draft Marathi / Hindi wording for what is still English: translation memory first, then the local
+    IndicTrans2 model when it is installed (never an external service). Machine text stays editable."""
+    from .pdfform import localize
 
-    discard_draft()
     with get_db() as db:
-        audit(db, "form_draft_discard", user.id, None)
-    return _form_info()
+        v = _draft_or_422(db, form_id, version)
+        stats = localize.translate_draft(db, registry.dir_of(v))
+        audit(db, "form_translate", user.id, None, form_id=form_id, version=version, **stats)
+        return {**_version_view(v), "translation": stats}
 
 
-@app.delete("/api/forms/official")
-def reset_official_form(user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    from .pdfform.store import reset_to_bundled
+@app.post("/api/forms/{form_id}/versions/{version}/publish")
+def publish_form_version(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """The reviewed draft becomes the form's published version: new interviews on this form use it (interviews
+    already started stay on their own version)."""
+    from .pdfform.store import FormPdfError
 
-    reset_to_bundled()
     with get_db() as db:
-        audit(db, "form_reset", user.id, None)
-    return _form_info()
+        v = _draft_or_422(db, form_id, version)
+        try:
+            registry.publish(db, v, user.id)
+        except (FormPdfError, registry.RegistryError) as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        view = _version_view(v)
+        audit(db, "form_publish", user.id, None, form_id=form_id, version=version, sha256=v.sha256,
+              questions=len(view["questions"]))
+    from . import ttscache
+
+    ttscache.warm_in_background(registry.dir_of(v))  # spoken questions synthesised once per published version
+    return view
 
 
-@app.get("/api/forms/official/{kind}.pdf")
-def official_form_pdf(kind: str, request: Request, token: str | None = Query(default=None)) -> Response:
+@app.delete("/api/forms/{form_id}/versions/{version}", status_code=204)
+def discard_form_version(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> Response:
+    with get_db() as db:
+        v = _draft_or_422(db, form_id, version)
+        registry.discard(db, v)
+        audit(db, "form_draft_discard", user.id, None, form_id=form_id, version=version)
+    return Response(status_code=204)
+
+
+@app.post("/api/forms/{form_id}/versions/{version}/edit")
+def new_form_draft(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Change a published form: a new draft version starts as a copy of this one."""
+    with get_db() as db:
+        _version_or_404(db, form_id, version)
+        try:
+            v = registry.new_draft_from(db, form_id, version, user.id)
+        except registry.RegistryError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        audit(db, "form_draft_new", user.id, None, form_id=form_id, version=v.version, base=version)
+        return _version_view(v)
+
+
+class ArchiveIn(BaseModel):
+    archived: bool
+
+
+@app.post("/api/forms/{form_id}/archive")
+def archive_form(form_id: str, body: ArchiveIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Archived forms are hidden from field workers (records already made on them stay as they are)."""
+    with get_db() as db:
+        try:
+            f = registry.set_archived(db, form_id, body.archived)
+        except registry.RegistryError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        audit(db, "form_archive" if body.archived else "form_unarchive", user.id, None, form_id=form_id)
+        return {"form_id": f.id, "status": f.status}
+
+
+@app.get("/api/forms/{form_id}/versions/{version}/{kind}.pdf")
+def form_version_pdf(form_id: str, version: int, kind: str, request: Request,
+                     token: str | None = Query(default=None)) -> Response:
     """template = the PDF as uploaded; sample = filled with a synthetic record; overlay = every detected answer
     place drawn on it; grid = coordinate grid (calibration)."""
     auth = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
     if not user_from_token(token or auth):
         raise HTTPException(status_code=401, detail="Not logged in")
-    if kind == "template":
-        data = (active_dir() / "template.pdf").read_bytes()
-    elif kind == "sample":
-        from .pdfform.fill import render_record as fill, sample_answers
+    with get_db() as db:
+        v = _version_or_404(db, form_id, version)
+    with form_scope(registry.dir_of(v)):
+        if kind == "template":
+            data = (registry.dir_of(v) / "template.pdf").read_bytes()
+        elif kind == "sample":
+            from .pdfform.fill import render_record as fill, sample_answers
 
-        data = fill(sample_answers(), {"record_id": "SAMPLE", "confirmed_by": "(synthetic sample data)"})
-    elif kind in ("overlay", "grid"):
-        from .pdfform import debug
+            data = fill(sample_answers(), {"record_id": "SAMPLE", "confirmed_by": "(synthetic sample data)"})
+        elif kind in ("overlay", "grid"):
+            from .pdfform import debug
 
-        data = debug.overlay() if kind == "overlay" else debug.grid()
-    else:
-        raise HTTPException(status_code=404, detail="Unknown PDF")
+            data = debug.overlay() if kind == "overlay" else debug.grid()
+        else:
+            raise HTTPException(status_code=404, detail="Unknown PDF")
     return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{load_form().get('form_id', 'form')}-{kind}.pdf"', "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": f'inline; filename="{form_id}-v{version}-{kind}.pdf"',
+                             "Cache-Control": "no-store"})
 
 
 @app.get("/api/i18n/{lang}")
@@ -418,17 +578,31 @@ def me(user: User = Depends(current_user)) -> dict[str, Any]:
 # ------------------------------------------------------------------ sessions / records
 class SessionIn(BaseModel):
     lang: str = "mr"
+    form_id: str | None = None  # which form to interview on (default: the default form, CBAC)
 
 
 @app.post("/api/sessions")
 def create_session(body: SessionIn, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
+    """A new interview on the latest published version of a form; the record stays on that version for good."""
+    from .db import FormDef
+
     with get_db() as db:
-        rec = Record(created_by=user.id, language=body.lang if body.lang in LANGS else "mr")
+        fid = body.form_id or registry.BUILTIN_ID
+        f = db.get(FormDef, fid)
+        v = registry.latest_published(db, fid) if f is not None and f.status == "active" else None
+        if v is None and body.form_id is None:  # no CBAC: the first published form
+            pub = registry.published(db)
+            v = pub[0][1] if pub else None
+        if v is None:
+            raise HTTPException(status_code=404, detail="That form is not available for interviews")
+        rec = Record(created_by=user.id, language=body.lang if body.lang in LANGS else "mr", form_id=v.form_id,
+                     form_version=v.version)
         db.add(rec)
         db.commit()
-        audit(db, "session_start", user.id, rec.id, lang=rec.language, stt=providers.stt_status()["active"])
+        audit(db, "session_start", user.id, rec.id, lang=rec.language, stt=providers.stt_status()["active"],
+              form_id=v.form_id, version=v.version)
         return {"record_id": rec.id, "ws_path": f"/ws/session/{rec.id}", "stt": providers.stt_status(),
-                "tts": providers.tts_status(), "mock": settings.mock}
+                "tts": providers.tts_status(), "mock": settings.mock, "form_id": v.form_id, "form_version": v.version}
 
 
 def _load_record(record_id: str, user: User) -> Record:
@@ -438,6 +612,7 @@ def _load_record(record_id: str, user: User) -> Record:
             raise HTTPException(status_code=404, detail="Record not found")
         if user.role != "supervisor" and rec.created_by != user.id:
             raise HTTPException(status_code=403, detail="Not your record")
+        use_form_dir(registry.record_dir(db, rec))  # everything after this works on the record's own form version
         return rec
 
 
@@ -464,7 +639,11 @@ def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
     for it in items:
         it["needs_look"] = reasons.get(it["field_id"])
         it["reviewed_by"] = (rec.field_meta or {}).get(it["field_id"], {}).get("reviewed_by")
+    form_meta = load_form()
     return {"id": rec.id, "status": rec.status, "locked": rec.locked, "language": rec.language, "answers": answers,
+            "form": {"form_id": form_meta.get("form_id"), "version": form_meta.get("library_version", 1),
+                     "title": form_meta.get("short_title") or form_meta.get("title", {})},
+            "sections": [{"id": s["id"], "title": s["title"]} for s in form_meta.get("sections", [])],
             "items": items, "issues": [i.model_dump() for i in issues], "flags": rec.flags or [],
             "warnings": [{**w.model_dump(), "message": phrase(lang, w.phrase) if w.phrase else w.message}
                          for w in warnings_for(answers)], "score": scoring.compute(answers),
@@ -487,14 +666,23 @@ def list_records(flagged: bool = False, view: str | None = None,
         recs = db.scalars(q).all()
         users = {u.id: u.full_name for u in db.scalars(select(User)).all()}
     out = []
-    scored = load_form().get("scoring", {}).get("enabled", False)
+    dirs: dict[tuple[Any, Any], Any] = {}
+    with get_db() as db:
+        for r in recs:
+            if (r.form_id, r.form_version) not in dirs:
+                dirs[(r.form_id, r.form_version)] = registry.record_dir(db, r)
     for r in recs:
+        use_form_dir(dirs[(r.form_id, r.form_version)])  # each record is read with its own form version
+        form_meta = load_form()
+        scored = form_meta.get("scoring", {}).get("enabled", False)
         flags = list(r.flags or [])
         draft = review.is_draft(r.status, r.updated_at)
         to_review = len(review.open_items(r.answers or {}, r.field_meta or {})) if not draft else 0
         if (view == "drafts") != draft or (view == "review" and not to_review):
             continue
         out.append({"id": r.id, "status": r.status, "flags": flags, "name": display_name(r.answers or {}),
+                    "form_id": form_meta.get("form_id"),
+                    "form_title": form_meta.get("short_title") or form_meta.get("title", {}),
                     "asha": users.get(r.created_by), "score": scoring.compute(r.answers or {})["total"] if scored else None,
                     "created_at": r.created_at.isoformat() if r.created_at else None, "locked": r.locked,
                     "to_review": to_review, "draft": draft})
@@ -523,7 +711,7 @@ async def patch_record(record_id: str, body: PatchIn, user: User = Depends(requi
         answers = dict(rec.answers or {})
         meta = {k: dict(v) for k, v in (rec.field_meta or {}).items()}
         for fid, value in body.answers.items():
-            if fid not in form or form[fid]["type"] == "derived":
+            if fid not in form or form[fid]["type"] in COMPUTED:
                 continue
             coerced, issues = validate_field(fid, value, {**answers})
             if issues and not (issues[0].code == "missing" and value in (None, "")):
@@ -557,6 +745,7 @@ class ReviewIn(BaseModel):
 @app.post("/api/records/{record_id}/review")
 def review_answer(record_id: str, body: ReviewIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
     """Supervisor confirms an answer as heard, or corrects it. Allowed on submitted records; audited."""
+    _load_record(record_id, user)  # the record's own form version
     f = review.field(body.field_id)
     if not f or body.action not in ("confirm", "correct"):
         raise HTTPException(status_code=422, detail="Unknown question or action")
@@ -661,12 +850,15 @@ async def upload_audio(record_id: str, request: Request, user: User = Depends(re
 
 
 @app.get("/api/tts")
-async def tts(text: str, lang: str = "mr", if_none_match: str | None = Header(default=None),
+async def tts(text: str, lang: str = "mr", record_id: str | None = None, if_none_match: str | None = Header(default=None),
               user: User = Depends(current_user)) -> Response:
     """Spoken question audio (logged-in users only). Fixed questionnaire sentences come from the pre-generated
-    cache (see ttscache); anything else is synthesised live and never stored."""
+    cache (see ttscache); anything else is synthesised live and never stored. `record_id`: the interview's own
+    form decides which sentences are fixed (another form's questions are cached as well)."""
     if providers.tts_status()["active"] != "sarvam":
         raise HTTPException(status_code=404, detail="Server TTS not enabled; use browser speechSynthesis")
+    if record_id:
+        _load_record(record_id, user)
     key = ttscache.cache_key(text, lang) if ttscache.enabled() and ttscache.is_fixed(text, lang) else None
     if key and if_none_match and if_none_match.strip('W/"') == key:
         return Response(status_code=304, headers={"ETag": f'"{key}"', "Cache-Control": "private, no-cache"})

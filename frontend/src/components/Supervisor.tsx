@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, pdfUrl } from "../lib/api";
 import { t, type Key, type Lang } from "../lib/i18n";
 import { AshaEmails } from "./AshaEmails";
-import { OfficialForm } from "./OfficialForm";
+import { FormLibrary } from "./FormLibrary";
 import { SpeechStatus } from "./SpeechStatus";
 import { authError } from "../lib/password";
 import { Panel } from "./Panel";
@@ -43,7 +43,7 @@ export function Supervisor({ lang }: { lang: Lang }) {
       <div className="flex min-w-0 flex-col gap-5">
         <SpeechStatus lang={lang} />
         <AshaEmails lang={lang} />
-        <OfficialForm lang={lang} />
+        <FormLibrary lang={lang} />
       </div>
       <div className="flex min-w-0 flex-col gap-5">
         <div className="jw-card p-5">

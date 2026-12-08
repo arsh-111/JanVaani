@@ -29,7 +29,7 @@ def tts(monkeypatch, tmp_path):
         monkeypatch.delenv(f"SARVAM_TTS_SPEAKER_{lang}", raising=False)
     monkeypatch.setattr(providers, "tts_status", lambda: {"active": "sarvam", "warning": None})
     monkeypatch.setattr(providers, "make_tts", lambda: fake)
-    ttscache.allowed_texts.cache_clear()
+    ttscache._allowed_texts.cache_clear()
     return fake
 
 
@@ -120,4 +120,4 @@ def test_login_required(client, tts):  # noqa: F811
 def test_new_questionnaire_rebuilds_the_allowlist(tts):
     assert _q() in ttscache.allowed_texts("mr")
     reload_form()  # what a supervisor's PDF upload calls
-    assert ttscache.allowed_texts.cache_info().currsize == 0
+    assert ttscache._allowed_texts.cache_info().currsize == 0

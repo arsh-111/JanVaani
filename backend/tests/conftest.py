@@ -36,3 +36,19 @@ def full_female_answers(**over):
             ans[f["id"]] = "N"
     ans.update(over)
     return ans
+
+
+@pytest.fixture(autouse=True)
+def _form_library_isolated():
+    """Every test starts on the built-in form: no default left over from another test's app start-up."""
+    from app.forms import reload_form, set_default_dir
+
+    set_default_dir(None)
+    reload_form()
+    yield
+    set_default_dir(None)
+    reload_form()
+
+
+def login(client, user="supervisor", pw="super123") -> dict:
+    return {"Authorization": "Bearer " + client.post("/api/auth/login", json={"username": user, "password": pw}).json()["token"]}

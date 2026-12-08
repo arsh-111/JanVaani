@@ -49,6 +49,51 @@ class Record(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The questionnaire this record was started on, pinned for its whole life (a later version never changes it).
+    # NULL on records made before the form library: they belong to the built-in CBAC form.
+    form_id: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    form_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class FormDef(Base):
+    """A questionnaire in the form library (one per paper form, e.g. CBAC, Census household schedule)."""
+    __tablename__ = "forms"
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)  # slug, e.g. "cbac", "census_household_schedule"
+    title: Mapped[dict] = mapped_column(JSON, default=dict)  # {"en", "mr", "hi"}
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | archived (hidden from workers)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class FormVersion(Base):
+    """One version of a form: its files live in FORM_STORE/forms/<form_id>/v<version>/ (or the built-in CBAC folder).
+    draft -> published (immutable) -> retired (a newer version was published; records pinned to it still work)."""
+    __tablename__ = "form_versions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    form_id: Mapped[str] = mapped_column(ForeignKey("forms.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | published | retired
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    filename: Mapped[str] = mapped_column(String(160), default="")
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)  # files shipped with the app (CBAC)
+    question_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    published_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TranslationMemory(Base):
+    """Approved (or machine-drafted) translations of form wording, reused by every later form: an English text
+    seen once is never translated again. origin: lexicon | human | machine (machine = local IndicTrans2 draft)."""
+    __tablename__ = "translation_memory"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(400))  # normalised English text
+    lang: Mapped[str] = mapped_column(String(8))
+    text: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(16), default="human")
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
 class Transcript(Base):
@@ -146,8 +191,31 @@ def init_db(url: str | None = None) -> None:
     _engine = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {})
     SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
     Base.metadata.create_all(_engine)
+    _add_missing_columns(_engine)
     with SessionLocal() as db:
         seed(db)
+    from .forms import registry  # the form library: built-in CBAC + every uploaded form version
+
+    with SessionLocal() as db:
+        registry.sync(db)
+
+
+# create_all() never alters an existing table: columns added later are added here (SQLite ALTER TABLE ADD COLUMN).
+_NEW_COLUMNS = {"records": {"form_id": "VARCHAR(48)", "form_version": "INTEGER"}}
+
+
+def _add_missing_columns(engine) -> None:
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in _NEW_COLUMNS.items():
+            have = {c["name"] for c in insp.get_columns(table)}
+            for name, sqltype in cols.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sqltype}"))
+    with engine.begin() as conn:  # translation lookups are by (source, lang)
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_tm_source_lang ON translation_memory (source, lang)"))
 
 
 def get_db() -> Session:

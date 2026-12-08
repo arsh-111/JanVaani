@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
-from .forms import I18N_DIR, LANGS, askable, load_form, phrase, store_dir
+from .forms import I18N_DIR, LANGS, askable, form_key, load_form, phrase, store_dir
 
 log = logging.getLogger("JanVaani.tts")
 FORMAT = "wav"
@@ -91,9 +91,13 @@ def store() -> AudioStore:
 
 
 # ------------------------------------------------------------------ what may be cached
-@lru_cache(maxsize=8)
 def allowed_texts(lang: str) -> frozenset[str]:
-    """Every fixed sentence JanVaani can speak in `lang` for the loaded questionnaire."""
+    """Every fixed sentence JanVaani can speak in `lang` for the questionnaire in scope."""
+    return _allowed_texts(form_key(), lang)
+
+
+@lru_cache(maxsize=64)
+def _allowed_texts(key: str, lang: str) -> frozenset[str]:
     out: set[str] = set()
     leads = [phrase(lang, "lead_first"), phrase(lang, "lead_switch"),
              *[x for x in phrase(lang, "lead_next").split("|") if x]]
@@ -193,6 +197,51 @@ async def warm(langs: list[str]) -> dict[str, int]:
                 done["failed"] += 1
                 log.warning("warm-up: synthesis failed for one %s sentence (%s)", lang, type(e).__name__)
     return done
+
+
+async def warm_prompts(langs: list[str]) -> dict[str, int]:
+    """Publish-time warm-up: each question's plain wording once per language (a household block: member 1 only).
+    Lead-ins and re-ask variants are cached the first time they are actually spoken, so a form costs one synthesis
+    per sentence ever, never one per interview."""
+    from . import providers
+
+    tts = providers.make_tts()
+    done = {"cached": 0, "synthesised": 0, "failed": 0}
+    for lang in langs:
+        for f in load_form()["fields"]:
+            text = (f.get("prompts") or {}).get(lang)
+            if not text or not askable(f) or f.get("member", 1) != 1:
+                continue
+            if _read(cache_key(text, lang)):
+                done["cached"] += 1
+                continue
+            try:
+                _, status, _ = await speech(text, lang, tts)
+                done["synthesised" if status == "miss" else "cached"] += 1
+            except Exception as e:  # noqa: BLE001
+                done["failed"] += 1
+                log.warning("warm-up: synthesis failed for one %s sentence (%s)", lang, type(e).__name__)
+    return done
+
+
+def warm_in_background(form_dir: Path) -> bool:
+    """After publishing: warm the new version's questions in a background thread, only when the server voice is
+    Sarvam, the cache is on and TTS_WARM_ON_PUBLISH is not false. Returns whether a warm-up was started."""
+    import os
+    import threading
+
+    from . import providers
+    from .forms import form_scope
+
+    if not enabled() or os.environ.get("TTS_WARM_ON_PUBLISH", "true").lower() in ("false", "0", "off")             or providers.tts_status()["active"] != "sarvam":
+        return False
+
+    def run() -> None:
+        with form_scope(form_dir):
+            log.info("tts warm-up after publish: %s", asyncio.run(warm_prompts(list(LANGS))))
+
+    threading.Thread(target=run, name="tts-warm", daemon=True).start()
+    return True
 
 
 if __name__ == "__main__":

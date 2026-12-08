@@ -1,9 +1,9 @@
-"""Ingest an official PDF (questionnaire + layout + the PDF itself as fill template).
+"""Ingest a form PDF (questionnaire + layout + the PDF itself as fill template) into a version folder.
 
-An upload from the app becomes a *draft* (FORM_STORE/draft): the supervisor reviews what was read, edits each
-question (label, spoken prompts, type, required, options, include / exclude) and then publishes it, which makes it
-the active form (FORM_STORE/active). Nothing a newly parsed PDF produced reaches an interview unchecked.
-The command line (`python -m app.pdfform ingest`) still writes straight to the bundled active form.
+An upload from the app becomes a *draft* version in the form library (forms/registry.py): the supervisor reviews
+what was read, edits each question (label, spoken prompts in each language, type, required, options, include /
+exclude) and then publishes it. Nothing a newly parsed PDF produced reaches an interview unchecked.
+The command line (`python -m app.pdfform ingest`) still writes straight to the built-in form folder.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from ..forms import BUNDLED_DIR, reload_form, store_dir
+from ..forms import BUNDLED_DIR, reload_form
 
 MAX_BYTES = 25 * 1024 * 1024
 
@@ -23,7 +23,7 @@ class FormPdfError(ValueError):
     pass
 
 
-def ingest(pdf: bytes, filename: str = "form.pdf", target: Path | None = None,
+def ingest(pdf: bytes, filename: str, target: Path,
            translate=None) -> dict[str, Any]:
     """Read the PDF, build form/layout, and write them (with the PDF) into `target` atomically."""
     from .analyze import analyze
@@ -38,10 +38,10 @@ def ingest(pdf: bytes, filename: str = "form.pdf", target: Path | None = None,
     except Exception as e:  # noqa: BLE001
         raise FormPdfError(f"Could not read the PDF: {e}") from e
     if not analysis["items"]:
-        scanned = any("scanned" in str(p.get("role")) for p in analysis["pages"])
+        scanned = any("scanned" in str(p.get("role")) for p in analysis["pages"]) or bool(analysis.get("ocr", {}).get("pages"))
         ocr = analysis.get("ocr", {})
         raise FormPdfError("No questions found in this PDF." + (
-            " Its pages are scanned images without a text layer; please upload the digital (text or fillable) version"
+            " Its pages have no text layer (scanned or printed as pictures) and nothing could be read from them; please upload the digital (text or fillable) version"
             " of the form" + ("." if ocr.get("available") else
                               ", or enable OCR (build the backend with WITH_OCR=true).")
             if scanned else ""))
@@ -49,7 +49,6 @@ def ingest(pdf: bytes, filename: str = "form.pdf", target: Path | None = None,
     form["source"]["filename"] = filename
     report["source"] = {"filename": filename, "sha256": analysis["sha256"], "page_count": analysis["page_count"]}
 
-    target = target or draft_dir()
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="form-", dir=target.parent))
     (tmp / "template.pdf").write_bytes(pdf)
@@ -66,8 +65,7 @@ def ingest(pdf: bytes, filename: str = "form.pdf", target: Path | None = None,
         shutil.move(str(target), str(old))  # rename, or copy when across filesystems/overlay layers
     shutil.move(str(tmp), str(target))
     shutil.rmtree(old, ignore_errors=True)
-    if target != draft_dir():
-        reload_form()
+    reload_form()
     return report
 
 
@@ -76,12 +74,7 @@ EDITABLE_TYPES = {"text", "int", "number", "date", "phone", "pincode", "email", 
 KINDS = {"person_name", "place", "facility", "address", "text"}
 
 
-def draft_dir() -> Path:
-    return store_dir() / "draft"
-
-
-def read_draft() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]] | None:
-    d = draft_dir()
+def read_draft(d: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]] | None:
     if not (d / "form.json").exists():
         return None
     load = lambda n: json.loads((d / n).read_text(encoding="utf-8")) if (d / n).exists() else {}  # noqa: E731
@@ -97,10 +90,10 @@ def _texts(v: Any, what: str) -> dict[str, str]:
     return out
 
 
-def edit_draft_field(field_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+def edit_draft_field(d: Path, field_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     """Apply a supervisor's edit to one question of the draft. Scored and derived questions keep their type and
     options (they come from the PDF's own scores); fillable choice fields keep their option values (the PDF's)."""
-    draft = read_draft()
+    draft = read_draft(d)
     if not draft:
         raise FormPdfError("There is no draft form to edit.")
     form = draft[0]
@@ -143,14 +136,40 @@ def edit_draft_field(field_id: str, patch: dict[str, Any]) -> dict[str, Any]:
         if len(new) < 2 or len({o["value"] for o in new}) != len(new):
             raise FormPdfError("A choice needs at least two different options.")
         f["options"] = new
-    (draft_dir() / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
+    (d / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
+    reload_form()
     return f
 
 
-def publish_draft() -> dict[str, Any]:
-    """Make the reviewed draft the active form. Excluded questions are dropped (and where they go on the PDF);
-    refused while a kept question still depends on an excluded one (its condition, bands or derived score)."""
-    draft = read_draft()
+def edit_draft_form(d: Path, patch: dict[str, Any]) -> dict[str, Any]:
+    """Form-level edits of a draft: title / short title (each language) and how many members a household block
+    may record in one interview (beyond the rows of one sheet, extra copies of the form are printed)."""
+    draft = read_draft(d)
+    if not draft:
+        raise FormPdfError("There is no draft form to edit.")
+    form = draft[0]
+    for key in ("title", "short_title"):
+        if key in patch:
+            form[key] = {**form.get(key, {}), **_texts(patch[key], "Title")}
+    for gid, n in (patch.get("group_max") or {}).items():
+        g = next((g for g in form.get("groups", []) if g["id"] == gid), None)
+        if g is None:
+            raise FormPdfError("Unknown household block.")
+        if not 1 <= int(n) <= 40:
+            raise FormPdfError("A household block can record 1 to 40 members.")
+        g["max"] = int(n)
+        count = next((f for f in form["fields"] if f["id"] == g["count_field"]), None)
+        if count is not None:
+            count.setdefault("validation", {})["max"] = int(n)
+    (d / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
+    reload_form()
+    return form
+
+
+def finalize_draft(d: Path) -> dict[str, Any]:
+    """Before publishing: drop excluded questions (and where they go on the PDF). Refused while a kept question
+    still depends on an excluded one (its condition, bands, derived score or a group's member count)."""
+    draft = read_draft(d)
     if not draft:
         raise FormPdfError("There is no draft form to publish.")
     form, layout, report = draft
@@ -160,34 +179,20 @@ def publish_draft() -> dict[str, Any]:
         raise FormPdfError("Keep at least one question.")
     from ..forms import condition_fields
 
+    counts = {g["count_field"]: g for g in form.get("groups", []) if g.get("count_field")}
     for f in keep:
         needs = condition_fields(f.get("applies_if")) | {f.get("derived_from"), (f.get("bands_by") or {}).get("field")}
+        if f.get("group"):
+            needs |= {g for g, grp in counts.items() if grp["id"] == f["group"]}
         if needs & out:
             raise FormPdfError(f"'{f['label']['en']}' depends on an excluded question; include it again first.")
     form["fields"] = keep
     form["sections"] = [s for s in form["sections"] if any(f["section"] == s["id"] for f in keep)]
-    (draft_dir() / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
-    (draft_dir() / "layout.json").write_text(json.dumps({k: v for k, v in layout.items() if k not in out},
-                                                        ensure_ascii=False, indent=1), encoding="utf-8")
-    target = store_dir() / "active"
-    old = target.with_name("active.old")
-    shutil.rmtree(old, ignore_errors=True)
-    if target.exists():
-        shutil.move(str(target), str(old))
-    shutil.move(str(draft_dir()), str(target))
-    shutil.rmtree(old, ignore_errors=True)
+    (d / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
+    (d / "layout.json").write_text(json.dumps({k: v for k, v in layout.items() if k not in out},
+                                              ensure_ascii=False, indent=1), encoding="utf-8")
     reload_form()
     return report
-
-
-def discard_draft() -> None:
-    shutil.rmtree(draft_dir(), ignore_errors=True)
-
-
-def reset_to_bundled() -> None:
-    """Forget an uploaded form and go back to the official PDF shipped with the app."""
-    shutil.rmtree(store_dir() / "active", ignore_errors=True)
-    reload_form()
 
 
 def bundled_pdf() -> Path:

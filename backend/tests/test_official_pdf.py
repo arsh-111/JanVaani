@@ -222,73 +222,63 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(config.settings, "database_url", f"sqlite:///{tmp_path / 'up.db'}")
     monkeypatch.setenv("FORM_STORE", str(tmp_path / "forms"))
-    reload_form()
     from app.main import app
 
     with TestClient(app) as c:
         yield c
-    monkeypatch.undo()
-    reload_form()
-
-
-def _token(client, user, pw):
-    return client.post("/api/auth/login", json={"username": user, "password": pw}).json()["token"]
 
 
 def test_upload_official_pdf(client, tmp_path):
-    sup = {"Authorization": f"Bearer {_token(client, 'supervisor', 'super123')}"}
-    asha = {"Authorization": f"Bearer {_token(client, 'asha', 'asha123')}"}
-    pdf = OFFICIAL.read_bytes()
-    assert client.post("/api/forms/official", content=pdf, headers=asha).status_code == 403
-    assert client.post("/api/forms/official", content=b"hello", headers=sup).status_code == 422
+    from tests.conftest import login
 
-    scanned = pymupdf.open()  # a scan without a text layer cannot be read: say so, do not guess
+    sup, asha = login(client), login(client, "asha", "asha123")
+    pdf = OFFICIAL.read_bytes()
+    assert client.post("/api/forms", content=pdf, headers=asha).status_code == 403
+    assert client.post("/api/forms", content=b"hello", headers=sup).status_code == 422
+
+    scanned = pymupdf.open()  # a scan with nothing readable on it: say so, do not guess
     page = scanned.new_page()
     pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 40), 0)
     pix.clear_with(200)
     page.insert_image(page.rect, pixmap=pix)
-    r = client.post("/api/forms/official", content=scanned.tobytes(), headers=sup)
+    r = client.post("/api/forms", content=scanned.tobytes(), headers=sup)
     assert r.status_code == 422 and "scanned" in r.json()["detail"]
 
-    r = client.post("/api/forms/official", content=pdf, headers={**sup, "X-Filename": "cbac.pdf"})
+    r = client.post("/api/forms", content=pdf, headers={**sup, "X-Filename": "cbac.pdf"})
     assert r.status_code == 200, r.text
-    draft = r.json()  # an upload is a draft until the supervisor publishes it
+    draft = r.json()  # an upload is a draft until the supervisor publishes it: here CBAC version 2
     assert draft["draft"] is True and draft["summary"]["questions"] == 44 and draft["source"]["filename"] == "cbac.pdf"
-    assert client.get("/api/forms/official", headers=asha).json()["uploaded"] is False  # interviews unchanged
-    assert client.get("/api/forms/draft", headers=asha).status_code == 403
-    r = client.post("/api/forms/draft/publish", headers=sup)
+    assert (draft["form_id"], draft["version"]) == ("cbac", 2)
+    assert [f["version"] for f in client.get("/api/forms", headers=asha).json() if f["form_id"] == "cbac"] == [1]
+    assert client.get("/api/forms/cbac/versions/2", headers=asha).status_code == 403
+    r = client.post("/api/forms/cbac/versions/2/publish", headers=sup)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["uploaded"] is True and body["summary"]["questions"] == 44 and body["source"]["filename"] == "cbac.pdf"
-    assert client.get("/api/forms/draft", headers=sup).status_code == 404
-    assert (tmp_path / "forms" / "active" / "template.pdf").read_bytes() == pdf
+    assert body["status"] == "published" and body["summary"]["questions"] == 44 and body["source"]["filename"] == "cbac.pdf"
+    assert (tmp_path / "forms" / "forms" / "cbac" / "v2" / "template.pdf").read_bytes() == pdf
+    assert client.get("/api/forms/cbac/versions/1", headers=sup).json()["status"] == "retired"
     q = {x["id"]: x for x in body["questions"]}
     assert q["a6_family_history"]["page"] == 3 and q["b2_breast_lump"]["applies_if"]["equals"] == "F"
-    info = client.get("/api/forms/official", headers=asha).json()
-    assert info["version"] == body["version"]
+    assert [f["version"] for f in client.get("/api/forms", headers=asha).json() if f["form_id"] == "cbac"] == [2]
     token = sup["Authorization"].split()[1]
     for kind in ("template", "sample", "overlay", "grid"):
-        res = client.get(f"/api/forms/official/{kind}.pdf?token={token}")
+        res = client.get(f"/api/forms/cbac/versions/2/{kind}.pdf?token={token}")
         assert res.status_code == 200 and res.content[:4] == b"%PDF", kind
-    assert client.get("/api/forms/official/sample.pdf").status_code == 401
+    assert client.get("/api/forms/cbac/versions/2/sample.pdf").status_code == 401
     audit = client.get("/api/audit", headers=sup).json()
     assert any(a["action"] == "form_upload" for a in audit)
-    assert client.delete("/api/forms/official", headers=sup).json()["uploaded"] is False
 
 
-def test_layout_overrides_nudge_coordinates(tmp_path, monkeypatch):
+def test_layout_overrides_nudge_coordinates(tmp_path):
     import shutil
 
-    store = tmp_path / "forms" / "active"
+    from app.forms import form_scope
+
+    store = tmp_path / "v1"
     shutil.copytree(BUNDLED_DIR, store)
     (store / "overrides.json").write_text(json.dumps({"_shift": {"name": [2, 1]}, "phc": {"rect": [80, 159, 240, 171]}}))
-    monkeypatch.setenv("FORM_STORE", str(tmp_path / "forms"))
-    reload_form()
-    try:
-        base = json.loads((BUNDLED_DIR / "layout.json").read_text(encoding="utf-8"))
+    base = json.loads((BUNDLED_DIR / "layout.json").read_text(encoding="utf-8"))
+    with form_scope(store):
         lay = load_layout()
-        assert lay["name"]["rect"] == [v + d for v, d in zip(base["name"]["rect"], [2, 1, 2, 1])]
-        assert lay["phc"]["rect"] == [80, 159, 240, 171]
-    finally:
-        monkeypatch.undo()
-        reload_form()
+    assert lay["name"]["rect"] == [v + d for v, d in zip(base["name"]["rect"], [2, 1, 2, 1])]
+    assert lay["phc"]["rect"] == [80, 159, 240, 171]
