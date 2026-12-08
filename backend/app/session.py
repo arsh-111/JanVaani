@@ -26,9 +26,10 @@ from typing import Any, Awaitable, Callable
 from . import extraction, scoring
 from .db import ExtractedAnswer, Record, Transcript, User, audit, get_db
 from .dialogue import classify, split_turns, topic_scores
+from .extraction import CONF_AI, CONF_REJECT
 from .langdetect import detect, label as lang_label
 from .forms.groups import current_member, resolve_member
-from .forms import (COMPUTED, LANGS, applicable_fields, applies, apply_rules, askable, fields, load_form, phrase,
+from .forms import (COMPUTED, DONE_STATUSES, LANGS, applicable_fields, applies, apply_rules, askable, fields, load_form, phrase,
                     prefill_values)
 from .config import settings
 from .providers.base import LLMProvider, STTProvider
@@ -41,11 +42,8 @@ Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 MAX_REASKS = 3  # per field, then manual entry
 MAX_CLARIFY = 2  # per field, then needs review
-CONF_REJECT = 0.60  # below: do not extract, ask to repeat
 CONF_GREEN = 0.80
-CONF_AI = 0.90  # an answer the AI copied from the transcript and the server verified
 QUESTION_MATCH = 0.72  # fuzzy ratio for "the ASHA just asked question X"
-DONE_STATUSES = {"ok", "manual", "prefilled", "skipped", "edited", "reviewed"}
 SWITCH_AFTER = 2  # auto mode: switch conversation language after 2 consecutive family utterances in a new language
 STRONG_SWITCH = 3  # ...or at once if a single utterance has >= 3 marker words of that language
 CONV_MODES = ("auto", *LANGS)

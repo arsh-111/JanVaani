@@ -25,6 +25,7 @@ FORMS_DIR = Path(__file__).resolve().parent
 BUNDLED_DIR = FORMS_DIR / "active"
 I18N_DIR = FORMS_DIR.parent / "i18n"
 LANGS = ("mr", "hi", "en")
+DONE_STATUSES = frozenset({"ok", "manual", "prefilled", "skipped", "edited", "reviewed"})
 
 _SCOPE: ContextVar[Path | None] = ContextVar("janvaani_form_dir", default=None)
 _DEFAULT: list[Path | None] = [None]  # the default form's folder, set by the registry (None = legacy lookup)
@@ -321,6 +322,10 @@ def askable(f: dict[str, Any]) -> bool:
 def applicable_fields(answers: dict[str, Any]) -> list[dict[str, Any]]:
     """Questions that count for progress: asked (non-derived) and applicable (their applies_if holds)."""
     return [f for f in fields() if askable(f) and applies(f, answers)]
+
+
+def b2_fields_to_clear(answers: dict[str, Any], meta: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(f["id"] for f in fields() if f["section"] == "B2" and (f["id"] in answers or f["id"] in meta))
 
 
 def prefill_values(user: dict[str, Any] | None) -> dict[str, Any]:
