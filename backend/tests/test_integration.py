@@ -34,6 +34,19 @@ def read_until(ws, types, seen, limit=200):
     raise AssertionError(f"never got {types}")
 
 
+def events_until_pong(ws):
+    """Collect events from the preceding WebSocket request through its synchronous completion."""
+    ws.send_json({"type": "ping"})
+    events = []
+    while (event := ws.receive_json())["type"] != "pong":
+        events.append(event)
+    return events
+
+
+def turn_event_types(events):
+    return [e["type"] for e in events if e["type"] not in {"speech_start", "partial_transcript", "speech_end"}]
+
+
 def test_health_and_form_without_keys(client):
     h = client.get("/api/health").json()
     assert h["status"] == "ok" and h["mock"] is True and h["stt"]["active"] == "mock"
@@ -136,18 +149,25 @@ def test_three_reasks_then_manual_entry(client):
             ev = read_until(ws, {"reask"}, seen)
             assert ev["attempt"] == i + 1
         ws.send_text(json.dumps({"type": "utterance", "text": "hello"}))
-        ev = read_until(ws, {"manual_entry"}, seen)
-        assert ev["field_id"] == "age"
+        events = events_until_pong(ws)
+        assert turn_event_types(events) == ["final_transcript", "validation_failed", "manual_entry"]
+        assert next(e for e in events if e["type"] == "manual_entry")["field_id"] == "age"
+
         ws.send_text(json.dumps({"type": "manual", "field_id": "age", "value": "47"}))
-        ev = read_until(ws, {"answer_extracted"}, seen)
-        assert ev["value"] == 47 and ev["method"] == "manual"
+        events = events_until_pong(ws)
+        assert [e["type"] for e in events] == ["answer_extracted", "progress", "pdf_updated", "question"]
+        extracted, _, _, nxt = events
+        assert extracted["field_id"] == "age" and extracted["value"] == 47 and extracted["method"] == "manual"
+        assert nxt["field_id"] == "health_insurance_scheme"
+
         # low confidence -> do not extract, ask to repeat
-        nxt = read_until(ws, {"question"}, seen)
         ws.send_text(json.dumps({"type": "utterance", "text": "[noisy] female"}))
         ev = read_until(ws, {"reask"}, seen)
         assert ev["kind"] == "low_confidence" and ev["field_id"] == nxt["field_id"]
     rec = client.get(f"/api/records/{rid}", headers=hdr).json()
     assert "manual_entry" in rec["flags"]
+    assert rec["answers"]["age"] == 47
+    assert next(item for item in rec["items"] if item["field_id"] == "age")["status"] == "manual"
 
 
 def test_next_command_on_optional_field_counts_as_answered(client):

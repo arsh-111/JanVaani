@@ -3,6 +3,39 @@ import { initialState, reducer, type State } from "./sessionMachine";
 const server = (s: State, event: Record<string, unknown>) => reducer(s, { type: "server", event });
 
 describe("answer_refined (AI clean-up of a free-text answer)", () => {
+  it("keeps one messy-name confirmation in place after advancing and refreshes the PDF again", () => {
+    const text = "Achha ji listen, my name is Kavita Pawar okay";
+    const ruleValue = "Achha Listen Kavita Pawar";
+    const progress = { type: "progress", answered: 7, total: 36, remaining: 29, percent: 19 };
+    const beforeRefine = [
+      { type: "final_transcript", transcript_id: 1, text, speaker: "family", mapped_to: "name" },
+      { type: "answer_extracted", field_id: "name", value: ruleValue, display: ruleValue, confidence: 0.72, badge: "amber", method: "rule" },
+      progress, { type: "pdf_updated" },
+      { type: "question", field_id: "identifier", text: "ID number?", source: "JanVaani" },
+    ].reduce(server, initialState);
+    expect(beforeRefine.answers.name).toBe(ruleValue);
+    expect(beforeRefine.messages).toMatchObject([
+      { speaker: "family", text, mappedTo: "name" },
+      { speaker: "JanVaani", text: `✓ ${ruleValue}`, mappedTo: "name", badge: "amber" },
+      { speaker: "JanVaani", text: "ID number?" },
+    ]);
+    expect(beforeRefine.pdfVersion).toBe(1);
+
+    const refined = [
+      { type: "answer_refined", field_id: "name", value: "Kavita Pawar", display: "Kavita Pawar", confidence: 0.9, badge: "green", method: "ai" },
+      progress, { type: "pdf_updated" },
+    ].reduce(server, beforeRefine);
+    expect(refined.answers).toEqual({ name: "Kavita Pawar" });
+    expect(refined.messages).toMatchObject([
+      { speaker: "family", text, mappedTo: "name" },
+      { speaker: "JanVaani", text: "✓ Kavita Pawar", mappedTo: "name", badge: "green" },
+      { speaker: "JanVaani", text: "ID number?" },
+    ]);
+    expect(refined.question?.field_id).toBe("identifier");
+    expect(refined.progress).toEqual(beforeRefine.progress);
+    expect(refined.pdfVersion).toBe(2);
+  });
+
   it("replaces the value and updates the line already shown, without adding a new one", () => {
     let s = reducer(initialState, { type: "start", recordId: "r1" });
     s = server(s, { type: "answer_extracted", field_id: "address", value: "I live in Shivapur", display: "I live in Shivapur",

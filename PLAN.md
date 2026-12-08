@@ -85,7 +85,7 @@ When the pointer was **untouched**, leave its status and attempts alone and cont
 
 Check off each item once its implementation and verification pass, in order. Backend commands run from `backend/` with `AI_MODE=mock`. Frontend commands run from `frontend/`.
 
-- [ ] **1. Pin legacy behavior.** Add single-turn event-order and count assertions for clean and messy names, manual entry, and single volunteered answers. Establish the baseline before routing changes.
+- [x] **1. Pin legacy behavior.** Add single-turn event-order and count assertions for clean and messy names, manual entry, and single volunteered answers. Establish the baseline before routing changes.
   - `python -m pytest -q tests/test_ai_extraction.py tests/test_manual_mode.py tests/test_language.py tests/test_integration.py tests/test_voice.py`
   - `npm test -- src/lib/sessionMachine.test.ts src/lib/manualMode.test.tsx src/lib/refine.test.ts`
 - [ ] **2. Build the pure extractor.** Add `tests/test_burst.py` with parameterized segmentation, cue ownership, conflicting values, protected statuses, five-field cap, and forward and reverse dependency cases. Exercise the active form and existing validators.

@@ -74,4 +74,25 @@ describe("Conversation in listen mode", () => {
     fireEvent.click(screen.getAllByTestId("speaker-toggle")[1]); // the family answer "बावन्न"
     expect(flips).toEqual([[2, "asha"]]);
   });
+
+  it("shows one mapped chip and one confirmation for a volunteered answer", () => {
+    const waiting = run([
+      { type: "mode", mode: "manual" }, { type: "awaiting", remaining: [] },
+      { type: "final_transcript", transcript_id: 1, text: "मी स्त्री आहे", speaker: "family", mapped_to: "sex", volunteered: true },
+      { type: "answer_extracted", field_id: "sex", value: "F", display: "Female", confidence: 0.96, badge: "green" },
+      { type: "progress", answered: 7, total: 42, remaining: 35, percent: 17 },
+      { type: "pdf_updated" }, { type: "awaiting", remaining: [] },
+    ]);
+    expect(waiting.messages).toMatchObject([
+      { speaker: "family", mappedTo: "sex", volunteered: true },
+      { speaker: "JanVaani", text: "✓ Female", mappedTo: "sex" },
+    ]);
+    expect(waiting.answers).toEqual({ sex: "F" });
+    expect(waiting.question).toBeNull();
+    expect(waiting.awaiting).toBeTruthy();
+    expect(waiting.pdfVersion).toBe(1);
+    render(<Conversation messages={waiting.messages} partial={null} lang="en" fieldLabels={{ sex: { en: "Sex" } }} />);
+    expect(screen.getAllByTestId("mapped-chip")).toHaveLength(1);
+    expect(screen.getByTestId("mapped-chip")).toHaveTextContent("→ Sex");
+  });
 });

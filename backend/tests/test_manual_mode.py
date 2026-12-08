@@ -6,7 +6,7 @@ import pytest
 
 from app.dialogue import classify, split_turns
 
-from .test_integration import client, login  # noqa: F401  (fixture re-use)
+from .test_integration import client, events_until_pong, login, turn_event_types  # noqa: F401  (fixture re-use)
 
 
 # ---------------------------------------------------------------- classifier
@@ -49,13 +49,7 @@ def test_split_turns_separates_question_and_answer():
 def say(ws, text):
     """Send one utterance and collect every event it caused (ping/pong marks the end of processing)."""
     ws.send_text(json.dumps({"type": "utterance", "text": text}))
-    ws.send_text(json.dumps({"type": "ping"}))
-    out = []
-    while True:
-        ev = ws.receive_json()
-        if ev["type"] == "pong":
-            return out
-        out.append(ev)
+    return events_until_pong(ws)
 
 
 def of(events, t):
@@ -89,11 +83,10 @@ def test_manual_mode_listens_and_maps_answers(client):  # noqa: F811
         q = of(ev, "question")[0]
         assert q["field_id"] == "name" and q["source"] == "asha"
         ev = say(ws, "सुनीता पाटील")
+        assert turn_event_types(ev) == ["final_transcript", "answer_extracted", "progress", "pdf_updated", "awaiting"]
         assert of(ev, "final_transcript")[0]["speaker"] == "family"
         assert of(ev, "final_transcript")[0]["mapped_to"] == "name"
         assert of(ev, "answer_extracted")[0]["value"] == "सुनीता पाटील"
-        assert of(ev, "awaiting"), "after an answer JanVaani waits for the ASHA's next question"
-        assert not of(ev, "question")
 
         # out of order + question and answer in ONE STT segment
         ev = say(ws, "तुम्हाला खोकला आहे का? हो, तीन आठवड्यांपासून.")
@@ -116,8 +109,11 @@ def test_manual_mode_listens_and_maps_answers(client):  # noqa: F811
         ev = say(ws, "नाही")
         assert of(ev, "unmapped") and not of(ev, "answer_extracted")
         ev = say(ws, "मी स्त्री आहे")  # volunteered: sex
+        assert turn_event_types(ev) == ["final_transcript", "answer_extracted", "progress", "pdf_updated", "awaiting"]
         tr = of(ev, "final_transcript")[0]
-        assert tr["volunteered"] and of(ev, "answer_extracted")[0]["field_id"] == "sex"
+        assert tr["speaker"] == "family" and tr["mapped_to"] == "sex" and tr["volunteered"] is True
+        extracted = of(ev, "answer_extracted")[0]
+        assert extracted["field_id"] == "sex" and extracted["value"] == "F"
 
         # a question JanVaani cannot place -> hint with candidates, nothing mapped
         ev = say(ws, "बरं, अजून काय काय त्रास आहे?")
