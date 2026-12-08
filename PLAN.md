@@ -90,7 +90,7 @@ Check off each item once its implementation and verification pass, in order. Bac
   - `npm test -- src/lib/sessionMachine.test.ts src/lib/manualMode.test.tsx src/lib/refine.test.ts`
 - [x] **2. Build the pure extractor.** Add `tests/test_burst.py` with parameterized segmentation, cue ownership, conflicting values, protected statuses, five-field cap, and forward and reverse dependency cases. Exercise the active form and existing validators.
   - `python -m pytest -q tests/test_burst.py tests/test_names.py tests/test_extraction.py tests/test_validation_scoring.py`
-- [ ] **3. Separate acceptance from navigation.** Factor shared field effects and event construction while keeping single-field behavior green. Cover derived age, sex cleanup, stored evidence, foreground acceptance, and background refinement.
+- [x] **3. Separate acceptance from navigation.** Factor shared field effects and event construction while keeping single-field behavior green. Cover derived age, sex cleanup, stored evidence, foreground acceptance, and background refinement.
   - `python -m pytest -q tests/test_ai_extraction.py tests/test_integration.py tests/test_manual_mode.py tests/test_awaiting_sections.py`
 - [ ] **4. Wire deterministic bursts end to end.** Add `tests/test_burst_session.py` using the existing `say()` ping/pong helper. Assert exact event order and counts, transcript linkage, untouched and failed pointers, language hysteresis, manual silence, terminal completion, and reconnect. At the first `pdf_updated`, fetch the official PDF and check filled text and score marks against layout coordinates.
   - `python -m pytest -q tests/test_burst_session.py tests/test_language.py tests/test_voice.py tests/test_pause.py tests/test_resume.py tests/test_official_pdf.py`

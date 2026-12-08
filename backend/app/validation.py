@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import (AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter,
                       ValidationError, create_model)
 
-from .forms import (COMPUTED, applies, condition_fields, condition_met, derived_value, describe_condition, fields,
+from .forms import (COMPUTED, applies, apply_rules, condition_fields, condition_met, derived_value, describe_condition, fields,
                     form_key, load_form)
 
 IssueCode = Literal["missing", "invalid", "out_of_range", "contradiction"]
@@ -187,6 +187,12 @@ def validate_value(field_id: str, value: Any) -> tuple[Any, list[ValidationIssue
     if isinstance(coerced, float) and coerced.is_integer():
         coerced = int(coerced)
     return coerced, []
+
+
+def apply_field_effects(field_id: str, answers: dict[str, Any], meta: dict[str, Any]) -> tuple[str, ...]:
+    """After storing a validated answer: the form's rules (derived scores, answers whose condition no longer holds).
+    Returns the fields cleared. `field_id` is kept for callers; the rules look at the whole record."""
+    return tuple(apply_rules(answers, meta))
 
 
 def cross_field_issues(answers: dict[str, Any], only: str | None = None) -> list[ValidationIssue]:

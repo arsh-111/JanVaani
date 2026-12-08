@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from . import dialogue, extraction, scoring
-from .forms import DONE_STATUSES, LANGS, applies, askable, b2_fields_to_clear, load_form
+from .forms import DONE_STATUSES, LANGS, applies, askable, load_form
 from .textnorm import INCH_WORDS, NUMBER_WORDS, normalize as normalize_text, parse_numbers
-from .validation import ValidationIssue, age_band_score, validate_field
+from .validation import ValidationIssue, apply_field_effects, validate_field
 
 Answers = dict[str, Any]
 FieldMeta = dict[str, dict[str, Any]]
@@ -650,6 +650,8 @@ def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
 
     provider = _provider_answers(plan, spans)
     staged = dict(answers)
+    staged_meta = dict(meta)
+    staged_cleared: tuple[str, ...] = ()
     valid: dict[str, BurstAnswer] = {}
     for fid in _dependency_order(eligible, form):
         attempt, rule = _combine(fid, eligible[fid])
@@ -666,8 +668,9 @@ def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
                 decision = PointerOutcome("reask", issues[0])
             else:
                 staged[fid] = value
-                if fid == "age":
-                    staged["a1_age"] = age_band_score(value)
+                cleared = apply_field_effects(fid, staged, staged_meta)
+                if cleared:
+                    staged_cleared = cleared
                 valid[fid] = BurstAnswer(fid, value, attempt.clause, min(confidence, rule.confidence), rule.method)
                 decision = PointerOutcome("accepted")
         else:
@@ -689,9 +692,7 @@ def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
     final = {**answers, **{answer.field_id: answer.value for answer in accepted}}
     derived = {"a1_age": staged["a1_age"]} if "age" in selected else {}
     final.update(derived)
-    cleared = ()
-    if "sex" in selected and final["sex"] != "F":
-        cleared = b2_fields_to_clear(final, meta)
-        for fid in cleared:
-            final.pop(fid, None)
+    cleared = staged_cleared if "sex" in selected else ()
+    for fid in cleared:
+        final.pop(fid, None)
     return BurstResult(accepted, derived, cleared, outcome, scoring.compute(final))

@@ -35,7 +35,7 @@ from .config import settings
 from .providers.base import LLMProvider, STTProvider
 from .providers.mock import MockLLM
 from .textnorm import normalize
-from .validation import ValidationIssue, validate_field, validate_record, warnings_for
+from .validation import ValidationIssue, apply_field_effects, validate_field, validate_record, warnings_for
 
 log = logging.getLogger("JanVaani.session")
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -632,11 +632,8 @@ class InterviewSession:
         self.answers[fid] = value
         self._record_extraction(fid, value, conf, "ai", "ok" if value is not None else "dont_know", tid)
         self.save()
-        await self.emit({"type": "answer_refined", "field_id": fid, "value": value, "labels": dict(f["label"]),
-                         "display": display_value(f, value, self.lang),
-                         "displays": {lang: display_value(f, value, lang) for lang in LANGS},
-                         "confidence": round(conf, 2), "badge": "green" if conf >= CONF_GREEN else "amber",
-                         "method": "ai", "previous": rule_value})
+        await self.emit({"type": "answer_refined", **self._answer_event_fields(f, value, conf, "ai"),
+                         "previous": rule_value})
         await self.emit(self.progress())
         await self.emit({"type": "pdf_updated"})
 
@@ -647,17 +644,23 @@ class InterviewSession:
                                    method=method, status=status, transcript_id=tid or self.last_transcript_id))
             db.commit()
 
-    async def _accepted(self, fid: str, value: Any, conf: float, method: str, text: str) -> None:
+    def _answer_event_fields(self, f: dict[str, Any], value: Any, conf: float, method: str) -> dict[str, Any]:
+        return {"field_id": f["id"], "value": value, "labels": dict(f["label"]),
+                "display": display_value(f, value, self.lang),
+                "displays": {lang: display_value(f, value, lang) for lang in LANGS}, "confidence": round(conf, 2),
+                "badge": "green" if conf >= CONF_GREEN else "amber", "method": method}
+
+    def _extracted_event(self, fid: str, value: Any, conf: float, method: str, text: str) -> dict[str, Any]:
         f = load_form()["by_id"][fid]
-        apply_rules(self.answers, self.meta)  # derived scores + drop answers whose condition no longer holds
         warns = [{**w.model_dump(), "message": phrase(self.lang, w.phrase) if w.phrase else w.message}
                  for w in warnings_for(self.answers) if w.field_id == fid]
-        await self.emit({"type": "answer_extracted", "field_id": fid, "value": value, "labels": dict(f["label"]),
-                         "volunteered": bool(self.meta.get(fid, {}).get("volunteered")),
-                         "display": display_value(f, value, self.lang),
-                         "displays": {lang: display_value(f, value, lang) for lang in LANGS}, "confidence": round(conf, 2),
-                         "badge": "green" if conf >= CONF_GREEN else "amber", "method": method,
-                         "transcript": text, "warnings": warns, "score": scoring.compute(self.answers)})
+        return {"type": "answer_extracted", **self._answer_event_fields(f, value, conf, method),
+                "volunteered": bool(self.meta.get(fid, {}).get("volunteered")),
+                "transcript": text, "warnings": warns, "score": scoring.compute(self.answers)}
+
+    async def _accepted(self, fid: str, value: Any, conf: float, method: str, text: str) -> None:
+        apply_field_effects(fid, self.answers, self.meta)  # derived scores + drop answers whose condition no longer holds
+        await self.emit(self._extracted_event(fid, value, conf, method, text))
         await self.emit(self.progress())
         await self.emit({"type": "pdf_updated"})
         await self.advance()
