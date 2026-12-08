@@ -107,6 +107,7 @@ class InterviewSession:
         self.flags: list[str] = []
         self.pointer: str | None = None
         self.phase = "asking"
+        self._turn_revision = 0  # Invalidates pending burst results when interview controls move on.
         self.low_conf_streak = 0
         self.last_transcript_id: int | None = None
         self._bg: set[asyncio.Task] = set()  # background AI clean-ups (kept referenced until done)
@@ -123,6 +124,7 @@ class InterviewSession:
     async def pause(self) -> None:
         """Stop pressed: freeze at once. Speech still arriving from the provider is ignored and no new question is
         asked; answers already saved stay. Not persisted: a new connection starts unpaused."""
+        self._turn_revision += 1
         self.paused = True
         await self._emit_raw({"type": "paused"})
 
@@ -360,12 +362,14 @@ class InterviewSession:
         f = load_form()["by_id"].get(fid)
         if not f or not askable(f) or not applies(f, self.answers):
             return
+        self._turn_revision += 1
         self.pointer = fid
         self.phase = "asking"
         self.save()
         await self.emit(self.question_event(fid, source=source))
 
     async def advance(self, *, pdf_already_updated: bool = False) -> None:
+        self._turn_revision += 1
         if self.mode == "manual":  # the ASHA decides what to ask next; JanVaani only suggests
             self.pointer = None
             self.phase = "asking"
@@ -436,10 +440,13 @@ class InterviewSession:
             return t.id
 
     async def _command(self, text: str, confidence: float, provider: str) -> None:
+        advance_requested = is_command(text, "next")
+        if advance_requested:
+            self._turn_revision += 1
         tid = self._store_transcript(text, confidence, "asha", provider, self.pointer)
         await self.emit({"type": "final_transcript", "transcript_id": tid, "text": text, "speaker": "asha",
                          "confidence": round(confidence, 2), "field_id": self.pointer, "reason": "command"})
-        if is_command(text, "next"):
+        if advance_requested:
             if self.pointer:  # optional fields are simply skipped; required ones come back at the end
                 optional = not load_form()["by_id"][self.pointer].get("required")
                 self.m(self.pointer)["status"] = "skipped" if optional else "skipped_by_worker"
@@ -464,7 +471,9 @@ class InterviewSession:
         result = None
         mapped_fields: list[str] = []
         if plan is not None:
-            result = burst.resolve_burst(plan, answers=self.answers, meta=self.meta, confidence=confidence, spans=[])
+            result = await self._resolve_burst(plan, text, confidence)
+            if result is None:
+                return
             mapped_fields = [item.field_id for item in result.accepted]
             target = plan.pointer if result.pointer_outcome.kind != "untouched" else next(iter(mapped_fields), None)
             volunteered = target is not None and target != plan.pointer
@@ -539,6 +548,7 @@ class InterviewSession:
     async def set_interview_mode(self, mode: str) -> None:
         if mode not in INTERVIEW_MODES or mode == self.mode:
             return
+        self._turn_revision += 1
         self.mode = mode
         self.save()
         await self.emit({"type": "mode", "mode": mode})
@@ -555,6 +565,23 @@ class InterviewSession:
             await self.emit(self.awaiting_event())
 
     # ------------------------------------------------------------ answering
+    async def _resolve_burst(self, plan: burst.BurstPlan, text: str, confidence: float) -> burst.BurstResult | None:
+        spans = None
+        if (confidence >= CONF_REJECT and plan.unresolved
+                and type(self.llm).extract_burst is not LLMProvider.extract_burst):
+            revision, phase = self._turn_revision, self.phase
+            form = load_form()["by_id"]
+            candidates = [form[fid] for fid in plan.unresolved]
+            try:
+                spans = await asyncio.wait_for(self.llm.extract_burst(candidates, text, self.lang),
+                                               timeout=settings.ai_refine_timeout_s)
+            except Exception as exc:
+                log.warning("Burst extraction failed: %s", type(exc).__name__)
+            if (self.paused or self._turn_revision != revision or self.phase != phase or self.pointer != plan.pointer):
+                return None
+        # A worker can edit answers while the provider waits. Validate against the live record.
+        return burst.resolve_burst(plan, answers=self.answers, meta=self.meta, confidence=confidence, spans=spans or [])
+
     def _commit_burst(self, result: burst.BurstResult, transcript_id: int, *, confidence: float) -> bool:
         outcome = result.pointer_outcome
         if not result.accepted and outcome.kind == "untouched":
@@ -840,6 +867,7 @@ class InterviewSession:
                              "manual": True})
             return
         was_manual = self.m(fid)["status"] == "manual_pending"
+        self._turn_revision += 1
         self._record_extraction(fid, coerced, 1.0, "manual", "ok")
         self.answers[fid] = coerced
         self.m(fid).update(status="manual" if was_manual else "ok", confidence=1.0, method="manual", value=coerced)
@@ -847,6 +875,7 @@ class InterviewSession:
         await self._accepted(fid, coerced, 1.0, "manual", str(value))
 
     async def skip(self, fid: str) -> None:
+        self._turn_revision += 1
         meta = self.m(fid)
         meta["status"] = "skipped" if not load_form()["by_id"][fid].get("required") else "needs_review"
         if meta["status"] == "needs_review":
@@ -863,6 +892,7 @@ class InterviewSession:
         """End of interview. Normally missing answers are re-asked first (up to MAX_REASKS each). With `force` (the
         ASHA chose "Review now" after Stop) nothing is re-asked: every unanswered question is marked for review in
         one step and the review opens. Validation is unchanged, so submit still needs the required answers."""
+        self._turn_revision += 1
         if force and self.phase not in ("review", "submitted"):
             for f in applicable_fields(self.answers):
                 fid = f["id"]
@@ -929,6 +959,8 @@ class InterviewSession:
         """Conversation language chosen by the ASHA: 'auto' (follow the respondent) or a fixed mr/hi/en."""
         if mode not in CONV_MODES:
             return
+        if mode != self.conv_mode:
+            self._turn_revision += 1
         previous = self.lang
         self.conv_mode = mode
         if mode in LANGS:

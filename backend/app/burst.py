@@ -598,11 +598,11 @@ def plan_burst(text: str, *, pointer: str | None, answers: Answers, meta: FieldM
     return BurstPlan(text, pointer, attempts, unresolved)
 
 
-def _provider_answers(plan: BurstPlan, spans: list[BurstSpan]) -> dict[str, extraction.Extraction]:
+def _provider_answers(plan: BurstPlan, spans: list[BurstSpan], allowed: set[str]) -> dict[str, extraction.Extraction]:
     counts = Counter(span.field_id for span in spans if isinstance(span, BurstSpan) and isinstance(span.field_id, str))
     verified_answers = {}
     for span in spans:
-        if (not isinstance(span, BurstSpan) or span.field_id not in plan.unresolved
+        if (not isinstance(span, BurstSpan) or not isinstance(span.field_id, str) or span.field_id not in allowed
                 or counts[span.field_id] != 1 or not isinstance(span.text, str)):
             continue
         fid = span.field_id
@@ -650,7 +650,7 @@ def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
             ), clause=eligible[pointer][0].clause)
         return BurstResult((), {}, (), outcome, scoring.compute(answers))
 
-    provider = _provider_answers(plan, spans)
+    provider = _provider_answers(plan, spans, set(plan.unresolved) & eligible.keys())
     staged = dict(answers)
     staged_meta = dict(meta)
     staged_cleared: tuple[str, ...] = ()
