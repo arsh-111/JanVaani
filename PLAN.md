@@ -99,7 +99,7 @@ Check off each item once its implementation and verification pass, in order. Bac
 - [x] **6. Ship chips and the one-tap demo.** Extend reducer and conversation tests for legacy payloads, accepted-only chips, translations, derived values, and a single PDF-version increment through `done`. Add `MockPanel.test.tsx` for one click with no open pointer. Run every new demo fixture through mock WebSocket extraction.
   - `npm test -- src/lib/sessionMachine.test.ts src/lib/manualMode.test.tsx src/lib/refine.test.ts src/components/MockPanel.test.tsx`
   - `python -m pytest -q tests/test_burst_session.py`
-- [ ] **7. Pass the release gate.** Run the full mock backend suite from the repository root, then run the full frontend suite and build. In a fresh mock interview, tap the Marathi fixture once and verify five mapped chips, one progress change, and all five answers visible on the same official PDF refresh.
+- [x] **7. Pass the release gate.** Run the full mock backend suite from the repository root, then run the full frontend suite and build. In a fresh mock interview, tap the Marathi fixture once and verify five mapped chips, one progress change, and all five answers visible on the same official PDF refresh.
   - `docker compose run --build --rm -e AI_MODE=mock backend python -m pytest -q`
   - `npm test`
   - `npm run build`
