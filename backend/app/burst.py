@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from . import dialogue, extraction, scoring
@@ -61,6 +61,8 @@ class PointerOutcome:
     kind: Literal["untouched", "accepted", "reask", "clarify", "skipped", "low_confidence"] = "untouched"
     issue: ValidationIssue | None = None
     candidates: tuple[Any, ...] = ()
+    clause: Clause | None = None
+    invalid_value: Any = None
 
 
 @dataclass(frozen=True)
@@ -645,7 +647,7 @@ def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
         if pointer in eligible:
             outcome = PointerOutcome("low_confidence", ValidationIssue(
                 field_id=pointer, code="invalid", message="Low recognition confidence",
-            ))
+            ), clause=eligible[pointer][0].clause)
         return BurstResult((), {}, (), outcome, scoring.compute(answers))
 
     provider = _provider_answers(plan, spans)
@@ -665,7 +667,7 @@ def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
         elif rule.status == "ok":
             value, issues = validate_field(fid, rule.value, staged)
             if issues:
-                decision = PointerOutcome("reask", issues[0])
+                decision = PointerOutcome("reask", issues[0], invalid_value=rule.value)
             else:
                 staged[fid] = value
                 cleared = apply_field_effects(fid, staged, staged_meta)
@@ -676,7 +678,7 @@ def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
         else:
             decision = _issue(fid, "invalid", f"No answer for '{form[fid]['label']['en']}' found in what was said")
         if fid == pointer:
-            outcome = decision
+            outcome = replace(decision, clause=attempt.clause)
 
     def required(fid: str) -> set[str]:
         return {fid, "sex"} if _needs_sex(fid, form) and "sex" in valid else {fid}

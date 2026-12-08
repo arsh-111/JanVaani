@@ -100,6 +100,16 @@ describe("session state machine", () => {
     expect(s.pdfVersion).toBe(1);
   });
 
+  it("opens review after a terminal burst with one PDF refresh", () => {
+    const done = { type: "done", text: "all done", issues: [], answers: { age: 52, sex: "F" },
+      score: { total: 2, items: {}, high_risk: false, actions: [] }, flags: [], warnings: [] };
+    const burst = run([{ type: "pdf_updated" }, { ...done, pdf_already_updated: true }]);
+    expect(burst.phase).toBe("review");
+    expect(burst.answers).toEqual(done.answers);
+    expect(burst.pdfVersion).toBe(1);
+    expect(run([done]).pdfVersion).toBe(1);
+  });
+
   it("noise and stt fallback banners", () => {
     const s = run([{ type: "noise", text: "Too noisy" }, { type: "stt_error", message: "down", fallback: "browser" }]);
     expect(s.banners.noise).toBe("Too noisy");

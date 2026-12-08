@@ -46,6 +46,7 @@ export interface Message {
 export interface DoneEv {
   type: "done"; text: string; issues: Issue[]; answers: Record<string, unknown>;
   score: Score; flags: string[]; warnings: { field_id: string; message: string }[];
+  pdf_already_updated?: boolean;
 }
 export interface Issue { field_id: string; code: string; message: string; detail?: string }
 /** Score and referral actions, computed by the backend from the form definition. `enabled` is false for forms
@@ -243,7 +244,8 @@ function onEvent(s: State, ev: any): State {
     case "done":
       return {
         ...s, done: ev as DoneEv, phase: "review", reask: null, manual: null, hint: null, awaiting: null, answers: ev.answers,
-        pdfVersion: s.pdfVersion + 1, messages: push(s, { speaker: "JanVaani", text: ev.text, texts: ev.texts, final: true }),
+        pdfVersion: s.pdfVersion + (ev.pdf_already_updated === true ? 0 : 1),
+        messages: push(s, { speaker: "JanVaani", text: ev.text, texts: ev.texts, final: true }),
       };
     case "error":
       return { ...s, banners: { ...s.banners, error: ev.message } };
