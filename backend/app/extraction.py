@@ -239,11 +239,32 @@ def _identifier(text: str) -> Extraction:
     return Extraction("none")
 
 
+# month names as spoken / transcribed in en, hi, mr ("7 March 1983", "७ मार्च १९८३", "सात मार्च" needs digits from STT)
+_MONTHS = [("january", "jan", "जनवरी", "जानेवारी"), ("february", "feb", "फरवरी", "फ़रवरी", "फेब्रुवारी"),
+           ("march", "mar", "मार्च"), ("april", "apr", "अप्रैल", "एप्रिल"), ("may", "मई", "मे"), ("june", "jun", "जून"),
+           ("july", "jul", "जुलाई", "जुलै"), ("august", "aug", "अगस्त", "ऑगस्ट"),
+           ("september", "sep", "sept", "सितंबर", "सितम्बर", "सप्टेंबर"), ("october", "oct", "अक्टूबर", "ऑक्टोबर"),
+           ("november", "nov", "नवंबर", "नवम्बर", "नोव्हेंबर"), ("december", "dec", "दिसंबर", "दिसम्बर", "डिसेंबर")]
+_MONTH_NO = {name: i + 1 for i, names in enumerate(_MONTHS) for name in names}
+_MONTH_RE = "|".join(sorted(map(re.escape, _MONTH_NO), key=len, reverse=True))
+
+
 def _date(text: str) -> Extraction:
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})", text)
     if m:
         return Extraction("ok", m.group(0), CONF_NUMBER)
-    m = re.search(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", text.translate(str.maketrans("०१२३४५६७८९", "0123456789")))
+    text = text.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+    low = text.casefold()
+    m = (re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s*(?:of\s+)?({_MONTH_RE})(?![a-z])[\s,]*(\d{{4}})\b", low)
+         or re.search(rf"\b({_MONTH_RE})(?![a-z])\s*(\d{{1,2}})(?:st|nd|rd|th)?[\s,]+(\d{{4}})\b", low))
+    if m:
+        a, b, y = m.groups()
+        d, mo = (a, _MONTH_NO[b]) if a.isdigit() else (b, _MONTH_NO[a])
+        try:
+            return Extraction("ok", date(int(y), mo, int(d)).isoformat(), CONF_NUMBER)
+        except ValueError:
+            return Extraction("ok", f"{y}-{mo:02d}-{int(d):02d}", 0.6)  # let validation reject it
+    m = re.search(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", text)
     if m:
         d, mo, y = (int(x) for x in m.groups())
         try:

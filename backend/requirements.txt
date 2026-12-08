@@ -9,3 +9,4 @@ anthropic>=0.60
 pytest>=8.3
 ctranslate2>=4.4    # local IndicTrans2 translation (model installed separately: python -m app.mt setup)
 sentencepiece>=0.2
+numpy>=1.26         # page images for reading forms drawn without a text layer (pdfform/roster.py)

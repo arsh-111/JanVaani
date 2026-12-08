@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..forms import FORMS_DIR, LANGS
+from ..forms.groups import TITLE as MEMBER_TITLE
 
 LEXICON = FORMS_DIR / "lexicon" / "cbac_lexicon.json"
 MATCH_MIN = 0.5
@@ -35,6 +36,18 @@ _KIND_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier", 
                "circle": {"multi"},
                "choice": set()}  # fillable radio / combo box: keeps the PDF's own options, never a lexicon concept
 _WIDGET_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier"}, "checkbox": {"yesno"}}
+# answer boxes read from a drawn form (roster.py): what each kind of box can hold
+_SLOT_TYPES = {"text": {"text"}, "digits": {"int", "number"}, "date": {"date"}, "code": {"choice", "yesno"},
+               "codes": set()}
+COUNT_FIELD = "household_size"
+
+
+def _allowed(it: dict[str, Any]) -> set[str]:
+    if it.get("widget"):
+        return _WIDGET_TYPES.get(it["widget"]["wtype"], set())
+    if it["kind"] == "slot":
+        return set() if it.get("serial") else _SLOT_TYPES.get(it["answer"], set())
+    return _KIND_TYPES[it["kind"]]
 # Concept keys that belong to the lexicon's own form (CBAC) and must not travel to another form's matched fields.
 _FORM_SPECIFIC = ("warn_below", "warn_text", "warn_phrase")
 
@@ -169,7 +182,7 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
     pairs = []
     for i, it in enumerate(items):
         sid = sec_of_title.get(it.get("section", ""))
-        allowed = _WIDGET_TYPES.get(it["widget"]["wtype"], set()) if it.get("widget") else _KIND_TYPES[it["kind"]]
+        allowed = _allowed(it)
         for cid, c in concepts.items():
             if c["type"] not in allowed:
                 continue
@@ -224,6 +237,14 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
                                         "type": f["type"]})
         f["section"] = sid
         f["pdf"] = {"page": it["page"], "label": it["label"]}
+        if it["kind"] == "slot":
+            if it.get("group"):
+                f["group"] = it["group"]
+            if it.get("help"):
+                f["pdf"]["help"] = it["help"]
+            if it.get("needs_review"):  # read by OCR: the supervisor checks it before publishing
+                f["needs_review"] = True
+                f["confidence"] = it.get("confidence")
         stitle = next((s["title"]["en"] for s in sections if s["id"] == sid), "")
         if re.search(r"\bwomen only\b|\bfemales? only\b", stitle, re.I) and sex_id:
             f["applies_if"] = {"field": sex_id, "equals": "F"}
@@ -243,6 +264,15 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
             f["bands_by"] = {"field": sex_id, "bands": by_sex}
         elif by_sex:
             report["warnings"].append(f"{f['id']}: bands depend on sex, but the form has no sex question")
+    rows = (analysis.get("groups") or {}).get("member", {}).get("rows")
+    if rows and any(f.get("group") == "member" for f in fields):
+        hh = next((s["id"] for s in sections if s["title"]["en"] == "Household"), None)
+        first = next(i for i, f in enumerate(fields) if f.get("group") == "member")
+        fields.insert(first, {
+            "id": COUNT_FIELD, "generated": True, "type": "int", "required": True, "section": hh or fields[first]["section"],
+            "label": tr("Number of people in the household"),
+            "prompts": tr("How many people usually live in this household?"),
+            "validation": {"min": 1, "max": rows * 2}})
     with_fields = {f["section"] for f in fields}  # "Part B" only groups B1/B2: no questions of its own
     sections = [s for s in sections if s["id"] in with_fields]
     total = next((it for it in analysis["items"] if it["kind"] == "total"), None)
@@ -261,6 +291,10 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
                    "dstar": dstar_note is not None}
     actions = [a for a in lex.get("scoring", {}).get("actions", [])
                if known_form and notes_found.get(a.get("requires_note", ""), True)]
+    groups = []
+    if any(f.get("group") == "member" for f in fields):
+        groups.append({"id": "member", "count_field": COUNT_FIELD, "max": rows * 2, "rows": rows,
+                       "title": dict(MEMBER_TITLE)})
     form = {
         "form_id": lex.get("form_id", "cbac") if known_form else slug(title["en"], 24),
         "short_title": short,
@@ -279,6 +313,8 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
                    "form_pages": [p["page"] for p in analysis["pages"] if str(p.get("role", "")).startswith("form")]},
         "fields": fields,
     }
+    if groups:
+        form["groups"] = groups
     if not threshold and scored and known_form:
         report["warnings"].append("No 'score above N' sentence found: high-risk threshold defaulted to 4")
     ocr = analysis.get("ocr", {})
@@ -296,7 +332,9 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
                          "generated": len(report["generated"]), "sections": [s["title"]["en"] for s in sections],
                          "high_risk_above": form["scoring"]["high_risk_above"], "scoring": form["scoring"]["enabled"],
                          "scanned_pages": scanned, "ocr_pages": [p + 1 for p in ocr.get("pages", [])],
-                         "fillable": any(it.get("widget") for it in items)}
+                         "fillable": any(it.get("widget") for it in items),
+                         "person_rows": rows if groups else None,
+                         "per_person": sum(1 for f in fields if f.get("group") == "member")}
     return form, layout, report
 
 
@@ -330,7 +368,7 @@ def _fits(it: dict[str, Any], c: dict[str, Any], score: float) -> bool:
     type agrees with what the label itself says ("Name of school" is not the respondent's name)."""
     if score < 0.75:
         return False
-    if it["kind"] != "text":
+    if it["kind"] != "text" and not (it["kind"] == "slot" and it.get("answer") == "text"):
         return True
     typ, kind = field_type_from_label(it["label"])
     same = c["type"] == typ or {c["type"], typ} <= {"int", "number"}
@@ -348,11 +386,16 @@ def field_type_from_label(label: str) -> tuple[str, str | None]:
 def _generated(it: dict[str, Any], sid: str, tr, lex: dict[str, Any], taken: set[str]) -> dict[str, Any]:
     label = clean_label(it["label"])
     fid = f"{sid.lower()}_{slug(label, 28)}"
+    if it.get("qno"):  # "q4a_date_of_birth": the form's own question number first
+        part = it.get("part") or ""
+        fid = f"q{it['qno']}{part if len(part) == 1 else ''}_{slug(part if len(part) > 1 else label, 20)}"
     while fid in taken:
         fid += "_x"
     f: dict[str, Any] = {"id": fid, "generated": True, "label": tr(label)}
     low = label.lower()
-    if it["kind"] == "yesno":  # a fillable checkbox may stay unticked: not required
+    if it["kind"] == "slot":
+        prompt = _slot_field(f, it, label, tr, lex)
+    elif it["kind"] == "yesno":  # a fillable checkbox may stay unticked: not required
         f.update(type="yesno", required=not it.get("widget"), options=copy.deepcopy(lex["option_sets"]["yes_no"]))
         q = label.rstrip("*").strip()
         prompt = q if q.endswith("?") else (q + "?" if re.match(r"(do|does|are|is|have|has|any)\b", low)
@@ -390,9 +433,104 @@ def _generated(it: dict[str, Any], sid: str, tr, lex: dict[str, Any], taken: set
     return f
 
 
+def _slot_field(f: dict[str, Any], it: dict[str, Any], label: str, tr, lex: dict[str, Any]) -> str:
+    """Type, options and spoken question of a box read from a drawn form; returns the English prompt."""
+    codes = it.get("codes") or []
+    n = len(it["place"].get("rects", [])) or 1
+    if it.get("serial"):
+        f.update(type="auto", auto="member_index", required=False)
+        return label
+    if it["answer"] in ("code", "codes") and codes:
+        yes_no = {norm(c["text"]) for c in codes} == {"yes", "no"}
+        if yes_no and it["answer"] == "code":
+            f.update(type="yesno", required=False, options=copy.deepcopy(lex["option_sets"]["yes_no"]))
+            for o in f["options"]:
+                o["code"] = next(c["code"] for c in codes if norm(c["text"]) == ("yes" if o["value"] == "Y" else "no"))
+            q = label.rstrip("?")
+            return q + "?" if re.match(r"(is|are|do|does|has|have)\b", q, re.I) else f"{q}: yes or no?"
+        opts, seen = [], set()
+        for c in codes:
+            value = slug(c["text"], 24)
+            if value in seen or value == "field":
+                value = f"code_{c['code']}"
+            seen.add(value)
+            opts.append({"value": value, "code": c["code"], "label": tr(c["text"]), "synonyms": {"en": [norm(c["text"])]}})
+        f.update(type="choice" if it["answer"] == "code" else "multi", required=False, options=opts)
+        if it["answer"] == "codes":
+            f["validation"] = {"max_items": n}
+        return f"{label}: " + ", ".join(c["text"] for c in codes) + "?"
+    if it["answer"] == "date":
+        f.update(type="date", required=False)
+    elif it["answer"] in ("digits", "code", "codes"):  # boxes for a number, one digit each
+        f.update(type="int", required=False, validation={"min": 0, "max": 10 ** n - 1})
+    else:
+        typ, kind = field_type_from_label(label)
+        f.update(type=typ if typ in ("text", "date") else "text", required=False)
+        if kind:
+            f["kind"] = kind
+    return label if label.endswith("?") else f"What is the {label[:1].lower() + label[1:]}?"
+
+
+_RECT_KEYS = ("rect", "text_rect")
+_RECTS_KEYS = ("rects", "lines", "alt_rects")
+
+
+def _shift(place: dict[str, Any], dy: float) -> dict[str, Any]:
+    out = copy.deepcopy(place)
+    for k in _RECT_KEYS:
+        if out.get(k):
+            out[k] = [out[k][0], round(out[k][1] + dy, 2), out[k][2], round(out[k][3] + dy, 2)]
+    for k in _RECTS_KEYS:
+        if out.get(k):
+            out[k] = [[r[0], round(r[1] + dy, 2), r[2], round(r[3] + dy, 2)] for r in out[k]]
+    return out
+
+
+def _slot_layout(it: dict[str, Any], f: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
+    """The box(es) of row 1 (+ the same on every other person row, and on the pages that repeat the column)."""
+    lay = {**copy.deepcopy(it["place"]), "page": it["page"], "drawn": True}
+    if f.get("options") and lay["kind"] in ("code", "comb"):
+        lay["codes"] = {o["value"]: o["code"] for o in f["options"] if o.get("code") is not None}
+        for o in f["options"]:
+            if o.get("code") is None:
+                o["on_pdf"] = False
+                report["warnings"].append(f"{f['id']}: answer '{o['label']['en']}' has no code on the form")
+    if not it.get("rows"):
+        return lay
+    pitch, count = it["rows"]["pitch"], it["rows"]["count"]
+    rows = []
+    for k in range(count):
+        inst = _shift(lay, k * pitch)
+        also = [_shift({**a["place"], "page": a["page"], "drawn": True, **({"codes": lay["codes"]} if lay.get("codes") else {})}, k * a["pitch"]) for a in it.get("also", [])]
+        if also:
+            inst["also"] = also
+        rows.append(inst)
+    return {"kind": "rows", "rows": rows}
+
+
+def _code_options(f: dict[str, Any], codes: list[dict[str, str]]) -> None:
+    """A lexicon question (Sex: F/M/O) on a form that writes codes (Male 1, Female 2, Other 3): pair them up."""
+    opts = f.get("options") or []
+    free = list(codes)
+    for o in opts:
+        names = [o["label"]["en"], *o.get("synonyms", {}).get("en", [])]
+        best = max(free, key=lambda c: max(similarity(c["text"], t) for t in names), default=None)
+        if best is not None and max(similarity(best["text"], t) for t in names) >= 0.5:
+            o["code"] = best["code"]
+            o["label"] = {**o["label"], "en": best["text"]}
+            free.remove(best)
+    left = [o for o in opts if "code" not in o]
+    if len(left) == 1 and len(free) == 1:
+        left[0]["code"] = free[0]["code"]
+
+
 def _place(it: dict[str, Any], f: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     """Where this field's answer goes on the PDF, and align the field's options/bands with the PDF's rows."""
     page = it["page"]
+    if it["kind"] == "slot":
+        if it.get("codes") and f.get("options") and not any("code" in o for o in f["options"]):
+            _code_options(f, it["codes"])
+        return _slot_layout(it, f, report)
     wid = it.get("widget")
     if wid:  # fillable field: filled by its name; choices map our option value -> the PDF's own on-state / export
         lay = {"kind": "widget", "page": page, "name": wid["name"], "wtype": wid["wtype"], "rect": it["value_rect"]}

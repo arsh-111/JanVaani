@@ -4,7 +4,9 @@ Nothing here knows any form's questions in advance. Per page, in this order:
   1. fillable fields (AcroForm widgets: acroform.py) — the form's own fields, exact names and positions;
   2. ruled tables (`page.find_tables()`), cell texts and word boxes — table forms such as the CBAC;
   3. "Label: ______" lines on pages without tables (freeform.py);
-  4. scanned pages: OCR when installed and the whole document is scanned (freeform.py), else reported, not guessed.
+  4. scanned pages: OCR when installed and the whole document is scanned (freeform.py), else reported, not guessed;
+  5. pages whose letters are drawn as outlines (no text layer, no pictures, e.g. the Census household schedule):
+     answer boxes, person rows and code lists from the drawings, words by OCR (roster.py).
 The result is a list of items in reading order, each carrying the rectangles where an answer must go on the page:
 
   text      label cell + the free area to write in (after the label, or a "______" blank, or the empty cell next to it)
@@ -26,6 +28,7 @@ from typing import Any
 
 import pymupdf
 
+from . import roster
 from .acroform import read_widgets
 from .freeform import label_lines, ocr_available, ocr_textpage, ruled_cells
 
@@ -340,10 +343,29 @@ def analyze(pdf: bytes | str) -> dict[str, Any]:
     # OCR only when the whole document has no text layer (a fully scanned form). Scanned cover / instruction pages
     # in an otherwise digital form (e.g. the CBAC's first two pages) are skipped as before.
     fully_scanned = all(len(p.get_text().strip()) < 20 for p in doc)
-    ocr = {"needed": fully_scanned and any(p.get_images() for p in doc), "available": ocr_available(), "pages": []}
+    vector = [roster.is_vector_page(p) for p in doc]  # letters drawn as outlines: no text layer, no pictures
+    ocr = {"needed": (fully_scanned and any(p.get_images() for p in doc)) or any(vector), "available": ocr_available(),
+           "pages": []}
+    groups: dict[str, Any] = {}
     for pno, page in enumerate(doc):
         info = {"page": pno, "size": R(page.rect)[2:], "text_chars": len(page.get_text().strip()),
                 "images": len(page.get_images())}
+        if vector[pno]:
+            if not ocr["available"]:
+                info["role"] = "drawn-letter page: no text layer, needs OCR to read"
+                pages.append(info)
+                continue
+            got = roster.read_page(page, pno)
+            ocr["pages"].append(pno)
+            title = title or got["title"]
+            items.extend(got["household"])
+            items.extend(_merge_copies(items, got["members"]))
+            if got.get("rows"):
+                groups.setdefault("member", {"rows": got["rows"]["count"]})
+            info["role"] = (f"form page (drawn letters, OCR): {len(got['household']) + len(got['members'])} answer places"
+                            + (f", {got['rows']['count']} person rows" if got.get("rows") else ""))
+            pages.append(info)
+            continue
         textpage = None
         if info["text_chars"] < 20 and info["images"] and ocr["needed"]:
             textpage = ocr_textpage(page)
@@ -401,8 +423,30 @@ def analyze(pdf: bytes | str) -> dict[str, Any]:
         else:
             merged.append(dict(n))
     notes = merged
+    if groups:
+        sections[:0] = [{"title": t, "page": 0} for t in ("Household", "Members")
+                        if any(it.get("section") == t for it in items)]
     return {"sha256": hashlib.sha256(data).hexdigest(), "page_count": doc.page_count, "pages": pages,
-            "title": title, "sections": sections, "items": items, "notes": notes, "ocr": ocr}
+            "title": title, "sections": sections, "items": items, "notes": notes, "ocr": ocr, "groups": groups}
+
+
+def _merge_copies(earlier: list[dict[str, Any]], found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Columns a later page repeats ("Serial number", "Name of the person - copy from side A") are the same
+    question written again: they become extra places for the earlier question, not new questions."""
+    from .build import norm, similarity
+
+    out = []
+    for it in found:
+        twin = next((e for e in earlier if e.get("group") == it.get("group") == "member" and e["page"] < it["page"]
+                     and (not it.get("qno") or e.get("qno") == it.get("qno"))  # lead copies carry no number
+                     and e.get("part", "") == it.get("part", "") and e.get("answer") == it.get("answer")
+                     and norm(it["label"]) and (norm(it["label"]) in norm(e["label"])
+                                                or similarity(it["label"], e["label"]) >= 0.75)), None)
+        if twin is None:
+            out.append(it)
+        else:
+            twin.setdefault("also", []).append({"place": it["place"], "page": it["page"], "pitch": it["rows"]["pitch"]})
+    return out
 
 
 if __name__ == "__main__":  # python -m app.pdfform.analyze form.pdf  -> dump what was read

@@ -1,9 +1,10 @@
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONUTF8=1 PIP_NO_CACHE_DIR=1
-# Optional OCR for scanned form PDFs (Tesseract + English, Hindi, Marathi; ~100 MB). Off by default:
-#   docker compose build --build-arg WITH_OCR=true backend      (or WITH_OCR=true in .env)
-ARG WITH_OCR=false
+# OCR (Tesseract + English, Hindi, Marathi; ~100 MB) reads scanned form PDFs and forms drawn without a text layer
+# (e.g. the Census household schedule). On by default; a smaller image without it:
+#   docker compose build --build-arg WITH_OCR=false backend      (or WITH_OCR=false in .env)
+ARG WITH_OCR=true
 RUN if [ "$WITH_OCR" = "true" ]; then apt-get update \
       && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-mar \
       && rm -rf /var/lib/apt/lists/*; fi

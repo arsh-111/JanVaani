@@ -37,6 +37,17 @@ class _Writer:
     def __init__(self) -> None:
         self.arch = pymupdf.Archive(str(FONT_DIR))
         self.scratch = pymupdf.open()
+        self.shapes: dict[int, Any] = {}  # page number -> one Shape for all plain text, committed once
+
+    def shape(self, page: pymupdf.Page) -> Any:
+        if page.number not in self.shapes:
+            self.shapes[page.number] = page.new_shape()
+        return self.shapes[page.number]
+
+    def commit(self) -> None:
+        for sh in self.shapes.values():
+            sh.commit()
+        self.shapes.clear()
 
     def text(self, page: pymupdf.Page, rect, text: str, size: float = 9, align: str = "left",
              bold: bool = False) -> None:
@@ -169,13 +180,21 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
     doc = pymupdf.open(template_path())
     w = _Writer()
     result = compute(answers)
+    per_sheet = doc.page_count
+    _add_sheets(doc, layout, answers)
     for f in fields():
         lay = layout.get(f["id"])
         if not lay:
             continue
-        page = doc[lay["page"]]
         value = answers.get(f["id"])
         kind = lay["kind"]
+        if lay.get("drawn"):  # boxes of a form drawn without a text layer (roster.py)
+            for place in [lay, *lay.get("also", [])]:  # a column the form repeats on a later page
+                pg = place.get("page", lay["page"]) + per_sheet * place.get("sheet", lay.get("sheet", 0))
+                if pg < doc.page_count:
+                    _write_box(doc[pg], {**place, "kind": place.get("kind", kind)}, f, value, w)
+            continue
+        page = doc[lay["page"] + per_sheet * lay.get("sheet", 0)]
         if kind == "text":
             if value in (None, "", []):
                 continue
@@ -213,11 +232,82 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
                 oval(page, row["oval"])
                 if lay.get("score_rect"):
                     w.text(page, lay["score_rect"], str(row["score"]), size=11, align="center", bold=True)
+    w.commit()
     tot = layout.get("_total")
     if tot and any(v is not None for v in result["items"].values()):
         w.text(doc[tot["page"]], tot["rect"], str(result["total"]), size=11, align="center", bold=True)
     _footer(doc, meta, w)
     return finish(doc)
+
+
+def _add_sheets(doc: pymupdf.Document, layout: dict[str, Any], answers: dict[str, Any]) -> None:
+    """More people than the form has rows: extra copies of the form, as a worker would take a second sheet."""
+    sheets = max([lay.get("sheet", 0) for fid, lay in layout.items()
+                  if isinstance(lay, dict) and answers.get(fid) not in (None, "", [])] + [0])
+    if sheets:
+        src = pymupdf.open(template_path())
+        for _ in range(sheets):
+            doc.insert_pdf(src)
+
+
+def _codes(f: dict[str, Any], lay: dict[str, Any], value: Any) -> list[str]:
+    vals = value if isinstance(value, list) else [value]
+    return [str((lay.get("codes") or {}).get(v, next((o.get("code") for o in f.get("options", []) if o["value"] == v), v)))
+            for v in vals]
+
+
+def _plain(page: pymupdf.Page, rect, text: str, size: float, w: _Writer, align: str = "left") -> None:
+    """ASCII in a box of a drawn page. Every separate insert re-parses the page's (huge) content stream, so all of
+    a page's plain text goes into one Shape, committed once in render_record."""
+    if not text.isascii():
+        w.text(page, rect, text, size=size, align=align)
+        return
+    r = pymupdf.Rect(rect)
+    size = min(size, r.height * 0.8)
+    width = pymupdf.get_text_length(text, fontname="helv", fontsize=size)
+    if width > r.width - 2:
+        size = max(4.5, size * (r.width - 2) / width)
+        width = pymupdf.get_text_length(text, fontname="helv", fontsize=size)
+    x = r.x0 + (r.width - width) / 2 if align == "center" else r.x0 + 1
+    w.shape(page).insert_text((x, r.y0 + (r.height + size * 0.7) / 2), text, fontname="helv", fontsize=size, color=INK)
+
+
+def _write_box(page: pymupdf.Page, lay: dict[str, Any], f: dict[str, Any], value: Any, w: _Writer) -> None:
+    """Drawn-form answer boxes: one digit per box (comb), a code box (+ its name), or several ruled lines."""
+    if value in (None, "", []):
+        return
+    kind = lay["kind"]
+    if kind == "comb":
+        rects = lay["rects"]
+        if lay.get("date") or f["type"] == "date":
+            try:
+                chars = list(date.fromisoformat(str(value)).strftime("%d%m%Y"))
+            except ValueError:
+                return
+        elif f.get("options"):  # codes, one per box ("1", "12" -> two boxes)
+            chars = list("".join(_codes(f, lay, value)))
+        else:
+            chars = list(display(f, value))
+        chars = chars[-len(rects):]
+        if not (lay.get("date") or f["type"] == "date"):  # numbers sit right-aligned, as written by hand
+            rects = rects[len(rects) - len(chars):]
+        for r, ch in zip(rects, chars):
+            _plain(page, r, ch, 10, w, "center")
+    elif kind == "code":
+        if f.get("options"):
+            _plain(page, lay["rect"], ",".join(_codes(f, lay, value)), 10, w, "center")
+            if lay.get("text_rect"):
+                _plain(page, lay["text_rect"], display(f, value), 8, w)
+        else:
+            _plain(page, lay["rect"], display(f, value), 10, w, "center")
+    else:  # text over ruled lines: comma-separated parts on successive lines
+        text = display(f, value)
+        lines = lay.get("lines") or [lay["rect"]]
+        parts = [p.strip() for p in text.split(",")] if len(lines) > 1 else [text]
+        if len(parts) > len(lines):
+            parts = parts[:len(lines) - 1] + [", ".join(parts[len(lines) - 1:])]
+        for r, t in zip(lines, parts):
+            _plain(page, r, t, 8.5, w)
 
 
 def _fill_widget(page: pymupdf.Page, lay: dict[str, Any], f: dict[str, Any], value: Any, w: _Writer) -> None:
@@ -296,8 +386,16 @@ def sample_answers() -> dict[str, Any]:
                 v = opts[:1]
             elif f["type"] in ("int", "number"):
                 v = f.get("validation", {}).get("min") or 35
+                if f.get("validation", {}).get("max") is not None:
+                    v = min(v, f["validation"]["max"])
             if v is not None:
                 ans[f["id"]] = v
+    for g in load_form().get("groups") or []:  # two people on a household schedule; serials are written by code
+        if g.get("count_field") in by_id:
+            ans[g["count_field"]] = 2
+    for f in fields():
+        if f["type"] == "auto" and f.get("auto") == "member_index" and f.get("member"):
+            ans[f["id"]] = f["member"]
     return ans
 
 
