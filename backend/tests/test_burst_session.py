@@ -173,6 +173,40 @@ def test_manual_no_pointer_accepts_independently_evidenced_answers(client):  # n
     assert all(row.transcript_id == transcript["transcript_id"] for row in record_snapshot(rid)[4])
 
 
+@pytest.mark.parametrize("mode", ["manual", "auto"])
+def test_every_burst_demo_from_the_fixtures_endpoint(client, mode):  # noqa: F811
+    expected = {
+        "mr": [(MARATHI_ANSWERS, False)],
+        "hi": [({"name": "सीमा पाटिल", "age": 52, "sex": "F"}, False),
+               ({"name": "मीना राव", "age": 52, "sex": "F", "telephone": "9876543210"}, True)],
+        "en": [({"name": "Kavita Pawar", "age": 52, "sex": "F", "a4_waist": 88}, False)],
+    }
+    response = client.get("/api/mock/fixtures")
+    assert response.status_code == 200
+    fixtures = response.json()["bursts"]
+    assert fixtures.keys() == expected.keys()
+    terminal = "awaiting" if mode == "manual" else "question"
+    for lang, samples in fixtures.items():
+        for sample, (answers, mixed) in zip(samples, expected[lang], strict=True):
+            rid, _, url = open_session(client, lang=lang, mode=mode)
+            with client.websocket_connect(url) as ws:
+                read_until(ws, {terminal}, [])
+                events = say(ws, sample)
+            assert turn_event_types(events) == [
+                "final_transcript", *(["answer_extracted"] * len(answers)), "progress", "pdf_updated", terminal,
+            ], (lang, sample)
+            transcript, = of(events, "final_transcript")
+            assert transcript["burst"] is True and transcript["text"] == sample
+            assert transcript["mixed"] is mixed
+            if mixed:
+                assert set(transcript["languages"]) == {lang, "en"}
+            assert transcript["mapped_fields"] == list(answers) and batch_values(events) == answers
+            stored, _, _, transcripts, rows = record_snapshot(rid)
+            assert {fid: stored[fid] for fid in answers} == answers
+            assert [row.field_id for row in rows] == list(answers)
+            assert len(transcripts) == 1 and all(row.transcript_id == transcripts[0].id for row in rows)
+
+
 def test_volunteered_fields_leave_unattempted_pointer_open_when_auto_navigation_wraps(client):  # noqa: F811
     rid, _, url = open_session(client)
     with client.websocket_connect(url) as ws:

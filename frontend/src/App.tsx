@@ -551,7 +551,7 @@ export default function App() {
           )}
 
           {s.mock && interviewing && (
-            <Collapsible title={"🎭 " + t(lang, "demoTools")} testId="demo-tools">
+            <Collapsible title={"🎭 " + t(lang, "demoTools")} testId="demo-tools" defaultOpen>
               <MockPanel fixtures={fixtures} fieldId={s.mode === "manual" ? s.question?.field_id ?? null : s.reask?.field_id ?? s.question?.field_id ?? null}
                 lang={lang} convLang={activeLang}
                 ashaLines={s.mode === "manual" ? ashaLines(s.question?.field_id ?? s.awaiting?.suggested?.field_id) : undefined}

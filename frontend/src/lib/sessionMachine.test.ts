@@ -101,9 +101,23 @@ describe("session state machine", () => {
   });
 
   it("opens review after a terminal burst with one PDF refresh", () => {
-    const done = { type: "done", text: "all done", issues: [], answers: { age: 52, sex: "F" },
+    const finalAnswers = { age: 52, a1_age: 2, sex: "M", name: "Kavita Pawar" };
+    const done = { type: "done", text: "all done", issues: [], answers: finalAnswers,
       score: { total: 2, items: {}, high_risk: false, actions: [] }, flags: [], warnings: [] };
-    const burst = run([{ type: "pdf_updated" }, { ...done, pdf_already_updated: true }]);
+    const accepted = run([
+      { type: "state", answers: { name: "Kavita Pawar", age: 44, a1_age: 1, b2_breast_lump: "N", b2_breast_shape: "Y" } },
+      { type: "final_transcript", speaker: "family", text: "Age 52, male", transcript_id: 4,
+        burst: true, mapped_to: "age", mapped_fields: ["age", "sex"] },
+      { type: "answer_extracted", field_id: "age", value: 52, display: "52", burst: true, derived_answers: { a1_age: 2 } },
+      { type: "answer_extracted", field_id: "sex", value: "M", display: "Male", burst: true,
+        cleared_fields: ["b2_breast_lump", "b2_breast_shape"] },
+      { type: "progress", answered: 36, total: 36, remaining: 0, percent: 100 },
+    ]);
+    expect(accepted.answers).toEqual(finalAnswers);
+    expect(accepted.messages.map((m) => m.text)).toEqual(["Age 52, male", "✓ 52", "✓ Male"]);
+    expect(accepted.messages[0]).toMatchObject({ tid: 4, burst: true, mappedTo: "age", mappedFields: ["age", "sex"] });
+    expect(accepted.pdfVersion).toBe(0);
+    const burst = run([{ type: "pdf_updated" }, { ...done, pdf_already_updated: true }], accepted);
     expect(burst.phase).toBe("review");
     expect(burst.answers).toEqual(done.answers);
     expect(burst.pdfVersion).toBe(1);

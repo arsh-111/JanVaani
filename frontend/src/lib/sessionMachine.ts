@@ -39,6 +39,8 @@ export interface Message {
   tid?: number; // transcript id (for "tap to fix speaker")
   askedField?: string | null; // ASHA utterance recognised as this CBAC question
   mappedTo?: string | null; // family utterance used as the answer to this question
+  mappedFields?: string[]; // accepted fields in a multi-answer turn, in application order
+  burst?: boolean;
   volunteered?: boolean;
   unmapped?: boolean;
   fieldLabels?: Texts; // ✓ value bubbles: which question it answered
@@ -180,6 +182,8 @@ function onEvent(s: State, ev: any): State {
           speaker: ev.speaker === "asha" || ev.speaker === "filler" ? ev.speaker : "family", text: ev.text, final: true,
           confidence: ev.confidence, lang: ev.lang ?? null, langTag: ev.lang_tag, mixed: !!ev.mixed, tid: ev.transcript_id,
           askedField: ev.asked_field ?? null, mappedTo: ev.mapped_to ?? null, volunteered: !!ev.volunteered,
+          mappedFields: Array.isArray(ev.mapped_fields) ? ev.mapped_fields : undefined,
+          burst: ev.burst === true ? true : undefined,
         }),
       };
     case "relabeled":
@@ -195,9 +199,11 @@ function onEvent(s: State, ev: any): State {
     case "answer_extracted": {
       const closes = s.reask?.field_id === ev.field_id;
       const closesManual = s.manual?.field_id === ev.field_id;
+      const answers: State["answers"] = { ...s.answers, ...ev.derived_answers, [ev.field_id]: ev.value };
+      for (const fieldId of ev.cleared_fields ?? []) delete answers[fieldId];
       return {
         ...s,
-        answers: { ...s.answers, [ev.field_id]: ev.value },
+        answers,
         reask: closes ? null : s.reask,
         manual: closesManual ? null : s.manual,
         hint: s.hint?.field_id === ev.field_id ? null : s.hint,
@@ -214,7 +220,7 @@ function onEvent(s: State, ev: any): State {
     case "answer_refined": {
       // A free-text answer cleaned by the AI a moment later ("I live in Shivapur…" -> "Shivapur"): update the value
       // and the line already shown for it, instead of adding a new one.
-      const idx = s.messages.map((m) => m.mappedTo).lastIndexOf(ev.field_id);
+      const idx = s.messages.map((m) => m.speaker === "JanVaani" ? m.mappedTo : undefined).lastIndexOf(ev.field_id);
       const tick = (v: string) => `✓ ${v || "—"}`;
       const messages = idx < 0 ? s.messages : s.messages.map((m, i) => i !== idx ? m : {
         ...m, text: tick(ev.display), confidence: ev.confidence, badge: ev.badge,

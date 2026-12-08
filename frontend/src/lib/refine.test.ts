@@ -59,4 +59,15 @@ describe("answer_refined (AI clean-up of a free-text answer)", () => {
     expect(s.answers.phc).toBeNull();
     expect(s.messages.at(-1)!.text).toBe("✓ —");
   });
+
+  it("updates the confirmation when a later family burst points to the same field", () => {
+    const text = "My name is Kavita Pawar listen, age 52, female";
+    const before = [
+      { type: "answer_extracted", field_id: "name", value: "Kavita Pawar listen", display: "Kavita Pawar listen", badge: "amber" },
+      { type: "final_transcript", speaker: "family", transcript_id: 2, text, burst: true, mapped_to: "name", mapped_fields: ["age", "sex"] },
+    ].reduce(server, initialState);
+    const after = server(before, { type: "answer_refined", field_id: "name", value: "Kavita Pawar", display: "Kavita Pawar", badge: "green" });
+    expect(after.messages.map((m) => m.text)).toEqual(["✓ Kavita Pawar", text]);
+    expect(after.messages[1].mappedFields).toEqual(["age", "sex"]);
+  });
 });
