@@ -8,3 +8,4 @@ backend/data/
 scratch*
 *.log
 projectinfo.md
+frontend/tsconfig.tsbuildinfo
