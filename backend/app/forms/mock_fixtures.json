@@ -1,5 +1,17 @@
 {
  "_note": "Synthetic demo data only. '[noisy]' simulates a low-confidence recognition.",
+ "bursts": {
+  "mr": [
+   "माझं नाव रमेश पाटील, वय ५४, पुरुष, आणि हो रोज विडी ओढतो पण दारू नाही पीत"
+  ],
+  "hi": [
+   "मेरा नाम सीमा पाटिल है, उम्र बावन साल, महिला",
+   "मेरा नाम मीना राव है, मेरी age 52 years है, महिला, mobile number 98765 43210"
+  ],
+  "en": [
+   "My name is Kavita Pawar, age 52, female, waist 88 cm"
+  ]
+ },
  "samples": {
   "name": {
    "mr": [

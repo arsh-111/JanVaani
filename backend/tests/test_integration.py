@@ -5,6 +5,8 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from app.forms import LANGS, load_form, phrase
+
 os.environ["MOCK_STT_WORD_DELAY"] = "0"
 
 
@@ -32,6 +34,19 @@ def read_until(ws, types, seen, limit=200):
         if ev["type"] in types:
             return ev
     raise AssertionError(f"never got {types}")
+
+
+def events_until_pong(ws):
+    """Collect events from the preceding WebSocket request through its synchronous completion."""
+    ws.send_json({"type": "ping"})
+    events = []
+    while (event := ws.receive_json())["type"] != "pong":
+        events.append(event)
+    return events
+
+
+def turn_event_types(events):
+    return [e["type"] for e in events if e["type"] not in {"speech_start", "partial_transcript", "speech_end"}]
 
 
 def test_health_and_form_without_keys(client):
@@ -136,18 +151,107 @@ def test_three_reasks_then_manual_entry(client):
             ev = read_until(ws, {"reask"}, seen)
             assert ev["attempt"] == i + 1
         ws.send_text(json.dumps({"type": "utterance", "text": "hello"}))
-        ev = read_until(ws, {"manual_entry"}, seen)
-        assert ev["field_id"] == "age"
+        events = events_until_pong(ws)
+        assert turn_event_types(events) == ["final_transcript", "validation_failed", "manual_entry"]
+        assert next(e for e in events if e["type"] == "manual_entry")["field_id"] == "age"
+
         ws.send_text(json.dumps({"type": "manual", "field_id": "age", "value": "47"}))
-        ev = read_until(ws, {"answer_extracted"}, seen)
-        assert ev["value"] == 47 and ev["method"] == "manual"
+        events = events_until_pong(ws)
+        assert [e["type"] for e in events] == ["answer_extracted", "progress", "pdf_updated", "question"]
+        extracted, _, _, nxt = events
+        assert extracted["field_id"] == "age" and extracted["value"] == 47 and extracted["method"] == "manual"
+        assert extracted["transcript"] == "47" and extracted["score"]["items"]["a1_age"] == 1
+        assert nxt["field_id"] == "health_insurance_scheme"
+
         # low confidence -> do not extract, ask to repeat
-        nxt = read_until(ws, {"question"}, seen)
         ws.send_text(json.dumps({"type": "utterance", "text": "[noisy] female"}))
         ev = read_until(ws, {"reask"}, seen)
         assert ev["kind"] == "low_confidence" and ev["field_id"] == nxt["field_id"]
     rec = client.get(f"/api/records/{rid}", headers=hdr).json()
     assert "manual_entry" in rec["flags"]
+    assert rec["answers"]["age"] == 47 and rec["answers"]["a1_age"] == 1
+    assert next(item for item in rec["items"] if item["field_id"] == "age")["status"] == "manual"
+
+
+def test_spoken_age_publishes_derived_score_and_localized_warning(client):
+    token = login(client)
+    hdr = {"Authorization": f"Bearer {token}"}
+    rid = client.post("/api/sessions", json={"lang": "mr"}, headers=hdr).json()["record_id"]
+    text = "माझं वय २७ वर्षे आहे"
+
+    with client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=mr&conv=mr&mode=auto") as ws:
+        read_until(ws, {"question"}, [])
+        ws.send_json({"type": "goto", "field_id": "age"})
+        assert read_until(ws, {"question"}, [])["field_id"] == "age"
+        ws.send_json({"type": "utterance", "text": text})
+        events = events_until_pong(ws)
+
+    assert turn_event_types(events) == ["final_transcript", "answer_extracted", "progress", "pdf_updated", "question"]
+    extracted = next(e for e in events if e["type"] == "answer_extracted")
+    assert extracted["field_id"] == "age" and extracted["value"] == 27 and extracted["method"] == "rule"
+    assert extracted["transcript"] == text and extracted["score"]["items"]["a1_age"] == 0
+    assert extracted["labels"] == load_form()["by_id"]["age"]["label"]
+    assert set(extracted["displays"]) == set(LANGS) and extracted["display"] == extracted["displays"]["mr"]
+    assert len(extracted["warnings"]) == 1
+    warning = extracted["warnings"][0]
+    assert warning["code"] == "outside_target" and warning["message"] == phrase("mr", "warn_age_below_30")
+
+    rec = client.get(f"/api/records/{rid}", headers=hdr).json()
+    assert rec["answers"]["age"] == 27 and rec["answers"]["a1_age"] == 0
+    age = next(item for item in rec["items"] if item["field_id"] == "age")
+    assert age["transcript"] == text and age["extracted"]["value"] == 27
+
+
+@pytest.mark.parametrize("message,method", [
+    ({"type": "utterance", "text": "male"}, "rule"),
+    ({"type": "manual", "field_id": "sex", "value": "M"}, "manual"),
+])
+def test_sex_change_clears_b2_before_publishing_score_and_progress(client, message, method):
+    from app.db import Record, get_db
+
+    token = login(client)
+    hdr = {"Authorization": f"Bearer {token}"}
+    rid = client.post("/api/sessions", json={"lang": "en"}, headers=hdr).json()["record_id"]
+    lump = "b2_breast_lump"
+    shape = "b2_breast_shape"
+
+    with client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=en&conv=en&mode=manual") as ws:
+        read_until(ws, {"awaiting"}, [])
+        ws.send_json({"type": "manual", "field_id": "sex", "value": "F"})
+        events_until_pong(ws)
+        ws.send_json({"type": "goto", "field_id": lump})
+        assert read_until(ws, {"question"}, [])["field_id"] == lump
+        ws.send_json({"type": "utterance", "text": "yes"})
+        events = events_until_pong(ws)
+        extracted = next(e for e in events if e["type"] == "answer_extracted")
+        assert extracted["score"]["symptom_yes"] == [lump]
+        progress_before = next(e for e in events if e["type"] == "progress")
+
+        ws.send_json({"type": "goto", "field_id": shape})
+        assert read_until(ws, {"question"}, [])["field_id"] == shape
+        ws.send_json({"type": "utterance", "text": "unrelated"})
+        assert turn_event_types(events_until_pong(ws)) == ["final_transcript", "validation_failed", "reask"]
+        with get_db() as db:
+            assert db.get(Record, rid).field_meta[shape]["transcript"] == "unrelated"
+
+        ws.send_json({"type": "goto", "field_id": "sex"})
+        assert read_until(ws, {"question"}, [])["field_id"] == "sex"
+        ws.send_json(message)
+        events = events_until_pong(ws)
+
+    prefix = ["final_transcript"] if method == "rule" else []
+    assert turn_event_types(events) == [*prefix, "answer_extracted", "progress", "pdf_updated", "awaiting"]
+    extracted = next(e for e in events if e["type"] == "answer_extracted")
+    assert extracted["method"] == method and extracted["value"] == "M"
+    assert extracted["score"]["symptom_yes"] == []
+    progress = next(e for e in events if e["type"] == "progress")
+    b2_count = sum(field["section"] == "B2" for field in load_form()["fields"])
+    assert progress["total"] == progress_before["total"] - b2_count
+    assert progress["answered"] == progress_before["answered"] - 1
+    with get_db() as db:
+        rec = db.get(Record, rid)
+        assert rec.answers["sex"] == "M" and lump not in rec.answers
+        assert lump not in rec.field_meta and shape not in rec.field_meta
 
 
 def test_next_command_on_optional_field_counts_as_answered(client):

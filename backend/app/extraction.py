@@ -18,6 +18,8 @@ CONF_EXACT = 0.95
 CONF_NUMBER = 0.93
 CONF_TEXT = 0.85
 CONF_WEAK = 0.72
+CONF_REJECT = 0.60
+CONF_AI = 0.90
 
 SKIP_WORDS = {normalize(w) for w in ["skip", "none", "no", "nahi", "नाही", "नहीं", "नही", "नको", "सोडा", "छोडो", "वगळा", "नाय", "nothing"]}
 

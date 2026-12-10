@@ -50,6 +50,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
         const main = spoken || m.speaker !== "JanVaani" ? m.text : m.texts?.[lang] ?? m.text;
         const translation = spoken && m.lang !== lang ? m.texts?.[lang] : undefined;
         const canFix = onRelabel && m.tid != null && (m.speaker === "asha" || m.speaker === "family");
+        const mappedFields = m.mappedFields ?? (m.burst || !m.mappedTo ? [] : [m.mappedTo]);
         return (
           <div key={m.id} data-testid={`msg-${m.speaker}`}
             className={`jw-fade max-w-[85%] border-[1.5px] px-4 py-2.5 text-[15px] leading-relaxed ${STYLE[m.speaker]}`}>
@@ -70,9 +71,13 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
             {m.speaker === "asha" && m.askedField && (
               <div className="jw-tag mt-1.5 bg-line text-ink" data-testid="asked-chip">❓ {fl(m.askedField)}</div>
             )}
-            {m.speaker === "family" && m.mappedTo && !m.unmapped && (
-              <div className="jw-tag mt-1.5 bg-ok text-ok-ink" data-testid="mapped-chip">
-                → {fl(m.mappedTo)}{m.volunteered ? ` · ${t(lang, "volunteered")}` : ""}
+            {m.speaker === "family" && !m.unmapped && mappedFields.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {mappedFields.map((fid) => (
+                  <span key={fid} className="jw-tag bg-ok text-ok-ink" data-testid="mapped-chip">
+                    → {fl(fid)}{m.volunteered || (m.burst && fid !== m.mappedTo) ? ` · ${t(lang, "volunteered")}` : ""}
+                  </span>
+                ))}
               </div>
             )}
             {m.speaker === "family" && m.unmapped && (

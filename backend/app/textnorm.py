@@ -75,7 +75,8 @@ _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 def parse_numbers(text: str) -> list[float]:
     """All numbers mentioned: digit sequences first, otherwise number words (incl. 'forty five')."""
     norm = normalize(text)
-    found = [float(m) for m in _NUM_RE.findall(norm)]
+    # Normalization strips punctuation, including the decimal point in a measurement.
+    found = [float(m) for m in _NUM_RE.findall(text.translate(DEV_DIGITS))]
     if found:
         return found
     out: list[float] = []

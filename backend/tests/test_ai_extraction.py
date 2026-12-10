@@ -6,11 +6,13 @@ import time
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from app import extraction as ex
 from app.providers.base import LLMProvider
 
-from .test_integration import client, login, read_until  # noqa: F401  (fixture re-use)
+from .test_integration import client, events_until_pong, login, read_until, turn_event_types  # noqa: F401
+from .test_manual_mode import say
 
 
 # ------------------------------------------------------------------ rules (no AI), from real transcripts
@@ -68,20 +70,23 @@ def test_verify_span_accepts_only_words_from_the_transcript():
 class FakeAI(LLMProvider):
     name = "fake"
 
-    def __init__(self, reply=None, delay=0.0):
+    def __init__(self, reply=None, delay=0.0, *, hold_reply=False):
         self.reply, self.delay, self.calls = reply, delay, []
+        self.reply_ready = asyncio.Event() if hold_reply else None
 
     async def extract(self, field, text, lang):
         return None
 
     async def extract_span(self, field, text, lang):
         self.calls.append((field["id"], text))
+        if self.reply_ready is not None:
+            await self.reply_ready.wait()
         if self.delay:
             await asyncio.sleep(self.delay)
         return self.reply
 
 
-def _interview(client, monkeypatch, ai, utterance, field="name", timeout=None):  # noqa: F811
+def _interview(client, monkeypatch, ai, utterance, field="name", timeout=None, *, following_utterance=None):  # noqa: F811
     from app import providers
     from app.config import settings as cfg
     monkeypatch.setattr(providers, "make_llm", lambda: ai)
@@ -89,38 +94,65 @@ def _interview(client, monkeypatch, ai, utterance, field="name", timeout=None): 
         monkeypatch.setattr(cfg, "ai_refine_timeout_s", timeout)
     token = login(client)
     rid = client.post("/api/sessions", json={"lang": "en"}, headers={"Authorization": f"Bearer {token}"}).json()["record_id"]
-    seen: list[dict] = []
     with client.websocket_connect(f"/ws/session/{rid}?token={token}&lang=en&conv=en&mode=auto") as ws:
-        read_until(ws, {"question"}, seen)
+        read_until(ws, {"question"}, [])
         ws.send_text(json.dumps({"type": "goto", "field_id": field}))
-        read_until(ws, {"question"}, seen)
-        ws.send_text(json.dumps({"type": "utterance", "text": utterance}))
-        first = read_until(ws, {"answer_extracted", "validation_failed", "progress"}, seen)
+        read_until(ws, {"question"}, [])
+        seen = say(ws, utterance)
+        first = next(e for e in seen if e["type"] in {"answer_extracted", "validation_failed", "progress"})
+        if following_utterance is not None:
+            following = say(ws, following_utterance)
+            assert turn_event_types(following) == ["final_transcript"]
+        if ai.reply_ready is not None:
+            ws.portal.call(ai.reply_ready.set)
         time.sleep(0.4 if timeout is None else timeout + 0.4)  # let the background clean-up finish
-        ws.send_text(json.dumps({"type": "pause"}))
-        read_until(ws, {"paused"}, seen)
+        seen.extend(events_until_pong(ws))
     from app.db import Record, get_db
+
     with get_db() as db:
         rec = db.get(Record, rid)
         return first, seen, dict(rec.answers or {}), dict(rec.field_meta or {})
 
 
 def test_messy_answer_is_shown_at_once_then_replaced_by_the_cleaned_one(client, monkeypatch):  # noqa: F811
-    ai = FakeAI({"status": "answer", "value": "Kavita Pawar"})
-    first, seen, answers, meta = _interview(client, monkeypatch, ai, "Achha ji listen, my name is Kavita Pawar okay")
-    assert first["type"] == "answer_extracted" and first["badge"] == "amber"  # no wait: rule value, needs a look
+    from app.db import ExtractedAnswer, get_db
+
+    ai = FakeAI({"status": "answer", "value": "Kavita Pawar"}, hold_reply=True)
+    text = "Achha ji listen, my name is Kavita Pawar okay"
+    first, seen, answers, meta = _interview(client, monkeypatch, ai, text, following_utterance="Okay")
+    assert turn_event_types(seen) == [
+        "final_transcript", "answer_extracted", "progress", "pdf_updated", "question",
+        "answer_refined", "progress", "pdf_updated",
+    ]
+    assert first["field_id"] == "name" and first["badge"] == "amber" and first["method"] == "rule"
+    assert first["transcript"] == text and first["value"] == "Achha Listen Kavita Pawar"
     refined = next(e for e in seen if e["type"] == "answer_refined")
+    assert refined["field_id"] == "name"
     assert refined["value"] == "Kavita Pawar" and refined["badge"] == "green" and refined["method"] == "ai"
-    assert seen.index(refined) > seen.index(first)  # the interview did not wait for the AI
+    assert refined["previous"] == first["value"] and refined["labels"] == first["labels"]
+    assert refined["displays"] == {lang: "Kavita Pawar" for lang in first["displays"]}
     assert answers["name"] == "Kavita Pawar" and meta["name"]["method"] == "ai" and meta["name"]["ai"] == "cleaned"
-    assert ai.calls == [("name", "Achha ji listen, my name is Kavita Pawar okay")]
+    assert meta["name"]["transcript"] == text
+    assert ai.calls == [("name", text)]
+    transcript_id = next(e["transcript_id"] for e in seen if e["type"] == "final_transcript")
+    with get_db() as db:
+        rows = db.scalars(select(ExtractedAnswer).where(ExtractedAnswer.transcript_id == transcript_id)
+                          .order_by(ExtractedAnswer.id)).all()
+        assert [(row.field_id, row.method, row.value) for row in rows] == [
+            ("name", "rule", first["value"]), ("name", "ai", "Kavita Pawar"),
+        ]
 
 
 def test_clean_answers_never_call_the_ai(client, monkeypatch):  # noqa: F811
     ai = FakeAI({"status": "answer", "value": "x"})
     first, seen, answers, _ = _interview(client, monkeypatch, ai, "My name is Kavita Pawar")
-    assert first["badge"] == "green" and answers["name"] == "Kavita Pawar"
-    assert ai.calls == [] and not any(e["type"] == "answer_refined" for e in seen)
+    assert turn_event_types(seen) == ["final_transcript", "answer_extracted", "progress", "pdf_updated", "question"]
+    transcript = next(e for e in seen if e["type"] == "final_transcript")
+    assert transcript["speaker"] == "family" and transcript["mapped_to"] == "name"
+    assert next(e for e in seen if e["type"] == "question")["field_id"] == "identifier"
+    assert first["field_id"] == "name" and first["badge"] == "green" and first["method"] == "rule"
+    assert first["value"] == answers["name"] == "Kavita Pawar"
+    assert ai.calls == []
 
 
 def test_an_invented_answer_is_refused(client, monkeypatch):  # noqa: F811

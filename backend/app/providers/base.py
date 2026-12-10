@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
+
+if TYPE_CHECKING:
+    from ..burst import BurstSpan
 
 # STT events passed to the session: {"kind": "partial"|"final"|"speech_start"|"speech_end"|"error", "text", "confidence"}
 STTCallback = Callable[[dict[str, Any]], Awaitable[None]]
@@ -47,6 +50,10 @@ class LLMProvider(ABC):
     async def extract_span(self, field: dict[str, Any], text: str, lang: str) -> dict[str, str] | None:
         """Free-text answers: {"status": "answer" | "dont_know" | "no_answer", "value": words copied from the
         transcript}, or None when this provider cannot do it (then the rule result is kept)."""
+        return None
+
+    async def extract_burst(self, candidate_fields: list[dict[str, Any]], text: str, lang: str) -> list[BurstSpan] | None:
+        """Return copied answer spans for the supplied fields when supported."""
         return None
 
 

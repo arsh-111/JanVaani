@@ -6,6 +6,7 @@ export interface Fixtures {
   wrong: Record<string, string[]>;
   mixed?: Record<string, string[] | string>;
   asha?: Record<string, Partial<Record<Lang, string[]>> | string>;
+  bursts?: Partial<Record<Lang, string[]>>;
   demo_script: Record<string, string[] | string>;
 }
 
@@ -20,6 +21,7 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
 }) {
   const [text, setText] = useState("");
   const [showOther, setShowOther] = useState(false);
+  const bursts = fixtures?.bursts?.[convLang] ?? [];
   const byLang = fieldId && fixtures ? fixtures.samples[fieldId] ?? {} : {};
   const samples = byLang[convLang] ?? byLang.en ?? [];
   const wrong = fieldId && fixtures ? fixtures.wrong[fieldId] ?? [] : [];
@@ -36,6 +38,19 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
           {t(lang, "autoplay")}
         </label>
       </div>
+      {bursts.length > 0 && (
+        <div className="mb-3">
+          <div className="jw-label mb-1 text-primary-dark">{t(lang, "burstDemo")}</div>
+          <div className="flex flex-col gap-2">
+            {bursts.map((sample) => (
+              <button key={sample} type="button" lang={convLang} data-testid="burst-chip" disabled={disabled}
+                onClick={() => onSay(sample)} className={`${chip} border-primary-soft py-2 text-ink`}>
+                {sample}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {ashaLines && ashaLines.length > 0 && (
         <>
           <div className="jw-label mb-1 text-primary-dark">{t(lang, "ashaSays")}</div>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { initialState, reducer, type State } from "./sessionMachine";
 import { Conversation } from "../components/Conversation";
 
@@ -73,5 +73,68 @@ describe("Conversation in listen mode", () => {
     expect(screen.getByTestId("filler")).toHaveTextContent("ठीक आहे");
     fireEvent.click(screen.getAllByTestId("speaker-toggle")[1]); // the family answer "बावन्न"
     expect(flips).toEqual([[2, "asha"]]);
+  });
+
+  it("shows one mapped chip and one confirmation for a volunteered answer", () => {
+    const waiting = run([
+      { type: "mode", mode: "manual" }, { type: "awaiting", remaining: [] },
+      { type: "final_transcript", transcript_id: 1, text: "मी स्त्री आहे", speaker: "family", mapped_to: "sex", volunteered: true },
+      { type: "answer_extracted", field_id: "sex", value: "F", display: "Female", confidence: 0.96, badge: "green" },
+      { type: "progress", answered: 7, total: 42, remaining: 35, percent: 17 },
+      { type: "pdf_updated" }, { type: "awaiting", remaining: [] },
+    ]);
+    expect(waiting.messages).toMatchObject([
+      { speaker: "family", mappedTo: "sex", volunteered: true },
+      { speaker: "JanVaani", text: "✓ Female", mappedTo: "sex" },
+    ]);
+    expect(waiting.answers).toEqual({ sex: "F" });
+    expect(waiting.question).toBeNull();
+    expect(waiting.awaiting).toBeTruthy();
+    expect(waiting.pdfVersion).toBe(1);
+    render(<Conversation messages={waiting.messages} partial={null} lang="en" fieldLabels={{ sex: { en: "Sex" } }} />);
+    expect(screen.getAllByTestId("mapped-chip")).toHaveLength(1);
+    expect(screen.getByTestId("mapped-chip")).toHaveTextContent("→ Sex");
+  });
+
+  it("shows only accepted burst fields in one family bubble and localizes them as the screen language changes", () => {
+    const messages = run([
+      { type: "final_transcript", transcript_id: 8, text: "Age 140, female, waist 88 cm", speaker: "family",
+        burst: true, mapped_to: "age", mapped_fields: ["sex", "a4_waist"] },
+      { type: "answer_extracted", field_id: "sex", value: "F", display: "Female", burst: true },
+      { type: "answer_extracted", field_id: "a4_waist", value: 88, display: "88 cm", burst: true },
+    ]).messages;
+    const fieldLabels = {
+      age: { en: "Age", mr: "वय", hi: "उम्र" },
+      sex: { en: "Sex", mr: "लिंग", hi: "लिंग" },
+      a4_waist: { en: "Waist", mr: "कंबर", hi: "कमर" },
+    };
+    const onRelabel = vi.fn();
+    const { rerender } = render(<Conversation messages={messages} partial={null} lang="en" fieldLabels={fieldLabels} onRelabel={onRelabel} />);
+    const family = screen.getByTestId("msg-family");
+    const chips = () => within(family).getAllByTestId("mapped-chip").map((chip) => chip.textContent);
+    expect(family).toHaveTextContent("Age 140, female, waist 88 cm");
+    expect(chips()).toEqual(["→ Sex · volunteered", "→ Waist · volunteered"]);
+    expect(screen.getAllByTestId("msg-JanVaani").map((m) => m.textContent)).toEqual([
+      "JanVaani✓ Female", "JanVaani✓ 88 cm",
+    ]);
+    fireEvent.click(within(family).getByTestId("speaker-toggle"));
+    expect(onRelabel).toHaveBeenCalledExactlyOnceWith(8, "asha");
+
+    rerender(<Conversation messages={messages} partial={null} lang="mr" fieldLabels={fieldLabels} onRelabel={onRelabel} />);
+    expect(chips()[0]).toContain("→ लिंग");
+    expect(chips()[1]).toContain("→ कंबर");
+    rerender(<Conversation messages={messages} partial={null} lang="hi" fieldLabels={fieldLabels} onRelabel={onRelabel} />);
+    expect(chips()[1]).toContain("→ कमर");
+  });
+
+  it("renders no success chip when a burst attempted a pointer and accepted nothing", () => {
+    const { messages } = run([
+      { type: "final_transcript", transcript_id: 9, text: "age 52, female", speaker: "family", burst: true,
+        mapped_to: "age", mapped_fields: [] },
+    ]);
+    expect(messages[0]).toMatchObject({ burst: true, mappedTo: "age", mappedFields: [] });
+    render(<Conversation messages={messages} partial={null} lang="en" fieldLabels={{ age: { en: "Age" } }} />);
+    expect(screen.getByTestId("msg-family")).toHaveTextContent("age 52, female");
+    expect(screen.queryByTestId("mapped-chip")).not.toBeInTheDocument();
   });
 });

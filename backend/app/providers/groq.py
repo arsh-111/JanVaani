@@ -1,10 +1,8 @@
 """Small, fast AI extractor on Groq (OpenAI-compatible chat API, default model openai/gpt-oss-20b).
 
-It never hears audio and never speaks: it receives one question plus the transcript Sarvam produced and returns
-only the answer, copied from the transcript. The server then checks that the words really are in the transcript
-(extraction.verify_span), so a made-up answer is refused. Used only when the rules' result still looks like a
-sentence; everything else stays rule-based. Any failure (no key, timeout, rate limit, bad JSON) returns None and the
-rule result is kept, marked for the ASHA to check.
+The adapter receives question metadata and speech transcripts. Single-field extraction can use the model for
+uncertain answers. Burst extraction requests copied spans for unresolved fields, which the session verifies against
+each field's evidence. Errors leave the rules in charge.
 """
 from __future__ import annotations
 
@@ -14,8 +12,9 @@ import time
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
+from ..burst import BurstSpan
 from .base import LLMProvider
 from .llm import SYSTEM as VALUE_SYSTEM, LLMAnswer, value_schema
 
@@ -31,6 +30,12 @@ SPAN_SYSTEM = (
     "(my name is, माझं नाव, मेरा नाम, I live in, we go to, आहे, है) and without case endings "
     "(शिवापूरला -> शिवापूर). If corrected, the last version. dont_know: the speaker does not know. "
     "no_answer: no answer in the transcript (small talk, a question). Never translate or guess."
+)
+
+BURST_SYSTEM = (
+    'Return {"items":[{"field_id":"...","text":"..."}]}. For each listed question, copy just the answer words '
+    "from the assertion that answers that question, using the original spelling and script. Omit fields with no clear "
+    "answer and include each field at most once. Never translate, guess, or copy words from another field's assertion."
 )
 
 # Few-shot examples (short: they keep the model on the exact-copy rule at little cost).
@@ -62,6 +67,17 @@ _KIND_TEXT = {"person_name": "person name", "facility": "health facility name", 
               "address": "address"}
 
 
+class BurstItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    field_id: str
+    text: str
+
+
+class BurstResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    items: list[BurstItem]
+
+
 def field_kind(field: dict[str, Any]) -> str:
     """What the answer is, for the prompt: from the form's declared kind, else the field's own label."""
     return _KIND_TEXT.get(field.get("kind", ""), field["label"]["en"])
@@ -76,16 +92,22 @@ class GroqLLM(LLMProvider):
                                         timeout=httpx.Timeout(timeout_s, connect=3.0))
         self._schema_ok = True  # strict JSON schema; falls back to plain JSON mode if the model rejects it
 
-    async def _chat(self, messages: list[dict[str, str]], schema: dict[str, Any], name: str) -> str:
+    async def _chat(self, messages: list[dict[str, str]], schema: dict[str, Any], name: str, *,
+                    strict_only: bool = False) -> str | None:
+        using_schema = self._schema_ok
+        if strict_only and not using_schema:
+            return None
         body: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0, "max_completion_tokens": 400}
         if self.model.startswith("openai/gpt-oss"):
             body.update(reasoning_effort="low", include_reasoning=False)
         body["response_format"] = ({"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}}
-                                   if self._schema_ok else {"type": "json_object"})
+                                   if using_schema else {"type": "json_object"})
         t0 = time.perf_counter()
         r = await self.client.post("/chat/completions", json=body)
-        if r.status_code == 400 and self._schema_ok and "response_format" in r.text:
+        if r.status_code == 400 and using_schema and "response_format" in r.text:
             self._schema_ok = False  # this model has no strict schemas: plain JSON mode, still validated below
+            if strict_only:
+                return None
             return await self._chat(messages, schema, name)
         r.raise_for_status()
         log.info("groq %s %.0f ms", self.model, (time.perf_counter() - t0) * 1000)
@@ -99,7 +121,8 @@ class GroqLLM(LLMProvider):
                          {"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)}]
         messages.append({"role": "user", "content": _ask(field_kind(field), text, field["prompts"]["en"])})
         try:
-            ans = SpanAnswer.model_validate_json(await self._chat(messages, SPAN_SCHEMA, "answer_span"))
+            raw = await self._chat(messages, SPAN_SCHEMA, "answer_span")
+            ans = SpanAnswer.model_validate_json(raw or "")
         except (httpx.HTTPError, ValidationError, KeyError, ValueError) as e:
             code = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else ""
             log.warning("groq span extraction failed: %s %s%s", type(e).__name__, code,
@@ -108,6 +131,29 @@ class GroqLLM(LLMProvider):
         if ans.status not in ("answer", "dont_know", "no_answer"):
             return None
         return {"status": ans.status, "value": ans.value.strip()}
+
+    async def extract_burst(self, candidate_fields: list[dict[str, Any]], text: str, lang: str) -> list[BurstSpan] | None:
+        if not candidate_fields:
+            return None
+        field_ids = [field["id"] for field in candidate_fields]
+        item = {"type": "object", "properties": {"field_id": {"type": "string", "enum": field_ids},
+                                                  "text": {"type": "string"}},
+                "required": ["field_id", "text"], "additionalProperties": False}
+        schema = {"type": "object", "properties": {"items": {"type": "array", "items": item}},
+                  "required": ["items"], "additionalProperties": False}
+        questions = [{"field_id": field["id"], "question": field["prompts"]["en"]} for field in candidate_fields]
+        prompt = json.dumps({"questions": questions, "spoken_language": lang, "answer_transcript": text}, ensure_ascii=False)
+        try:
+            raw = await self._chat([{"role": "system", "content": BURST_SYSTEM}, {"role": "user", "content": prompt}],
+                                   schema, "burst_spans", strict_only=True)
+            if raw is None:
+                return None
+            reply = BurstResponse.model_validate_json(raw)
+        except (httpx.HTTPError, ValueError, LookupError, TypeError) as exc:
+            code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else ""
+            log.warning("groq burst extraction failed: %s %s", type(exc).__name__, code)
+            return None
+        return [BurstSpan(item.field_id, item.text) for item in reply.items if item.field_id in field_ids]
 
     async def extract(self, field: dict[str, Any], text: str, lang: str) -> dict[str, Any] | None:
         """Same contract as the Anthropic adapter: a typed value for one field when the rules found nothing."""
@@ -120,7 +166,7 @@ class GroqLLM(LLMProvider):
         try:
             raw = await self._chat([{"role": "system", "content": VALUE_SYSTEM + " Reply with JSON."},
                                     {"role": "user", "content": prompt}], schema, "field_value")
-            ans = LLMAnswer.model_validate_json(raw)
+            ans = LLMAnswer.model_validate_json(raw or "")
         except (httpx.HTTPError, ValidationError, KeyError, ValueError) as e:
             log.warning("groq extraction failed: %s", type(e).__name__)
             return None

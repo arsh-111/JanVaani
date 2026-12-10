@@ -17,12 +17,29 @@ describe("session state machine", () => {
     expect(s.mock).toBe(true);
   });
 
-  it("partial transcript is grey, final becomes a solid message", () => {
-    const s1 = run([{ type: "session", stt: {} }, q("name"), { type: "partial_transcript", text: "माझं नाव" }]);
-    expect(s1.partial).toBe("माझं नाव");
-    const s2 = run([{ type: "final_transcript", text: "माझं नाव सुनीता", speaker: "family", confidence: 0.95 }], s1);
-    expect(s2.partial).toBeNull();
-    expect(s2.messages.at(-1)).toMatchObject({ speaker: "family", text: "माझं नाव सुनीता", final: true });
+  it("shows one clean name transcript and confirmation before advancing", () => {
+    const start = run([{ type: "session", stt: {} }, q("name"), { type: "partial_transcript", text: "My name is" }]);
+    expect(start.partial).toBe("My name is");
+    const accepted = run([
+      { type: "final_transcript", transcript_id: 1, text: "My name is Kavita Pawar", speaker: "family", mapped_to: "name", confidence: 0.96 },
+      { type: "answer_extracted", field_id: "name", value: "Kavita Pawar", display: "Kavita Pawar", confidence: 0.95, badge: "green" },
+    ], start);
+    expect(accepted.partial).toBeNull();
+    expect(accepted.answers).toEqual({ name: "Kavita Pawar" });
+    expect(accepted.question?.field_id).toBe("name");
+    expect(accepted.pdfVersion).toBe(0);
+    const advanced = run([
+      { type: "progress", answered: 7, total: 36, remaining: 29, percent: 19 },
+      { type: "pdf_updated" }, q("identifier"),
+    ], accepted);
+    expect(advanced.messages.slice(start.messages.length)).toMatchObject([
+      { speaker: "family", text: "My name is Kavita Pawar", mappedTo: "name", final: true },
+      { speaker: "JanVaani", text: "✓ Kavita Pawar", mappedTo: "name", badge: "green" },
+      { speaker: "JanVaani", text: "Q identifier" },
+    ]);
+    expect(advanced.progress?.answered).toBe(7);
+    expect(advanced.pdfVersion).toBe(1);
+    expect(advanced.question?.field_id).toBe("identifier");
   });
 
   it("validation failure opens re-ask dialog; valid answer for that field closes it", () => {
@@ -57,10 +74,54 @@ describe("session state machine", () => {
     expect(s.manual).toBeNull();
   });
 
+  it("confirms one typed answer, closes manual entry and moves to the next question", () => {
+    const start = run([q("age"), { type: "manual_entry", field_id: "age", text: "type it", question: q("age") }]);
+    const accepted = run([
+      { type: "answer_extracted", field_id: "age", value: 47, display: "47", confidence: 1, badge: "green", method: "manual" },
+    ], start);
+    expect(accepted.manual).toBeNull();
+    expect(accepted.phase).toBe("listening");
+    expect(accepted.answers).toEqual({ age: 47 });
+    const advanced = run([
+      { type: "progress", answered: 7, total: 36, remaining: 29, percent: 19 },
+      { type: "pdf_updated" }, q("health_insurance_scheme"),
+    ], accepted);
+    expect(advanced.messages.slice(start.messages.length)).toMatchObject([
+      { speaker: "JanVaani", text: "✓ 47", mappedTo: "age" },
+      { speaker: "JanVaani", text: "Q health_insurance_scheme" },
+    ]);
+    expect(advanced.question?.field_id).toBe("health_insurance_scheme");
+    expect(advanced.pdfVersion).toBe(1);
+  });
+
   it("progress and pdf version update", () => {
     const s = run([{ type: "progress", answered: 12, total: 38, remaining: 26, percent: 32 }, { type: "pdf_updated" }]);
     expect(s.progress).toEqual({ answered: 12, total: 38, remaining: 26, percent: 32 });
     expect(s.pdfVersion).toBe(1);
+  });
+
+  it("opens review after a terminal burst with one PDF refresh", () => {
+    const finalAnswers = { age: 52, a1_age: 2, sex: "M", name: "Kavita Pawar" };
+    const done = { type: "done", text: "all done", issues: [], answers: finalAnswers,
+      score: { total: 2, items: {}, high_risk: false, actions: [] }, flags: [], warnings: [] };
+    const accepted = run([
+      { type: "state", answers: { name: "Kavita Pawar", age: 44, a1_age: 1, b2_breast_lump: "N", b2_breast_shape: "Y" } },
+      { type: "final_transcript", speaker: "family", text: "Age 52, male", transcript_id: 4,
+        burst: true, mapped_to: "age", mapped_fields: ["age", "sex"] },
+      { type: "answer_extracted", field_id: "age", value: 52, display: "52", burst: true, derived_answers: { a1_age: 2 } },
+      { type: "answer_extracted", field_id: "sex", value: "M", display: "Male", burst: true,
+        cleared_fields: ["b2_breast_lump", "b2_breast_shape"] },
+      { type: "progress", answered: 36, total: 36, remaining: 0, percent: 100 },
+    ]);
+    expect(accepted.answers).toEqual(finalAnswers);
+    expect(accepted.messages.map((m) => m.text)).toEqual(["Age 52, male", "✓ 52", "✓ Male"]);
+    expect(accepted.messages[0]).toMatchObject({ tid: 4, burst: true, mappedTo: "age", mappedFields: ["age", "sex"] });
+    expect(accepted.pdfVersion).toBe(0);
+    const burst = run([{ type: "pdf_updated" }, { ...done, pdf_already_updated: true }], accepted);
+    expect(burst.phase).toBe("review");
+    expect(burst.answers).toEqual(done.answers);
+    expect(burst.pdfVersion).toBe(1);
+    expect(run([done]).pdfVersion).toBe(1);
   });
 
   it("noise and stt fallback banners", () => {

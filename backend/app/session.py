@@ -23,29 +23,27 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-from . import extraction, scoring
+from . import burst, extraction, scoring
 from .db import ExtractedAnswer, Record, Transcript, User, audit, get_db
 from .dialogue import classify, split_turns, topic_scores
+from .extraction import CONF_AI, CONF_REJECT
 from .langdetect import detect, label as lang_label
 from .forms.groups import current_member, resolve_member
-from .forms import (COMPUTED, LANGS, applicable_fields, applies, apply_rules, askable, fields, load_form, phrase,
+from .forms import (COMPUTED, DONE_STATUSES, LANGS, applicable_fields, applies, apply_rules, askable, fields, load_form, phrase,
                     prefill_values)
 from .config import settings
 from .providers.base import LLMProvider, STTProvider
 from .providers.mock import MockLLM
 from .textnorm import normalize
-from .validation import ValidationIssue, validate_field, validate_record, warnings_for
+from .validation import ValidationIssue, apply_field_effects, validate_field, validate_record, warnings_for
 
 log = logging.getLogger("JanVaani.session")
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 MAX_REASKS = 3  # per field, then manual entry
 MAX_CLARIFY = 2  # per field, then needs review
-CONF_REJECT = 0.60  # below: do not extract, ask to repeat
 CONF_GREEN = 0.80
-CONF_AI = 0.90  # an answer the AI copied from the transcript and the server verified
 QUESTION_MATCH = 0.72  # fuzzy ratio for "the ASHA just asked question X"
-DONE_STATUSES = {"ok", "manual", "prefilled", "skipped", "edited", "reviewed"}
 SWITCH_AFTER = 2  # auto mode: switch conversation language after 2 consecutive family utterances in a new language
 STRONG_SWITCH = 3  # ...or at once if a single utterance has >= 3 marker words of that language
 CONV_MODES = ("auto", *LANGS)
@@ -109,6 +107,7 @@ class InterviewSession:
         self.flags: list[str] = []
         self.pointer: str | None = None
         self.phase = "asking"
+        self._turn_revision = 0  # Invalidates pending burst results when interview controls move on.
         self.low_conf_streak = 0
         self.last_transcript_id: int | None = None
         self._bg: set[asyncio.Task] = set()  # background AI clean-ups (kept referenced until done)
@@ -125,6 +124,7 @@ class InterviewSession:
     async def pause(self) -> None:
         """Stop pressed: freeze at once. Speech still arriving from the provider is ignored and no new question is
         asked; answers already saved stay. Not persisted: a new connection starts unpaused."""
+        self._turn_revision += 1
         self.paused = True
         await self._emit_raw({"type": "paused"})
 
@@ -162,15 +162,7 @@ class InterviewSession:
             rec = db.get(Record, self.record_id)
             if rec.locked:
                 return
-            rec.answers = dict(self.answers)
-            rec.field_meta = {k: dict(v) for k, v in self.meta.items()}
-            rec.flags = list(self.flags)
-            rec.state = {"pointer": self.pointer, "phase": self.phase, "conv_mode": self.conv_mode, "mode": self.mode}
-            rec.language = self.lang
-            if self.phase == "review":
-                rec.status = "review"
-            elif rec.status == "review":  # resumed after Stop / review: in progress again
-                rec.status = "in_progress"
+            self._write_record(rec, self.answers, self.meta, self.flags)
             db.commit()
 
     def for_member(self, fid: str | None) -> str | None:
@@ -181,6 +173,17 @@ class InterviewSession:
         member = current_member(form, self.pointer, lambda x: self.m(x)["status"] in DONE_STATUSES,
                                 lambda f: applies(f, self.answers))
         return resolve_member(form, fid, member)
+
+    def _write_record(self, rec: Record, answers: burst.Answers, meta: burst.FieldMeta, flags: list[str]) -> None:
+        rec.answers = dict(answers)
+        rec.field_meta = {fid: dict(item) for fid, item in meta.items()}
+        rec.flags = list(flags)
+        rec.state = {"pointer": self.pointer, "phase": self.phase, "conv_mode": self.conv_mode, "mode": self.mode}
+        rec.language = self.lang
+        if self.phase == "review":
+            rec.status = "review"
+        elif rec.status == "review":  # resumed after Stop / review: in progress again
+            rec.status = "in_progress"
 
     def m(self, fid: str) -> dict[str, Any]:
         return self.meta.setdefault(fid, {"status": "pending", "attempts": 0, "clarifications": 0})
@@ -359,18 +362,20 @@ class InterviewSession:
         f = load_form()["by_id"].get(fid)
         if not f or not askable(f) or not applies(f, self.answers):
             return
+        self._turn_revision += 1
         self.pointer = fid
         self.phase = "asking"
         self.save()
         await self.emit(self.question_event(fid, source=source))
 
-    async def advance(self) -> None:
+    async def advance(self, *, pdf_already_updated: bool = False) -> None:
+        self._turn_revision += 1
         if self.mode == "manual":  # the ASHA decides what to ask next; JanVaani only suggests
             self.pointer = None
             self.phase = "asking"
             self.save()
             if self.next_field() is None:
-                await self.finish()
+                await self.finish(pdf_already_updated=pdf_already_updated)
             else:
                 await self.emit(self.awaiting_event())
             return
@@ -380,7 +385,7 @@ class InterviewSession:
         if self.pointer:
             await self.emit(self.ask_event(self.pointer))
         else:
-            await self.finish()
+            await self.finish(pdf_already_updated=pdf_already_updated)
 
     # ------------------------------------------------------------ STT events
     async def on_stt(self, ev: dict[str, Any]) -> None:
@@ -421,6 +426,8 @@ class InterviewSession:
             return
         # one STT segment may hold the ASHA's question AND the family's answer: handle turn by turn
         for turn in split_turns(text):
+            if self.paused or self.phase in ("review", "submitted"):
+                break
             await self._turn(turn, confidence, provider, stt_lang)
 
     def _store_transcript(self, text: str, confidence: float, speaker: str, provider: str, field_id: str | None) -> int:
@@ -433,10 +440,13 @@ class InterviewSession:
             return t.id
 
     async def _command(self, text: str, confidence: float, provider: str) -> None:
+        advance_requested = is_command(text, "next")
+        if advance_requested:
+            self._turn_revision += 1
         tid = self._store_transcript(text, confidence, "asha", provider, self.pointer)
         await self.emit({"type": "final_transcript", "transcript_id": tid, "text": text, "speaker": "asha",
                          "confidence": round(confidence, 2), "field_id": self.pointer, "reason": "command"})
-        if is_command(text, "next"):
+        if advance_requested:
             if self.pointer:  # optional fields are simply skipped; required ones come back at the end
                 optional = not load_form()["by_id"][self.pointer].get("required")
                 self.m(self.pointer)["status"] = "skipped" if optional else "skipped_by_worker"
@@ -456,14 +466,26 @@ class InterviewSession:
             asked = None
         target = None
         volunteered = False
-        if speaker == "family" and not self.pointer:
+        plan = (burst.plan_burst(text, pointer=self.pointer, answers=self.answers, meta=self.meta)
+                if speaker == "family" else None)
+        result = None
+        mapped_fields: list[str] = []
+        if plan is not None:
+            result = await self._resolve_burst(plan, text, confidence)
+            if result is None:
+                return
+            mapped_fields = [item.field_id for item in result.accepted]
+            target = plan.pointer if result.pointer_outcome.kind != "untouched" else next(iter(mapped_fields), None)
+            volunteered = target is not None and target != plan.pointer
+        elif speaker == "family" and not self.pointer:
             topic = cls.get("topic")
-            if topic and applies(form[topic], self.answers) and form[topic]["section"] != "general"                     and extraction.extract(topic, text).status == "none":
+            if (topic and applies(form[topic], self.answers) and form[topic]["section"] != "general"
+                    and extraction.extract(topic, text).status == "none"):
                 # Names a CBAC topic but answers nothing, with no question open: that is the ASHA asking and STT
                 # lost the question form ("दारू पिता का?" heard as "दारू पिटका."). Treat it as her question.
                 speaker, asked = "asha", topic
                 cls = {**cls, "reason": "names a topic but answers nothing -> question"}
-        if speaker == "family":
+        if plan is None and speaker == "family":
             target = self.pointer
             vf = cls.get("field_id")
             if not target and vf and applies(form[vf], self.answers) and self.m(vf)["status"] not in DONE_STATUSES:
@@ -472,11 +494,15 @@ class InterviewSession:
         det = detect(text)
         if not det["lang"] and stt_lang:  # e.g. Sarvam auto-detect returned "hi-IN"
             det = {**det, "lang": stt_lang[:2], "languages": [stt_lang[:2]]}
-        await self.emit({"type": "final_transcript", "transcript_id": tid, "text": text, "speaker": speaker,
-                         "confidence": round(confidence, 2), "field_id": asked or target, "reason": cls["reason"],
-                         "asked_field": asked, "mapped_to": target, "volunteered": volunteered,
-                         "lang": det["lang"], "languages": det["languages"], "mixed": det["mixed"],
-                         "lang_tag": lang_label(det)})
+        event = {"type": "final_transcript", "transcript_id": tid, "text": text, "speaker": speaker,
+                 "confidence": round(confidence, 2), "field_id": asked or target, "reason": cls["reason"],
+                 "asked_field": asked, "mapped_to": target, "volunteered": volunteered,
+                 "lang": det["lang"], "languages": det["languages"], "mixed": det["mixed"], "lang_tag": lang_label(det)}
+        if result is not None:
+            if not self._commit_burst(result, tid, confidence=confidence):
+                return
+            event.update(burst=True, mapped_fields=mapped_fields)
+        await self.emit(event)
         if speaker == "asha":
             if asked:
                 if asked != self.pointer or self.mode == "manual":
@@ -490,7 +516,11 @@ class InterviewSession:
         if speaker == "filler":
             return
         await self.observe_language(det)
-        if target:
+        if plan is not None and result is not None:
+            if confidence >= CONF_REJECT:
+                self.low_conf_streak = 0
+            await self._publish_burst(result, tid, plan.pointer)
+        elif target:
             await self.answer(target, text, confidence)
         else:
             await self.emit({"type": "unmapped", "transcript_id": tid, "text": text})
@@ -518,6 +548,7 @@ class InterviewSession:
     async def set_interview_mode(self, mode: str) -> None:
         if mode not in INTERVIEW_MODES or mode == self.mode:
             return
+        self._turn_revision += 1
         self.mode = mode
         self.save()
         await self.emit({"type": "mode", "mode": mode})
@@ -534,17 +565,116 @@ class InterviewSession:
             await self.emit(self.awaiting_event())
 
     # ------------------------------------------------------------ answering
+    async def _resolve_burst(self, plan: burst.BurstPlan, text: str, confidence: float) -> burst.BurstResult | None:
+        spans = None
+        if (confidence >= CONF_REJECT and plan.unresolved
+                and type(self.llm).extract_burst is not LLMProvider.extract_burst):
+            revision, phase = self._turn_revision, self.phase
+            form = load_form()["by_id"]
+            candidates = [form[fid] for fid in plan.unresolved]
+            try:
+                spans = await asyncio.wait_for(self.llm.extract_burst(candidates, text, self.lang),
+                                               timeout=settings.ai_refine_timeout_s)
+            except Exception as exc:
+                log.warning("Burst extraction failed: %s", type(exc).__name__)
+            if (self.paused or self._turn_revision != revision or self.phase != phase or self.pointer != plan.pointer):
+                return None
+        # A worker can edit answers while the provider waits. Validate against the live record.
+        return burst.resolve_burst(plan, answers=self.answers, meta=self.meta, confidence=confidence, spans=spans or [])
+
+    def _commit_burst(self, result: burst.BurstResult, transcript_id: int, *, confidence: float) -> bool:
+        outcome = result.pointer_outcome
+        if not result.accepted and outcome.kind == "untouched":
+            return True
+        pointer = self.pointer
+        answers = dict(self.answers)
+        meta = {fid: dict(item) for fid, item in self.meta.items()}
+        flags = list(self.flags)
+        rows = []
+        for item in result.accepted:
+            fid = item.field_id
+            answers[fid] = item.value
+            details = meta.setdefault(fid, {"attempts": 0, "clarifications": 0})
+            details.update(status="ok", value=item.value, method=item.method, confidence=round(item.confidence, 2),
+                           transcript=item.clause.text, volunteered=fid != pointer)
+            rows.append(ExtractedAnswer(record_id=self.record_id, transcript_id=transcript_id, field_id=fid,
+                                        value=item.value, confidence=item.confidence, method=item.method, status="ok"))
+        answers.update(result.derived_answers)
+        for fid in result.cleared_fields:
+            answers.pop(fid, None)
+            meta.pop(fid, None)
+
+        if pointer and outcome.clause is not None and outcome.kind != "accepted":
+            details = meta.setdefault(pointer, {"status": "pending", "attempts": 0, "clarifications": 0})
+            details["transcript"] = outcome.clause.text
+            if outcome.invalid_value is not None:
+                details["last_invalid"] = outcome.invalid_value
+            if outcome.kind == "skipped":
+                if load_form()["by_id"][pointer].get("required"):
+                    details["status"] = "needs_review"
+                    if "needs_review" not in flags:
+                        flags.append("needs_review")
+                    rows.append(ExtractedAnswer(record_id=self.record_id, transcript_id=transcript_id, field_id=pointer,
+                                                value=None, confidence=confidence, method="rule", status="dont_know"))
+                else:
+                    answers[pointer] = None
+                    details.update(status="skipped", value=None, confidence=round(confidence, 2), method="rule")
+
+        # The review and PDF endpoints read the record in a separate database session.
+        with get_db() as db:
+            rec = db.get(Record, self.record_id)
+            if rec is None or rec.locked:
+                return False
+            self._write_record(rec, answers, meta, flags)
+            db.add_all(rows)
+            db.commit()
+        self.answers, self.meta, self.flags = answers, meta, flags
+        return True
+
+    async def _publish_burst(self, result: burst.BurstResult, transcript_id: int, pointer: str | None) -> None:
+        outcome = result.pointer_outcome
+        skipped = outcome.kind == "skipped"
+        pdf_updated = bool(result.accepted) or (skipped and pointer is not None and self.m(pointer)["status"] == "skipped")
+        for item in result.accepted:
+            event = self._extracted_event(item.field_id, item.value, item.confidence, item.method, item.clause.text,
+                                          score=result.score)
+            event.update(burst=True, transcript_id=transcript_id, volunteered=item.field_id != pointer)
+            if item.field_id == "age" and result.derived_answers:
+                event["derived_answers"] = result.derived_answers
+            if item.field_id == "sex" and result.cleared_fields:
+                event["cleared_fields"] = list(result.cleared_fields)
+            await self.emit(event)
+
+        if result.accepted or skipped:
+            await self.emit(self.progress())
+        if pdf_updated:
+            await self.emit({"type": "pdf_updated"})
+
+        if self.paused or self.phase in ("review", "submitted") or self.pointer != pointer:
+            return
+        if pointer and outcome.kind == "low_confidence":
+            await self._reask_low_confidence(pointer)
+        elif pointer and outcome.kind == "reask" and outcome.issue is not None:
+            await self.reask(pointer, outcome.issue.code, outcome.issue)
+        elif pointer and outcome.kind == "clarify":
+            await self.clarify(pointer, list(outcome.candidates), pdf_already_updated=pdf_updated)
+        elif result.accepted or skipped:
+            await self.advance(pdf_already_updated=pdf_updated)
+
+    async def _reask_low_confidence(self, fid: str) -> None:
+        self.low_conf_streak += 1
+        if self.low_conf_streak >= 2:
+            self.flag("noisy")
+            await self.emit({"type": "noise", "text": phrase(self.lang, "noisy")})
+        await self.reask(fid, "low_confidence", ValidationIssue(field_id=fid, code="invalid",
+                                                                 message="Low recognition confidence"))
+
     async def answer(self, fid: str, text: str, confidence: float) -> None:
         f = load_form()["by_id"][fid]
         meta = self.m(fid)
         meta["transcript"] = text
         if confidence < CONF_REJECT:
-            self.low_conf_streak += 1
-            if self.low_conf_streak >= 2:
-                self.flag("noisy")
-                await self.emit({"type": "noise", "text": phrase(self.lang, "noisy")})
-            await self.reask(fid, "low_confidence", ValidationIssue(field_id=fid, code="invalid",
-                                                                     message="Low recognition confidence"))
+            await self._reask_low_confidence(fid)
             return
         self.low_conf_streak = 0
 
@@ -634,11 +764,8 @@ class InterviewSession:
         self.answers[fid] = value
         self._record_extraction(fid, value, conf, "ai", "ok" if value is not None else "dont_know", tid)
         self.save()
-        await self.emit({"type": "answer_refined", "field_id": fid, "value": value, "labels": dict(f["label"]),
-                         "display": display_value(f, value, self.lang),
-                         "displays": {lang: display_value(f, value, lang) for lang in LANGS},
-                         "confidence": round(conf, 2), "badge": "green" if conf >= CONF_GREEN else "amber",
-                         "method": "ai", "previous": rule_value})
+        await self.emit({"type": "answer_refined", **self._answer_event_fields(f, value, conf, "ai"),
+                         "previous": rule_value})
         await self.emit(self.progress())
         await self.emit({"type": "pdf_updated"})
 
@@ -649,17 +776,24 @@ class InterviewSession:
                                    method=method, status=status, transcript_id=tid or self.last_transcript_id))
             db.commit()
 
-    async def _accepted(self, fid: str, value: Any, conf: float, method: str, text: str) -> None:
+    def _answer_event_fields(self, f: dict[str, Any], value: Any, conf: float, method: str) -> dict[str, Any]:
+        return {"field_id": f["id"], "value": value, "labels": dict(f["label"]),
+                "display": display_value(f, value, self.lang),
+                "displays": {lang: display_value(f, value, lang) for lang in LANGS}, "confidence": round(conf, 2),
+                "badge": "green" if conf >= CONF_GREEN else "amber", "method": method}
+
+    def _extracted_event(self, fid: str, value: Any, conf: float, method: str, text: str, *,
+                         score: dict[str, Any] | None = None) -> dict[str, Any]:
         f = load_form()["by_id"][fid]
-        apply_rules(self.answers, self.meta)  # derived scores + drop answers whose condition no longer holds
         warns = [{**w.model_dump(), "message": phrase(self.lang, w.phrase) if w.phrase else w.message}
                  for w in warnings_for(self.answers) if w.field_id == fid]
-        await self.emit({"type": "answer_extracted", "field_id": fid, "value": value, "labels": dict(f["label"]),
-                         "volunteered": bool(self.meta.get(fid, {}).get("volunteered")),
-                         "display": display_value(f, value, self.lang),
-                         "displays": {lang: display_value(f, value, lang) for lang in LANGS}, "confidence": round(conf, 2),
-                         "badge": "green" if conf >= CONF_GREEN else "amber", "method": method,
-                         "transcript": text, "warnings": warns, "score": scoring.compute(self.answers)})
+        return {"type": "answer_extracted", **self._answer_event_fields(f, value, conf, method),
+                "volunteered": bool(self.meta.get(fid, {}).get("volunteered")),
+                "transcript": text, "warnings": warns, "score": scoring.compute(self.answers) if score is None else score}
+
+    async def _accepted(self, fid: str, value: Any, conf: float, method: str, text: str) -> None:
+        apply_field_effects(fid, self.answers, self.meta)  # derived scores + drop answers whose condition no longer holds
+        await self.emit(self._extracted_event(fid, value, conf, method, text))
         await self.emit(self.progress())
         await self.emit({"type": "pdf_updated"})
         await self.advance()
@@ -685,7 +819,7 @@ class InterviewSession:
                          "attempt": meta["attempts"], "max_attempts": MAX_REASKS,
                          "options": self.question_event(fid)["options"]})
 
-    async def clarify(self, fid: str, candidates: list[Any]) -> None:
+    async def clarify(self, fid: str, candidates: list[Any], *, pdf_already_updated: bool = False) -> None:
         meta = self.m(fid)
         f = load_form()["by_id"][fid]
         if meta["clarifications"] >= MAX_CLARIFY:
@@ -693,7 +827,7 @@ class InterviewSession:
             self.flag("needs_review")
             await self.emit({"type": "validation_failed", "field_id": fid, "issues": [ValidationIssue(
                 field_id=fid, code="contradiction", message="Answer still ambiguous after 2 clarifications: left for review").model_dump()]})
-            await self.advance()
+            await self.advance(pdf_already_updated=pdf_already_updated)
             return
         meta["clarifications"] += 1
         self.phase = "clarify"
@@ -733,6 +867,7 @@ class InterviewSession:
                              "manual": True})
             return
         was_manual = self.m(fid)["status"] == "manual_pending"
+        self._turn_revision += 1
         self._record_extraction(fid, coerced, 1.0, "manual", "ok")
         self.answers[fid] = coerced
         self.m(fid).update(status="manual" if was_manual else "ok", confidence=1.0, method="manual", value=coerced)
@@ -740,6 +875,7 @@ class InterviewSession:
         await self._accepted(fid, coerced, 1.0, "manual", str(value))
 
     async def skip(self, fid: str) -> None:
+        self._turn_revision += 1
         meta = self.m(fid)
         meta["status"] = "skipped" if not load_form()["by_id"][fid].get("required") else "needs_review"
         if meta["status"] == "needs_review":
@@ -752,10 +888,11 @@ class InterviewSession:
     def public_answers(self) -> dict[str, Any]:
         return dict(self.answers)
 
-    async def finish(self, force: bool = False) -> None:
+    async def finish(self, force: bool = False, *, pdf_already_updated: bool = False) -> None:
         """End of interview. Normally missing answers are re-asked first (up to MAX_REASKS each). With `force` (the
         ASHA chose "Review now" after Stop) nothing is re-asked: every unanswered question is marked for review in
         one step and the review opens. Validation is unchanged, so submit still needs the required answers."""
+        self._turn_revision += 1
         if force and self.phase not in ("review", "submitted"):
             for f in applicable_fields(self.answers):
                 fid = f["id"]
@@ -786,7 +923,7 @@ class InterviewSession:
                          "texts": {lang: phrase(lang, "all_done") for lang in LANGS}, "issues": [i.model_dump() for i in issues],
                          "answers": self.public_answers(), "field_meta": self.meta,
                          "score": scoring.compute(self.answers), "warnings": [w.model_dump() for w in warnings_for(self.answers)],
-                         "flags": self.flags})
+                         "flags": self.flags, **({"pdf_already_updated": True} if pdf_already_updated else {})})
 
     def reopen(self) -> bool:
         """Undo "Review now" so the interview continues where it stopped. Reloads the record first: answers corrected
@@ -822,6 +959,8 @@ class InterviewSession:
         """Conversation language chosen by the ASHA: 'auto' (follow the respondent) or a fixed mr/hi/en."""
         if mode not in CONV_MODES:
             return
+        if mode != self.conv_mode:
+            self._turn_revision += 1
         previous = self.lang
         self.conv_mode = mode
         if mode in LANGS:

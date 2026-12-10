@@ -25,6 +25,7 @@ FORMS_DIR = Path(__file__).resolve().parent
 BUNDLED_DIR = FORMS_DIR / "active"
 I18N_DIR = FORMS_DIR.parent / "i18n"
 LANGS = ("mr", "hi", "en")
+DONE_STATUSES = frozenset({"ok", "manual", "prefilled", "skipped", "edited", "reviewed"})
 
 _SCOPE: ContextVar[Path | None] = ContextVar("janvaani_form_dir", default=None)
 _DEFAULT: list[Path | None] = [None]  # the default form's folder, set by the registry (None = legacy lookup)
@@ -285,12 +286,13 @@ def derived_value(f: dict[str, Any], answers: dict[str, Any]) -> Any:
 
 def apply_rules(answers: dict[str, Any], meta: dict[str, Any] | None = None) -> list[str]:
     """After any change: recompute derived fields and drop answers whose condition is now false (e.g. a women-only
-    section once sex is recorded as male). Only drops when every field the condition reads is answered. Returns the
-    dropped field ids."""
+    section once sex is recorded as male), with their metadata. Only drops when every field the condition reads is
+    answered. Returns the dropped field ids."""
     dropped = []
     for f in fields():
         cond = f.get("applies_if")
-        if cond and f["id"] in answers and all(not _empty(answers.get(c)) for c in condition_fields(cond)) \
+        here = f["id"] in answers or (meta is not None and f["id"] in meta)  # a stale review marker goes too
+        if cond and here and all(not _empty(answers.get(c)) for c in condition_fields(cond)) \
                 and not condition_met(cond, answers):
             answers.pop(f["id"], None)
             if meta is not None:
