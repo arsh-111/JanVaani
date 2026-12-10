@@ -385,6 +385,16 @@ def extract(field_id: str, text: str) -> Extraction:
         return _email(text)
     if t == "identifier":
         return _identifier(text)
+    if t in ("abha_number", "lgd_code"):
+        digits = parse_digit_string(text)
+        ok = len(digits) == 14 if t == "abha_number" else 1 <= len(digits) <= 8
+        return Extraction("ok", digits, CONF_NUMBER) if ok else Extraction("none")
+    if t == "abha_address":
+        m = re.search(r"[a-z0-9][a-z0-9._]{2,31}@(abdm|sbx)\b", _spoken_at(text))  # "kavita dot p at the rate abdm"
+        return Extraction("ok", m.group(0), CONF_TEXT) if m else Extraction("none")
+    if t == "hfr_id":
+        m = re.search(r"IN\d{8,12}", re.sub(r"[\s-]", "", text.upper()).replace("आयएन", "IN"))
+        return Extraction("ok", m.group(0), CONF_NUMBER) if m else Extraction("none")
     if t == "date":
         return _date(text)
     if t == "text":
@@ -395,6 +405,13 @@ def extract(field_id: str, text: str) -> Extraction:
 # Spoken email ("kavita dot pawar at the rate gmail dot com", "@" in Devanagari speech) -> kavita.pawar@gmail.com
 _EMAIL_SAYS = [(r"\b(at the rate( of)?|at sign|at)\b|ॲट द रेट|एट द रेट|ॲट|एट", "@"), (r"\b(dot|period)\b|डॉट", "."),
                (r"\bunderscore\b|अंडरस्कोर", "_"), (r"\b(dash|hyphen)\b|डॅश|डैश", "-")]
+
+
+def _spoken_at(text: str) -> str:
+    t = text.lower()
+    for pat, rep in _EMAIL_SAYS:
+        t = re.sub(pat, rep, t)
+    return re.sub(r"\s*([@._-])\s*", r"\1", t)
 
 
 def _email(text: str) -> Extraction:

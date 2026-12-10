@@ -70,7 +70,8 @@ def ingest(pdf: bytes, filename: str, target: Path,
 
 
 # ------------------------------------------------------------------ draft -> review -> publish
-EDITABLE_TYPES = {"text", "int", "number", "date", "phone", "pincode", "email", "identifier"}  # free answers
+EDITABLE_TYPES = {"text", "int", "number", "date", "phone", "pincode", "email", "identifier",
+                  "abha_number", "abha_address", "lgd_code", "hfr_id"}  # free answers
 KINDS = {"person_name", "place", "facility", "address", "text"}
 
 

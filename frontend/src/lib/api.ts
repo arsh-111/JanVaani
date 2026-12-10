@@ -37,3 +37,17 @@ export function wsUrl(path: string): string {
 
 export const pdfUrl = (recordId: string, v: number, lang: string, download = false) =>
   `/api/records/${recordId}/pdf?token=${encodeURIComponent(auth.token || "")}&lang=${lang}&v=${v}${download ? "&dl=1" : ""}`;
+
+/** Fetch an authenticated file (an export) and hand it to the browser as a download. */
+export async function download(path: string): Promise<void> {
+  const r = await fetch(path, { headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {} });
+  if (!r.ok) {
+    const data = r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text();
+    throw new ApiError(r.status, (data as any)?.detail ?? data);
+  }
+  const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "export";
+  const url = URL.createObjectURL(await r.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

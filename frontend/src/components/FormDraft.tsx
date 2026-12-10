@@ -3,25 +3,28 @@ import { api, ApiError } from "../lib/api";
 import { t, type Key, type Lang } from "../lib/i18n";
 import { PdfLinks, type FormInfo, type Question } from "./FormLibrary";
 import { PdfMarker } from "./PdfMarker";
+import { StandardsMap } from "./StandardsMap";
 
 type Texts = Partial<Record<Lang, string>>;
-type Step = "review" | "translate" | "publish";
+type Step = "review" | "translate" | "standards" | "publish";
 type Translation = { from_memory: number; machine: number; remaining: number; model_installed: boolean; service?: boolean };
 const LANG_ORDER: Lang[] = ["en", "mr", "hi"];
 const LANG_KEY: Record<Lang, Key> = { en: "langEn", mr: "langMr", hi: "langHi" };
 /** Free-answer types a supervisor may switch between (choice / yes-no / scored questions keep the PDF's type). */
-const FREE_TYPES = ["text", "int", "number", "date", "phone", "pincode", "email", "identifier"];
+const FREE_TYPES = ["text", "int", "number", "date", "phone", "pincode", "email", "identifier", "abha_number", "abha_address", "lgd_code", "hfr_id"];
 const ADD_TYPES = [...FREE_TYPES, "yesno", "choice", "multi"];
 const KINDS = ["person_name", "place", "facility", "address", "text"];
 const STEPS: { id: Step; label: Key }[] = [
-  { id: "review", label: "stepReview" }, { id: "translate", label: "stepTranslate" }, { id: "publish", label: "stepPublish" },
+  { id: "review", label: "stepReview" }, { id: "translate", label: "stepTranslate" },
+  { id: "standards", label: "stepStandards" }, { id: "publish", label: "stepPublish" },
 ];
 
 /**
- * Supervisor: a newly uploaded form PDF, read into a draft, in three steps.
+ * Supervisor: a newly uploaded form PDF, read into a draft, in four steps.
  *  1. Check questions: what the reader found; edit, leave out, or add a question it missed.
  *  2. Translate: once, from the language the PDF is printed in into the other two (en / mr / hi).
- *  3. Publish: a summary of what field workers will get; interviews keep the current form until then.
+ *  3. Map to standards: what each answer is in exports (roles, LOINC / SNOMED CT codes).
+ *  4. Publish: a summary of what field workers will get; interviews keep the current form until then.
  * Steps are tabs, not a gate: the supervisor can go back and forth at any time.
  */
 export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded }: {
@@ -60,7 +63,7 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
   const machine = kept.filter((q) => (q.machine?.length ?? 0) > 0).length;
   const source = draft.source_lang ?? "en";
   const targets = LANG_ORDER.filter((l) => l !== source);
-  const badge: Record<Step, number> = { review: toCheck, translate: draft.untranslated ?? 0, publish: 0 };
+  const badge: Record<Step, number> = { review: toCheck, translate: draft.untranslated ?? 0, standards: 0, publish: 0 };
 
   const list = (qs: Question[]) => (
     <ol className="mt-3 divide-y divide-line rounded-xl border-[1.5px] border-line" data-testid="draft-questions">
@@ -86,7 +89,7 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
       )}
       <PdfLinks info={draft} lang={lang} />
 
-      <div className="mt-3 grid grid-cols-3 gap-1.5" role="tablist" aria-label={t(lang, "draftTitle")}>
+      <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="tablist" aria-label={t(lang, "draftTitle")}>
         {STEPS.map((s, i) => {
           const on = s.id === step;
           return (
@@ -172,7 +175,14 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
             {t(lang, "onlyUntranslated")}
           </label>
           {list(onlyWording ? kept.filter((q) => (q.untranslated?.length ?? 0) > 0 || (q.machine?.length ?? 0) > 0) : kept)}
-          {nav("review", "publish")}
+          {nav("review", "standards")}
+        </div>
+      )}
+
+      {step === "standards" && (
+        <div role="tabpanel" className="mt-3" data-testid="panel-standards">
+          <StandardsMap base={base} lang={lang} />
+          {nav("translate", "publish")}
         </div>
       )}
 
@@ -195,7 +205,7 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
               {t(lang, "discardDraft")}
             </button>
           </div>
-          {nav("translate", null)}
+          {nav("standards", null)}
         </div>
       )}
     </section>

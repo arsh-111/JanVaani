@@ -22,6 +22,7 @@ import { RemainingQuestions } from "./components/RemainingQuestions";
 import { ReviewModal } from "./components/ReviewModal";
 import { Settings } from "./components/Settings";
 import { StopDialog } from "./components/StopDialog";
+import { ConsentDialog, type Consent } from "./components/ConsentDialog";
 import { Supervisor } from "./components/Supervisor";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Mark, Welcome } from "./components/Welcome";
@@ -38,6 +39,7 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [loginMode, setLoginMode] = useState<LoginMode>("login");
   const [showReview, setShowReview] = useState(false);
+  const [asking, setAsking] = useState(false); // consent notice before a new interview
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [micDenied, setMicDenied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -240,10 +242,14 @@ export default function App() {
     sock.onclose = () => { if (ws.current === sock) ws.current = null; };
   }, [openAudio, say]);
 
-  const start = async () => {
+  const start = () => {
     if (!auth.token || !user) { setShowLogin(true); return; }
+    setAsking(true);
+  };
+  const begin = async (consent: Consent) => {
+    setAsking(false);
     try {
-      const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: { lang: convMode === "auto" ? "mr" : convMode, form_id: formId } });
+      const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: { lang: convMode === "auto" ? "mr" : convMode, form_id: formId, consent } });
       scriptPos.current = {};
       pausedRef.current = false;
       dispatch({ type: "start", recordId: r.record_id });
@@ -621,6 +627,10 @@ export default function App() {
 
       {showStop && running && s.phase !== "review" && (
         <StopDialog lang={lang} remaining={s.progress.remaining} onReviewNow={reviewNow} onContinue={unpause} />
+      )}
+
+      {asking && (
+        <ConsentDialog lang={convMode === "auto" ? lang : convMode} onAgree={(c) => void begin(c)} onCancel={() => setAsking(false)} />
       )}
 
       {showSettings && (

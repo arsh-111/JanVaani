@@ -13,7 +13,7 @@ export interface Missed { page: number; rect: Rect; text: string }
 interface PagesView { pages: PageInfo[]; boxes: Box[]; missed: Missed[] }
 
 const ZOOMS = [1, 1.5, 2, 3];
-const FREE = ["text", "int", "number", "date", "phone", "pincode", "email", "identifier"];
+const FREE = ["text", "int", "number", "date", "phone", "pincode", "email", "identifier", "abha_number", "abha_address", "lgd_code", "hfr_id"];
 const TYPES = [...FREE, "yesno", "choice", "multi"];
 const LANG_KEY: Record<Lang, Key> = { en: "langEn", mr: "langMr", hi: "langHi" };
 const MIN = 3; // points

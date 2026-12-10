@@ -66,6 +66,18 @@ def _check_identifier(v: str) -> str:
     raise ValueError("Identifier must be a 12-digit Aadhaar, a voter ID like ABC1234567, or a UID")
 
 
+def _check_abha_number(v: str) -> str:
+    d = re.sub(r"[\s-]", "", str(v))
+    if not re.fullmatch(r"\d{14}", d):
+        raise ValueError("ABHA number must be 14 digits (like 12-3456-7890-1234)")
+    return f"{d[:2]}-{d[2:6]}-{d[6:10]}-{d[10:]}"
+
+
+ABHA_ADDRESS = r"^[a-z0-9][a-z0-9._]{2,31}@(abdm|sbx)$"  # sbx: the ABDM sandbox
+LGD_CODE = r"^(?!0+$)\d{1,8}$"  # Local Government Directory codes are numeric (a village code has 6 digits)
+HFR_ID = r"^IN\d{8,12}$"  # Health Facility Registry ids look like IN2710000123
+
+
 def _annotation(f: dict[str, Any]) -> Any:
     v = f.get("validation", {})
     t = f["type"]
@@ -91,6 +103,14 @@ def _annotation(f: dict[str, Any]) -> Any:
         return date
     if t == "identifier":
         return Annotated[str, AfterValidator(_check_identifier)]
+    if t == "abha_number":
+        return Annotated[str, AfterValidator(_check_abha_number)]
+    if t == "abha_address":
+        return Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=ABHA_ADDRESS)]
+    if t == "lgd_code":
+        return Annotated[str, StringConstraints(strip_whitespace=True, pattern=LGD_CODE)]
+    if t == "hfr_id":
+        return Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=HFR_ID)]
     if t in ("derived", "auto"):
         return int
     raise ValueError(f"unknown field type {t}")
@@ -117,6 +137,8 @@ def _adapter(key: str, field_id: str) -> TypeAdapter:
     return TypeAdapter(_annotation(load_form()["by_id"][field_id]))
 
 
+_PATTERN_HELP = {"abha_address": "an ABHA address like name@abdm", "lgd_code": "a numeric LGD code",
+                 "hfr_id": "a facility id like IN2710000123"}
 _RANGE_ERRORS = {"greater_than", "greater_than_equal", "less_than", "less_than_equal", "too_short", "too_long",
                  "string_too_short", "string_too_long"}
 
@@ -134,6 +156,9 @@ def _issue_from_error(field_id: str, err: dict[str, Any]) -> ValidationIssue:
     if etype == "string_pattern_mismatch" and f["type"] == "phone":
         return ValidationIssue(field_id=field_id, code="invalid", message=f"{label} must be a 10-digit mobile number",
                                detail="10 digits")
+    if etype == "string_pattern_mismatch" and f["type"] in _PATTERN_HELP:
+        return ValidationIssue(field_id=field_id, code="invalid", message=f"{label} must be {_PATTERN_HELP[f['type']]}",
+                               detail=_PATTERN_HELP[f["type"]])
     if etype == "string_pattern_mismatch" and f["type"] == "pincode":
         return ValidationIssue(field_id=field_id, code="invalid", message=f"{label} must be a 6-digit PIN code",
                                detail="6 digits")

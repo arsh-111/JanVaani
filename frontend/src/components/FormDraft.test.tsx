@@ -19,6 +19,8 @@ const draft = (over: Partial<FormInfo> = {}): FormInfo => ({
   ...over,
 });
 
+const STD = { health: false, fields: {}, roles: { patient_name: "Name of the person" }, sections: { body: "Body Measurement" }, questions: [] };
+
 function mockFetch(handler: (url: string, init?: RequestInit) => unknown) {
   const calls: { url: string; init?: RequestInit }[] = [];
   globalThis.fetch = vi.fn(async (url: any, init?: RequestInit) => {
@@ -30,7 +32,7 @@ function mockFetch(handler: (url: string, init?: RequestInit) => unknown) {
 
 describe("FormDraft: review a newly read form before publishing", () => {
   it("edits a question's wording, type, required and inclusion, then publishes", async () => {
-    const calls = mockFetch((url) => (url.endsWith("/publish") ? { ...draft(), draft: false } : draft()));
+    const calls = mockFetch((url) => (url.endsWith("/publish") ? { ...draft(), draft: false } : url.endsWith("/standards") ? STD : draft()));
     const onDraft = vi.fn(), onPublished = vi.fn();
     render(<FormDraft draft={draft()} lang="en" base="/api/forms/ration/versions/1" onDraft={onDraft} onPublished={onPublished} onDiscarded={vi.fn()} />);
     expect(screen.getByTestId("form-draft")).toHaveTextContent("Fillable PDF: check the labels");
@@ -50,6 +52,7 @@ describe("FormDraft: review a newly read form before publishing", () => {
     expect(body.required).toBe(true);
     expect(body.include).toBe(true);
     fireEvent.click(screen.getByTestId("to-translate"));
+    fireEvent.click(screen.getByTestId("to-standards"));
     fireEvent.click(screen.getByTestId("to-publish"));
     expect(screen.getByTestId("publish-summary")).toHaveTextContent("3 questions will be asked");
     fireEvent.click(screen.getByTestId("publish-form"));

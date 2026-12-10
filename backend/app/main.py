@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Web
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from . import accounts, audiogate, providers, review, scoring, speechstatus, ttscache
@@ -433,6 +433,54 @@ def place_form_field(form_id: str, version: int, field_id: str, body: PlaceIn,
         return _version_view(v)
 
 
+@app.get("/api/forms/{form_id}/versions/{version}/standards")
+def form_standards(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """How the form's questions map to standards (roles, LOINC / SNOMED CT codes), with the choices for each."""
+    from .export import standards
+
+    with get_db() as db:
+        d = registry.dir_of(_version_or_404(db, form_id, version))
+    with form_scope(d):
+        form = load_form()
+        std = standards.standards_of({**form, "form_id": form_id})
+        ids = list(dict.fromkeys(standards.template_id(f["id"]) for f in form["fields"]))
+        by = {standards.template_id(f["id"]): f for f in form["fields"]}
+    return {"health": std["health"], "fields": std["fields"], "roles": standards.ROLES,
+            "sections": {k: v[0] for k, v in standards.SECTIONS.items()},
+            "questions": [{"id": i, "label": by[i]["label"], "type": by[i]["type"],
+                           "options": [{"value": o["value"], "label": o["label"]} for o in by[i].get("options", [])]}
+                          for i in ids if by[i]["type"] not in ("auto",)]}
+
+
+class StandardsIn(BaseModel):
+    health: bool | None = None
+    fields: dict[str, dict[str, Any] | None] | None = None
+
+
+@app.put("/api/forms/{form_id}/versions/{version}/standards")
+def set_form_standards(form_id: str, version: int, body: StandardsIn,
+                       user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Map to standards (drafts only: a published version, and what its exports say, never changes)."""
+    import json as _json
+
+    from .export import standards
+    from .forms import reload_form
+
+    with get_db() as db:
+        v = _draft_or_422(db, form_id, version)
+        d = registry.dir_of(v)
+        raw = _json.loads((d / "form.json").read_text(encoding="utf-8"))
+        try:
+            raw["standards"] = standards.check_mapping(raw, body.model_dump(exclude_none=True))
+        except standards.MappingError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        (d / "form.json").write_text(_json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
+        reload_form()
+        audit(db, "form_standards", user.id, None, form_id=form_id, version=version,
+              fields=sorted((body.fields or {}).keys()), health=body.health)
+    return form_standards(form_id, version, user)
+
+
 @app.post("/api/forms/{form_id}/versions/{version}/translate")
 def translate_form_version(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
     """One-time translation of the draft into the two languages it is not printed in (en / hi / mr): translation
@@ -696,9 +744,23 @@ def me(user: User = Depends(current_user)) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ sessions / records
+class ConsentIn(BaseModel):
+    """What the family agreed to, after the worker read out the notice (notice_version) in `language`."""
+    screening: bool  # being asked the questions and the answers recorded: required to start an interview
+    share: bool = False  # the record being shared with government health systems (ABDM, NCD portal): export
+    notice_version: str = Field(min_length=1, max_length=32)
+    language: Literal["en", "hi", "mr"] = "mr"
+
+
 class SessionIn(BaseModel):
     lang: str = "mr"
     form_id: str | None = None  # which form to interview on (default: the default form, CBAC)
+    consent: ConsentIn | None = None  # None: an older client; the record then can never be exported
+
+
+def _consent_doc(c: ConsentIn, user: User) -> dict[str, Any]:
+    return {**c.model_dump(), "recorded_at": datetime.now(timezone.utc).isoformat(), "recorded_by": user.id,
+            "method": "verbal, recorded by the field worker"}
 
 
 @app.post("/api/sessions")
@@ -706,6 +768,8 @@ def create_session(body: SessionIn, user: User = Depends(require_role("asha"))) 
     """A new interview on the latest published version of a form; the record stays on that version for good."""
     from .db import FormDef
 
+    if body.consent is not None and not body.consent.screening:
+        raise HTTPException(status_code=422, detail="The family did not agree: the interview is not started.")
     with get_db() as db:
         fid = body.form_id or registry.BUILTIN_ID
         f = db.get(FormDef, fid)
@@ -716,9 +780,12 @@ def create_session(body: SessionIn, user: User = Depends(require_role("asha"))) 
         if v is None:
             raise HTTPException(status_code=404, detail="That form is not available for interviews")
         rec = Record(created_by=user.id, language=body.lang if body.lang in LANGS else "mr", form_id=v.form_id,
-                     form_version=v.version)
+                     form_version=v.version, consent=_consent_doc(body.consent, user) if body.consent else None)
         db.add(rec)
         db.commit()
+        if body.consent:
+            audit(db, "consent", user.id, rec.id, screening=True, share=body.consent.share,
+                  notice=body.consent.notice_version)
         audit(db, "session_start", user.id, rec.id, lang=rec.language, stt=providers.stt_status()["active"],
               form_id=v.form_id, version=v.version)
         return {"record_id": rec.id, "ws_path": f"/ws/session/{rec.id}", "stt": providers.stt_status(),
@@ -761,6 +828,7 @@ def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
         it["reviewed_by"] = (rec.field_meta or {}).get(it["field_id"], {}).get("reviewed_by")
     form_meta = load_form()
     return {"id": rec.id, "status": rec.status, "locked": rec.locked, "language": rec.language, "answers": answers,
+            "consent": rec.consent,
             "form": {"form_id": form_meta.get("form_id"), "version": form_meta.get("library_version", 1),
                      "title": form_meta.get("short_title") or form_meta.get("title", {})},
             "sections": [{"id": s["id"], "title": s["title"]} for s in form_meta.get("sections", [])],
@@ -918,6 +986,114 @@ def remove_record(record_id: str, user: User = Depends(require_role("supervisor"
         audit(db, "record_removed", user.id, record_id, status=status)
     SESSIONS.pop(record_id, None)
     return Response(status_code=204)
+
+
+@app.post("/api/records/{record_id}/consent")
+def record_consent(record_id: str, body: ConsentIn, user: User = Depends(current_user)) -> dict[str, Any]:
+    """Record (or change) the family's consent. Before submitting, the worker who owns the record may record it
+    (e.g. on an interview resumed from before consent was asked). Sharing can be withdrawn at any time, by the worker
+    or a supervisor; once submitted, sharing can no longer be granted afterwards."""
+    rec = _load_record(record_id, user)
+    with get_db() as db:
+        rec = db.get(Record, record_id)
+        before = rec.consent or {}
+        if rec.locked:
+            if body.share or body.screening is not before.get("screening", False):
+                raise HTTPException(status_code=409, detail="Submitted: sharing can only be withdrawn now.")
+        elif user.role != "asha" or rec.created_by != user.id:
+            raise HTTPException(status_code=403, detail="Only the worker interviewing the family records consent")
+        rec.consent = _consent_doc(body, user)
+        db.commit()
+        audit(db, "consent", user.id, rec.id, screening=body.screening, share=body.share, notice=body.notice_version)
+        return {"consent": rec.consent}
+
+
+# ------------------------------------------------------------------ exports for government systems (P3)
+def _export_or_error(fn):
+    from .export.canonical import NotExportable
+    from .export.service import NotApplicable
+
+    try:
+        return fn()
+    except NotExportable as e:
+        raise HTTPException(status_code=409, detail={"message": str(e), "code": e.code}) from e
+    except NotApplicable as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.get("/api/records/{record_id}/export")
+def export_record(record_id: str, format: Literal["json", "csv", "fhir", "abdm"] = "json",
+                  user: User = Depends(require_role("supervisor"))) -> Response:
+    """One submitted, consented record as JSON, CSV (+ codebook), FHIR R4 (Questionnaire + QuestionnaireResponse) or
+    ABDM documents (WellnessRecord + HealthDocumentRecord). Aadhaar masked, no transcripts. Every export is audited."""
+    from .export import service
+    from .export.canonical import check_exportable
+
+    rec = _load_record(record_id, user)
+    with get_db() as db:
+        collector = db.get(User, rec.created_by)
+    _export_or_error(lambda: check_exportable(rec))
+    data, media, name = _export_or_error(lambda: service.one(rec, format, collector))
+    with get_db() as db:
+        audit(db, "export", user.id, rec.id, format=format, records=1, form_id=rec.form_id, version=rec.form_version)
+    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                                     "Cache-Control": "no-store"})
+
+
+@app.get("/api/exports")
+def export_records(format: Literal["json", "csv", "fhir", "abdm"] = "json", form_id: str | None = None,
+                   date_from: str | None = Query(default=None, alias="from"), date_to: str | None = Query(default=None, alias="to"),
+                   user: User = Depends(require_role("supervisor"))) -> Response:
+    """Every submitted, consented record (optionally of one form, submitted between `from` and `to`, ISO dates,
+    inclusive) in one file. Records that cannot be exported are counted in the manifest, never included."""
+    from .export import service
+    from .export.canonical import NotExportable, check_exportable
+
+    def day(s: str | None, end: bool) -> datetime | None:
+        if not s:
+            return None
+        try:
+            d = datetime.fromisoformat(s)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail="Dates must be ISO, e.g. 2026-12-01") from e
+        if len(s) <= 10 and end:
+            d = d.replace(hour=23, minute=59, second=59)
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+    lo, hi = day(date_from, False), day(date_to, True)
+    batch = service.Batch(format)
+    with get_db() as db:
+        q = select(Record).where(Record.status == "submitted").order_by(Record.submitted_at)
+        if form_id:
+            q = q.where((Record.form_id == form_id) | ((Record.form_id.is_(None)) & (form_id == registry.BUILTIN_ID)))
+        recs = list(db.scalars(q))
+        users = {u.id: u for u in db.scalars(select(User))}
+        for rec in recs:
+            at = rec.submitted_at if rec.submitted_at is None or rec.submitted_at.tzinfo else rec.submitted_at.replace(tzinfo=timezone.utc)
+            if (lo and (at is None or at < lo)) or (hi and (at is None or at > hi)):
+                continue
+            try:
+                check_exportable(rec)
+            except NotExportable as e:
+                batch.skip(e.code)
+                continue
+            with form_scope(registry.record_dir(db, rec)):
+                batch.add(rec, users.get(rec.created_by))
+    data, media, name = batch.result()
+    with get_db() as db:
+        audit(db, "export", user.id, None, format=format, records=len(batch.docs), skipped=batch.skipped,
+              form_id=form_id, date_from=date_from, date_to=date_to)
+    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                                     "Cache-Control": "no-store"})
+
+
+@app.get("/api/exports/log")
+def export_log(user: User = Depends(require_role("supervisor"))) -> list[dict[str, Any]]:
+    """Who exported what, when (the audit trail of exports)."""
+    with get_db() as db:
+        rows = db.scalars(select(AuditLog).where(AuditLog.action == "export").order_by(AuditLog.id.desc()).limit(500)).all()
+        return [{"id": r.id, "user_id": r.user_id, "record_id": r.record_id, "detail": r.detail,
+                 "created_at": r.created_at.isoformat()} for r in rows]
 
 
 @app.post("/api/records/{record_id}/submit")

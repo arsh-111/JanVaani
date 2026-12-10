@@ -53,6 +53,9 @@ class Record(Base):
     # NULL on records made before the form library: they belong to the built-in CBAC form.
     form_id: Mapped[str | None] = mapped_column(String(48), nullable=True)
     form_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The family's consent, recorded by the worker before the interview (DPDP Rules 2025): {screening, share,
+    # notice_version, language, recorded_at, recorded_by, method}. NULL = never recorded: the record is never exported.
+    consent: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class FormDef(Base):
@@ -201,7 +204,7 @@ def init_db(url: str | None = None) -> None:
 
 
 # create_all() never alters an existing table: columns added later are added here (SQLite ALTER TABLE ADD COLUMN).
-_NEW_COLUMNS = {"records": {"form_id": "VARCHAR(48)", "form_version": "INTEGER"}}
+_NEW_COLUMNS = {"records": {"form_id": "VARCHAR(48)", "form_version": "INTEGER", "consent": "JSON"}}
 
 
 def _add_missing_columns(engine) -> None:

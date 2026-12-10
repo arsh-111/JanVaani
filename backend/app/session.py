@@ -81,7 +81,7 @@ def match_question(text: str) -> tuple[str | None, float]:
 def display_value(f: dict[str, Any], value: Any, lang: str) -> str:
     if value is None:
         return ""
-    if f.get("sensitive") and isinstance(value, str) and len(value) > 4:
+    if (f.get("sensitive") or f["type"] == "identifier") and isinstance(value, str) and len(value) > 4:
         return "XXXX-XXXX-" + value[-4:]
     opts = {o["value"]: o["label"].get(lang) or o["label"]["en"] for o in f.get("options", [])}
     if isinstance(value, list):

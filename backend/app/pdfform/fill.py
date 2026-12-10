@@ -127,7 +127,7 @@ def _label(f: dict[str, Any], value: Any) -> str:
 def display(f: dict[str, Any], value: Any) -> str:
     if value is None or value == "" or value == []:
         return ""
-    if f.get("sensitive") and isinstance(value, str) and len(value) > 4:
+    if (f.get("sensitive") or f["type"] == "identifier") and isinstance(value, str) and len(value) > 4:
         return "XXXX " + value[-4:]  # identifiers are masked on paper too
     if f["type"] == "date":
         try:
@@ -427,4 +427,5 @@ def sample_answers() -> dict[str, Any]:
 
 _SAMPLE = {"person_name": "Sample Person", "place": "Shivapur", "facility": "Shivapur PHC", "address": "House 12, Shivapur",
            "text": "Sample", "phone": "9876543210", "pincode": "411001",
-           "email": "sample@example.org", "identifier": "234567890124"}
+           "email": "sample@example.org", "identifier": "234567890124", "abha_number": "91-2345-6789-0123",
+           "abha_address": "sample.person@sbx", "lgd_code": "563211", "hfr_id": "IN2710000123"}

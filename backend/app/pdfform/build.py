@@ -30,12 +30,13 @@ Translator = Callable[[str, str], "str | None"]
 
 _STOP = {"the", "of", "in", "a", "an", "for", "to", "any", "your", "you", "do", "is", "are", "or", "and", "with",
          "has", "have", "that", "such", "as", "what", "on", "from", "if", "be", "there", "this", "no", "yes"}
-_KIND_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier", "choice", "yesno"},
+_IDS = {"abha_number", "abha_address", "lgd_code", "hfr_id"}
+_KIND_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier", "choice", "yesno"} | _IDS,
                "scored": {"choice", "yesno", "derived", "number"},
                "yesno": {"yesno"},
                "circle": {"multi"},
                "choice": set()}  # fillable radio / combo box: keeps the PDF's own options, never a lexicon concept
-_WIDGET_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier"}, "checkbox": {"yesno"}}
+_WIDGET_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier"} | _IDS, "checkbox": {"yesno"}}
 # answer boxes read from a drawn form (roster.py): what each kind of box can hold
 _SLOT_TYPES = {"text": {"text"}, "digits": {"int", "number"}, "date": {"date"}, "code": {"choice", "yesno"},
                "codes": set()}
@@ -354,6 +355,10 @@ _LABEL_TYPES = [
     (r"e-?mail", ("email", None)),
     (r"\bpin\s*(code)?\b|\bpincode\b|postal code|zip", ("pincode", None)),
     (r"phone|mobile|telephone|contact (no|number)", ("phone", None)),
+    (r"abha\s*address|phr\s*address", ("abha_address", None)),
+    (r"\babha\b|health\s*id|health account", ("abha_number", None)),
+    (r"\blgd\b", ("lgd_code", None)),
+    (r"\bhfr\b|facility\s*id", ("hfr_id", None)),
     (r"aadh?aa?r|\buid\b|voter id|epic", ("identifier", None)),
     (r"\bage\b|\bweight\b|\bheight\b|how many|number of|\bincome\b|\bamount\b|\bno\.? of\b", ("number", None)),
     (r"address", ("text", "address")),

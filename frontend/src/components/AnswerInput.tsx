@@ -35,7 +35,7 @@ export function AnswerInput({ fieldType, options, lang, onSubmit, initial }: {
       </div>
     );
   }
-  const inputMode = ["int", "number", "phone", "pincode"].includes(fieldType) ? "numeric" : fieldType === "email" ? "email" : "text";
+  const inputMode = ["int", "number", "phone", "pincode", "abha_number", "lgd_code"].includes(fieldType) ? "numeric" : fieldType === "email" ? "email" : "text";
   return (
     <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSubmit(text.trim()); }}>
       <input autoFocus value={text} onChange={(e) => setText(e.target.value)} inputMode={inputMode}
