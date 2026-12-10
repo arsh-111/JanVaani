@@ -7,6 +7,7 @@ import { offline, syncOffline } from "./lib/offline";
 import { initialState, progressText, reducer, type ConvMode, type InterviewMode, type Texts } from "./lib/sessionMachine";
 import { browserSttSupported, setSpeechRecord, setTtsMode, speak, startBrowserStt, stopSpeaking } from "./lib/speech";
 import type { LibraryForm } from "./components/FormLibrary";
+import { FormPicker } from "./components/FormPicker";
 import { inlinePdfSupported, keepAwake } from "./lib/device";
 import { AnswerInput } from "./components/AnswerInput";
 import { Collapsible } from "./components/Collapsible";
@@ -433,25 +434,7 @@ export default function App() {
                 <p className="mx-auto mt-2 max-w-sm text-muted">{t(lang, "readySub")}</p>
               </div>
               {forms && forms.length === 0 && <p className="rounded-2xl bg-rv px-4 py-2 text-sm text-rv-ink" role="status">{t(lang, "noForms")}</p>}
-              {forms && forms.length > 1 && (
-                <fieldset className="w-full max-w-md text-left" data-testid="form-picker">
-                  <legend className="jw-label mb-2 text-center">{t(lang, "chooseForm")}</legend>
-                  <div className="grid gap-2" role="radiogroup">
-                    {forms.map((f) => (
-                      <button key={f.form_id} type="button" role="radio" aria-checked={formId === f.form_id} onClick={() => setFormId(f.form_id)}
-                        data-testid={`pick-${f.form_id}`}
-                        className={`min-h-14 rounded-2xl border-[1.5px] px-4 py-2 text-left transition-colors ${
-                          formId === f.form_id ? "border-primary bg-soft" : "border-line bg-surface hover:border-primary-soft"}`}>
-                        <span className="block font-semibold">{f.short_title[lang] ?? f.short_title.en ?? f.form_id}</span>
-                        <span className="block text-xs text-muted">
-                          {t(lang, "formQuestionsN", { n: f.question_count })}
-                          {f.groups.map((g) => ` · ${t(lang, "membersUpTo", { n: g.max ?? 1 })}`).join("")}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-              )}
+              {forms && forms.length > 0 && <FormPicker forms={forms} formId={formId} onChange={setFormId} lang={lang} />}
               <RoundButton onClick={start} testId="start" label={t(lang, "start")} icon="mic" />
               <button type="button" onClick={() => setShowSettings(true)} data-testid="settings-summary"
                 className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm text-muted hover:border-primary-soft hover:text-ink">{summary} ▾</button>
