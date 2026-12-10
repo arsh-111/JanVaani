@@ -158,8 +158,9 @@ def _texts_any(v: Any, what: str) -> dict[str, str]:
 
 
 def add_draft_field(d: Path, spec: dict[str, Any]) -> dict[str, Any]:
-    """A question the PDF reader missed, added by the supervisor. It has no place on the PDF, so it is printed on
-    an "Additional questions" page at the end of the filled form (fill.py)."""
+    """A question the PDF reader missed, added by the supervisor. With `place` (boxes drawn on the page, see
+    marker.layout_for) it is filled in place like any other; without, it is printed on an "Additional questions"
+    page at the end of the filled form (fill.py), for questions the paper does not print at all."""
     import copy
 
     from .build import load_lexicon, slug
@@ -207,8 +208,17 @@ def add_draft_field(d: Path, spec: dict[str, Any]) -> dict[str, Any]:
         if not any(s["id"] == sid for s in form["sections"]):
             form["sections"].append(copy.deepcopy(ADDED_SECTION))
     f["section"] = sid
+    lay = None
+    if spec.get("place"):
+        from .marker import layout_for
+
+        lay = layout_for(d, f, spec["place"])  # checked before anything is written
     last = max((i for i, x in enumerate(form["fields"]) if x["section"] == sid), default=len(form["fields"]) - 1)
     form["fields"].insert(last + 1, f)
+    if lay is not None:
+        layout = json.loads((d / "layout.json").read_text(encoding="utf-8")) if (d / "layout.json").exists() else {}
+        layout[fid] = lay
+        (d / "layout.json").write_text(json.dumps(layout, ensure_ascii=False, indent=1), encoding="utf-8")
     (d / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
     reload_form()
     return f

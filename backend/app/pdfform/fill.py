@@ -214,7 +214,7 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
                 w.text(page, lay["rect"], _label(f, value), size=9.5, align="center", bold=value == "Y")
         elif kind == "circle":
             unprinted = []
-            for v in value or []:
+            for v in value if isinstance(value, list) else [value] if value not in (None, "") else []:
                 rects = lay["options"].get(v)
                 if rects:
                     for r in rects:
@@ -242,9 +242,10 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
 
 
 def _added_page(doc: pymupdf.Document, answers: dict[str, Any], w: _Writer) -> None:
-    """Questions the supervisor added to the form have no place on the printed PDF: they get a page of their own
-    at the end, as label + answer lines (identifiers masked, like everywhere else)."""
-    added = [f for f in fields() if f.get("added")]
+    """Questions the supervisor added without marking a place on the PDF (the paper does not print them) get a
+    page of their own at the end, as label + answer lines (identifiers masked, like everywhere else)."""
+    layout = load_layout()
+    added = [f for f in fields() if f.get("added") and f["id"] not in layout]
     if not added:
         return
     size = doc[0].rect

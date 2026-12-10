@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { t, type Key, type Lang } from "../lib/i18n";
 import { PdfLinks, type FormInfo, type Question } from "./FormLibrary";
+import { PdfMarker } from "./PdfMarker";
 
 type Texts = Partial<Record<Lang, string>>;
 type Step = "review" | "translate" | "publish";
@@ -30,6 +31,7 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
+  const [onPdf, setOnPdf] = useState(false); // review on the page images instead of the list
   const [onlyWording, setOnlyWording] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,13 +126,23 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
               </button>
             </div>
           ))}
-          {list(onlyCheck ? draft.questions.filter((q) => q.needs_review) : draft.questions)}
+          <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-bg p-1 text-sm" role="tablist">
+            {[false, true].map((pdf) => (
+              <button key={String(pdf)} type="button" role="tab" aria-selected={onPdf === pdf} onClick={() => setOnPdf(pdf)}
+                data-testid={pdf ? "view-pdf" : "view-list"}
+                className={`min-h-11 rounded-lg font-semibold ${onPdf === pdf ? "bg-surface text-ink shadow-sm" : "text-muted"}`}>
+                {t(lang, pdf ? "viewPdf" : "viewList")}
+              </button>
+            ))}
+          </div>
+          {onPdf ? <PdfMarker base={base} lang={lang} source={source} questions={draft.questions} onDraft={onDraft} />
+            : list(onlyCheck ? draft.questions.filter((q) => q.needs_review) : draft.questions)}
           {adding ? (
             <AddQuestion lang={lang} source={source} busy={busy} onCancel={() => setAdding(false)}
               onAdd={(spec) => void call(() => api<FormInfo>(`${base}/fields`, { method: "POST", json: spec }), (d) => { onDraft(d); setAdding(false); })} />
           ) : (
             <button type="button" className="jw-btn jw-outline mt-3 min-h-11 w-full text-sm" onClick={() => setAdding(true)} data-testid="add-question">
-              + {t(lang, "addQuestion")}
+              + {t(lang, "notPrintedQ")}
             </button>
           )}
           {nav(null, "translate")}

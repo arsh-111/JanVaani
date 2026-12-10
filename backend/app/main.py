@@ -329,6 +329,7 @@ class NewFieldIn(BaseModel):
     required: bool = False
     section: str | None = None  # an existing section id; default: "Additional questions" at the end
     options: list[dict[str, Any]] | None = None
+    place: dict[str, Any] | None = None  # boxes drawn on the PDF: {page, rect, label_rect?, option_rects?}
 
 
 @app.post("/api/forms/{form_id}/versions/{version}/fields")
@@ -346,6 +347,90 @@ def add_form_field(form_id: str, version: int, body: NewFieldIn,
             raise HTTPException(status_code=422, detail=str(e)) from e
         audit(db, "form_draft_add", user.id, None, form_id=form_id, version=version, field=f["id"], type=f["type"])
         return {**_version_view(v), "added_id": f["id"]}
+
+
+class PlaceIn(BaseModel):
+    page: int
+    rect: list[float] | None = None
+    label_rect: list[float] | None = None
+    option_rects: list[list[float] | None] | None = None
+
+
+class BoxIn(BaseModel):
+    rect: list[float]
+
+
+def _supervisor_from(token: str | None, authorization: str | None) -> User:
+    user = user_from_token(token or (authorization or "").removeprefix("Bearer ").strip())
+    if not user:
+        raise HTTPException(status_code=401, detail="Not logged in")
+    if user.role != "supervisor":
+        raise HTTPException(status_code=403, detail="Supervisors only")
+    return user
+
+
+@app.get("/api/forms/{form_id}/versions/{version}/pages")
+def form_version_pages(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """The PDF's pages, where each question's answer goes, and printed text no question covers (possibly missed)."""
+    from .pdfform import marker
+    from .pdfform.store import FormPdfError
+
+    with get_db() as db:
+        d = registry.dir_of(_version_or_404(db, form_id, version))
+    try:
+        return {"pages": marker.pages(d), "boxes": marker.boxes(d), "missed": marker.missed(d)}
+    except FormPdfError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@app.get("/api/forms/{form_id}/versions/{version}/pages/{page}.png")
+def form_version_page_png(form_id: str, version: int, page: int, dpi: int | None = None, token: str | None = Query(default=None),
+                          authorization: str | None = Header(default=None)) -> Response:
+    """One blank page of the form as a PNG, for marking boxes on it (an <img> cannot send a header: token query)."""
+    from .pdfform import marker
+    from .pdfform.store import FormPdfError
+
+    _supervisor_from(token, authorization)
+    with get_db() as db:
+        d = registry.dir_of(_version_or_404(db, form_id, version))
+    try:
+        png = marker.page_png(d, page, dpi)
+    except FormPdfError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
+@app.post("/api/forms/{form_id}/versions/{version}/pages/{page}/read")
+def form_version_read_box(form_id: str, version: int, page: int, body: BoxIn,
+                          user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """The printed words inside a drawn box (text layer, else OCR of that box), to pre-fill a question's label."""
+    from .pdfform import marker
+    from .pdfform.store import FormPdfError
+
+    with get_db() as db:
+        d = registry.dir_of(_version_or_404(db, form_id, version))
+    try:
+        return marker.read_box(d, page, body.rect)
+    except FormPdfError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.put("/api/forms/{form_id}/versions/{version}/fields/{field_id}/place")
+def place_form_field(form_id: str, version: int, field_id: str, body: PlaceIn,
+                     user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Move or resize where a question's answer is written / circled on the PDF (drafts only)."""
+    from .pdfform import marker
+    from .pdfform.store import FormPdfError
+
+    with get_db() as db:
+        v = _draft_or_422(db, form_id, version)
+        try:
+            marker.set_place(registry.dir_of(v), field_id, body.model_dump(exclude_none=True)
+                             | ({"option_rects": body.option_rects} if body.option_rects is not None else {}))
+        except FormPdfError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        audit(db, "form_draft_place", user.id, None, form_id=form_id, version=version, field=field_id)
+        return _version_view(v)
 
 
 @app.post("/api/forms/{form_id}/versions/{version}/translate")
