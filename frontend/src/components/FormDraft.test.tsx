@@ -88,7 +88,7 @@ describe("FormDraft: one-time translation, through this app's server", () => {
     expect(screen.getByTestId("panel-translate")).toHaveTextContent("into English + Hindi"); // printed in Marathi
     fireEvent.click(screen.getByTestId("translate-local"));
     await waitFor(() => expect(screen.getByTestId("translate-note")).toHaveTextContent("2 from earlier forms"));
-    expect(screen.getByTestId("translate-note")).toHaveTextContent("No translation service is available");
+    expect(screen.getByTestId("translate-note")).toHaveTextContent("local translation model is not installed");
     expect(calls.every((c) => c.url.startsWith("/api/"))).toBe(true); // only this app's own server is called
   });
 

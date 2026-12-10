@@ -484,8 +484,8 @@ def set_form_standards(form_id: str, version: int, body: StandardsIn,
 @app.post("/api/forms/{form_id}/versions/{version}/translate")
 def translate_form_version(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
     """One-time translation of the draft into the two languages it is not printed in (en / hi / mr): translation
-    memory first, then Sarvam Translate (real mode), then the local IndicTrans2 model (English source). Only the
-    form's printed wording is sent; machine text is marked for the supervisor to check before publishing."""
+    memory first, then the local IndicTrans2 models (any direction, on this server; nothing is sent to an external
+    service). Machine text is marked for the supervisor to check before publishing."""
     from .pdfform import localize
 
     with get_db() as db:

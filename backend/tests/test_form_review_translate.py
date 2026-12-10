@@ -47,7 +47,7 @@ def fake_out(src: str, tgt: str, text: str) -> str:
 
 
 class FakeTranslator:
-    """Stands in for Sarvam: tags each text with its direction, records what was asked."""
+    """Stands in for the local model: tags each text with its direction, records what was asked."""
 
     def __init__(self, only: set[tuple[str, str]] | None = None) -> None:
         self.calls: list[tuple[str, str, int]] = []
@@ -72,7 +72,7 @@ def test_one_time_translation_into_the_other_two_languages(db, tmp_path, texts, 
     fake = FakeTranslator()
     with db.get_db() as s:
         stats = localize.translate_draft(s, d, translator=fake)
-    assert stats["source_lang"] == src and stats["remaining"] == 0 and stats["service"] is True
+    assert stats["source_lang"] == src and stats["remaining"] == 0
     assert {(a, b) for a, b, _ in fake.calls} == {(src, t) for t in targets}  # only from the printed language
     form = _read(d)
     label = form["fields"][0]["label"]
@@ -114,11 +114,63 @@ def test_supervisor_wording_is_never_overwritten(db, tmp_path):
     assert _read(d)["fields"][0]["label"]["mr"] == "अर्जदाराचे नाव"
 
 
-def test_no_translation_service_in_mock_mode(db, tmp_path):
+def test_without_the_local_model_nothing_is_translated(db, tmp_path, monkeypatch):
+    from app import mt
+
+    monkeypatch.setenv("MT_MODEL_DIR", str(tmp_path / "none-a"))
+    monkeypatch.setenv("MT_INDIC_EN_DIR", str(tmp_path / "none-b"))
     d = _write(tmp_path, _form(MARATHI))
     with db.get_db() as s:
-        stats = localize.translate_draft(s, d)  # AI_MODE=mock: no Sarvam, no local model
-    assert stats["service"] is False and stats["machine"] == 0 and stats["remaining"] > 0
+        stats = localize.translate_draft(s, d)
+    assert stats["model_installed"] is False and stats["machine"] == 0 and stats["remaining"] > 0
+    assert mt.translate(["नाव"], "mr", "en") == [None]
+
+
+def test_translation_never_calls_an_external_service(db, tmp_path, monkeypatch):
+    """Real AI mode with every API key set: the form is still translated by the local model only, and any attempt to
+    open a network connection fails the test."""
+    import socket
+
+    from app import config, mt
+
+    monkeypatch.setattr(config.settings, "ai_mode", "real", raising=False)
+    monkeypatch.setattr(config.settings, "sarvam_api_key", "test-key", raising=False)
+
+    def no_network(*a, **k):
+        raise AssertionError("translation tried to reach the network")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(socket, "create_connection", no_network)
+    asked: list[tuple[str, str]] = []
+
+    def local(texts, src, tgt, beam_size=4):
+        asked.append((src, tgt))
+        return [fake_out(src, tgt, t) for t in texts]
+
+    monkeypatch.setattr(mt, "available", lambda direction=None: True)
+    monkeypatch.setattr(mt, "translate", local)
+    d = _write(tmp_path, _form(MARATHI))
+    with db.get_db() as s:
+        stats = localize.translate_draft(s, d)
+    assert stats["remaining"] == 0 and stats["machine"] > 0
+    assert set(asked) == {("mr", "en"), ("mr", "hi")}  # Marathi source: both other languages, locally
+    from app.providers import sarvam
+
+    assert not hasattr(sarvam, "translate_texts")
+
+
+def test_marathi_to_hindi_pivots_through_english(monkeypatch):
+    from app import mt
+
+    seen: list[tuple[str, list[str]]] = []
+
+    def run(direction, texts, src, tgt, beam_size):
+        seen.append((direction, list(texts)))
+        return [f"<{tgt}>{t}" if t != "skip" else None for t in texts]
+
+    monkeypatch.setattr(mt, "_run", run)
+    assert mt.translate(["नाव", "skip"], "mr", "hi") == ["<hi><en>नाव", None]
+    assert [d for d, _ in seen] == ["indic-en", "en-indic"] and seen[1][1] == ["<en>नाव"]
 
 
 def test_supervisor_adds_a_missing_question(sup_client):  # noqa: F811

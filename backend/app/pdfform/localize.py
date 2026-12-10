@@ -9,9 +9,9 @@ A form PDF may be printed in English, Marathi or Hindi (or a mix). The build alw
 When the supervisor translates a draft, every missing text is filled, in this order:
   1. translation memory (DB table translation_memory): wording translated before, by a supervisor ("human"), from
      the CBAC lexicon ("lexicon") or an earlier machine draft ("machine"). Seen once, never translated again.
-  2. Sarvam Translate (real AI mode with SARVAM_API_KEY): any direction between en, hi and mr.
-  3. the local IndicTrans2 model (app/mt.py), when installed: English source only (en -> mr / hi).
-  4. otherwise the slot keeps the source wording and the review screen counts it as untranslated, to type.
+  2. the local IndicTrans2 models (app/mt.py), when installed: any direction between en, hi and mr. Translation is
+     100% local: no form wording is ever sent to an external service.
+  3. otherwise the slot keeps the source wording and the review screen counts it as untranslated, to type.
 Machine wording is marked for review; nothing the supervisor typed is ever overwritten, and a published version
 never changes. Whatever the supervisor types goes into the memory, so the next form starts better.
 """
@@ -220,17 +220,16 @@ def is_machine(form: dict[str, Any], t: dict[str, str], lang: str) -> bool:
 
 
 def translate_draft(db: Session, d: Path, translator=None) -> dict[str, Any]:
-    """Fill every missing text: memory, then Sarvam (any direction), then the local model (English source).
-    `translator(texts, src, tgt, deadline) -> {text: translation}` replaces Sarvam (tests)."""
+    """Fill every missing text: memory, then the local IndicTrans2 models (any direction, on this server).
+    `translator(texts, src, tgt, deadline) -> {text: translation}` replaces the local model (tests)."""
     from .. import mt
 
     form = _load(d)
     stats: dict[str, Any] = {"from_memory": fill_from_memory(db, d, form), "machine": 0, "remaining": 0,
-                             "model_installed": mt.available(), "service": False,
+                             "model_installed": mt.available(),
                              "source_lang": form["source_lang"], "deva_lang": form["deva_lang"]}
     if translator is None:
-        translator = _sarvam_translator()
-    stats["service"] = translator is not None
+        translator = _local_translator if stats["model_installed"] else None
     deadline = time.monotonic() + TIME_BUDGET_S
 
     # What each text needs is decided once, up front: filling a Devanagari text's English turns it English-source.
@@ -253,9 +252,6 @@ def translate_draft(db: Session, d: Path, translator=None) -> dict[str, Any]:
             done: dict[str, str] = {}
             if translator is not None and time.monotonic() < deadline:
                 done = dict(translator(todo, src_lang, lang, deadline))
-            left = [x for x in todo if x not in done]
-            if left and src_lang == "en" and lang in TARGETS and stats["model_installed"] and time.monotonic() < deadline:
-                done.update({en: tr for en, tr in zip(left, mt.translate(left, lang)) if tr})
             for src, text in done.items():
                 remember(db, src, lang, text, "machine", commit=False)
             db.commit()
@@ -269,14 +265,10 @@ def translate_draft(db: Session, d: Path, translator=None) -> dict[str, Any]:
     return stats
 
 
-def _sarvam_translator():
-    from ..config import settings
+def _local_translator(texts: list[str], src: str, tgt: str, deadline: float) -> dict[str, str]:
+    from .. import mt
 
-    if settings.mock or not settings.sarvam_api_key:
-        return None
-    from ..providers.sarvam import translate_texts
-
-    return lambda texts, src, tgt, deadline: translate_texts(settings.sarvam_api_key, texts, src, tgt, deadline)
+    return {x: tr for x, tr in zip(texts, mt.translate(texts, src, tgt)) if tr}
 
 
 def remember_field(db: Session, d: Path, f: dict[str, Any], patch: dict[str, Any], user_id: int | None) -> None:

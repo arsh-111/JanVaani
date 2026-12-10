@@ -92,10 +92,12 @@ Every setting below has a default that reproduces `docker compose`, so the same 
 * **Uploading other forms:** the image includes Tesseract OCR (build arg `WITH_OCR`, default `true`), which reads
   scanned PDFs and forms drawn without a text layer such as the Census household schedule. Reading one of those
   takes 1–2 minutes per upload.
-* **Marathi/Hindi drafts for uploaded forms (optional, local):** install the IndicTrans2 model on the volume once,
-  from the backend service shell: `HF_TOKEN=hf_... python -m app.mt setup` (it goes to `/data/mt`, set
-  `MT_MODEL_DIR` to change that). The Hugging Face account must have accepted the IndicTrans2 terms. Translation
-  then runs inside the backend; without the model, supervisors type the translations in the review screen.
+* **Translating uploaded forms (optional, 100% local):** install the two IndicTrans2 models on the volume once,
+  from the backend service shell: `HF_TOKEN=hf_... python -m app.mt setup all` (they go to
+  `/data/models/indictrans2-en-indic` and `/data/models/indictrans2-indic-en`; `MT_MODEL_DIR` / `MT_INDIC_EN_DIR`
+  change that). The Hugging Face account must have accepted the IndicTrans2 terms. Translation then runs inside the
+  backend, one model in memory at a time, and no wording is sent to any external service; without the models,
+  supervisors type the translations in the review screen.
 
 ## Troubleshooting
 

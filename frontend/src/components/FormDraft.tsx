@@ -7,7 +7,7 @@ import { StandardsMap } from "./StandardsMap";
 
 type Texts = Partial<Record<Lang, string>>;
 type Step = "review" | "translate" | "standards" | "publish";
-type Translation = { from_memory: number; machine: number; remaining: number; model_installed: boolean; service?: boolean };
+type Translation = { from_memory: number; machine: number; remaining: number; model_installed: boolean };
 const LANG_ORDER: Lang[] = ["en", "mr", "hi"];
 const LANG_KEY: Record<Lang, Key> = { en: "langEn", mr: "langMr", hi: "langHi" };
 /** Free-answer types a supervisor may switch between (choice / yes-no / scored questions keep the PDF's type). */
@@ -52,7 +52,7 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
     onDraft(d);
     const s = d.translation;
     setNote(t(lang, "translateDone", { memory: s.from_memory, machine: s.machine, remaining: s.remaining }) +
-      (s.remaining && !s.service && !s.model_installed ? " " + t(lang, "translateNoModel") : ""));
+      (s.remaining && !s.model_installed ? " " + t(lang, "translateNoModel") : ""));
   });
   const setSource = (l: Lang) => call(() => api<FormInfo>(base, { method: "PATCH", json: { source_lang: l } }), onDraft);
 
