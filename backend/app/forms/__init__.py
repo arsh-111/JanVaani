@@ -286,12 +286,13 @@ def derived_value(f: dict[str, Any], answers: dict[str, Any]) -> Any:
 
 def apply_rules(answers: dict[str, Any], meta: dict[str, Any] | None = None) -> list[str]:
     """After any change: recompute derived fields and drop answers whose condition is now false (e.g. a women-only
-    section once sex is recorded as male). Only drops when every field the condition reads is answered. Returns the
-    dropped field ids."""
+    section once sex is recorded as male), with their metadata. Only drops when every field the condition reads is
+    answered. Returns the dropped field ids."""
     dropped = []
     for f in fields():
         cond = f.get("applies_if")
-        if cond and f["id"] in answers and all(not _empty(answers.get(c)) for c in condition_fields(cond)) \
+        here = f["id"] in answers or (meta is not None and f["id"] in meta)  # a stale review marker goes too
+        if cond and here and all(not _empty(answers.get(c)) for c in condition_fields(cond)) \
                 and not condition_met(cond, answers):
             answers.pop(f["id"], None)
             if meta is not None:
@@ -322,10 +323,6 @@ def askable(f: dict[str, Any]) -> bool:
 def applicable_fields(answers: dict[str, Any]) -> list[dict[str, Any]]:
     """Questions that count for progress: asked (non-derived) and applicable (their applies_if holds)."""
     return [f for f in fields() if askable(f) and applies(f, answers)]
-
-
-def b2_fields_to_clear(answers: dict[str, Any], meta: dict[str, Any]) -> tuple[str, ...]:
-    return tuple(f["id"] for f in fields() if f["section"] == "B2" and (f["id"] in answers or f["id"] in meta))
 
 
 def prefill_values(user: dict[str, Any] | None) -> dict[str, Any]:

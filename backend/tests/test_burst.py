@@ -63,7 +63,7 @@ def test_single_field_and_unowned_values_do_not_enter_burst(text, pointer):
     ("मेरा नाम सीमा पाटिल है, उम्र बावन साल, महिला", None, {"name": "सीमा पाटिल", "age": 52, "sex": "F"}),
     ("माझं नाव रमेश पाटील वय ५४", "name", {"name": "रमेश पाटील", "age": 54}),
     ("मेरी age 52 years है, mobile number 98765 43210", None, {"age": 52, "telephone": "9876543210"}),
-    ("age 52, aadhaar 1234 5678 9012", None, {"age": 52, "identifier": "123456789012"}),
+    ("age 52, aadhaar 2341 2341 2346", None, {"age": 52, "identifier": "234123412346"}),
     ("52, female", "age", {"age": 52, "sex": "F"}),
     ("female, 52", "age", {"sex": "F", "age": 52}),
     ("yes, female", "health_insurance_scheme", {"health_insurance_scheme": "Y", "sex": "F"}),

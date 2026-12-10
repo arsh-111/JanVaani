@@ -70,6 +70,8 @@ describe("MockPanel burst samples", () => {
     localStorage.setItem("JanVaani.lang", "en");
     render(<App />);
     fireEvent.click(screen.getByTestId("start"));
+    fireEvent.click(screen.getByTestId("consent-screening")); // the family's consent comes before the interview
+    fireEvent.click(screen.getByTestId("consent-agree"));
     await waitFor(() => expect(sockets).toHaveLength(1));
     const socket = sockets[0];
     act(() => {
