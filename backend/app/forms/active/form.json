@@ -1,5 +1,10 @@
 {
  "form_id": "cbac",
+ "short_title": {
+  "en": "CBAC · NCD & TB",
+  "hi": "CBAC · NCD व TB",
+  "mr": "CBAC · NCD व TB"
+ },
  "version": "pdf-3e8625f479",
  "title": {
   "en": "Community Based Assessment Checklist (CBAC) Form for Early Detection of NCDs and Tuberculosis (TB)",
@@ -204,8 +209,61 @@
   }
  },
  "scoring": {
+  "enabled": true,
   "high_risk_above": 4,
-  "threshold_from_pdf": true
+  "threshold_from_pdf": true,
+  "actions": [
+   {
+    "id": "risk_high",
+    "when": {
+     "total_above": "threshold"
+    },
+    "requires_note": "threshold",
+    "text": {
+     "en": "Score above {threshold}: may be at risk; prioritise for the weekly NCD day.",
+     "hi": "स्कोर {threshold} से अधिक: साप्ताहिक एनसीडी दिवस के लिए प्राथमिकता दें।",
+     "mr": "गुण {threshold} पेक्षा जास्त: साप्ताहिक एनसीडी दिवसासाठी प्राधान्य द्या."
+    }
+   },
+   {
+    "id": "refer_mo",
+    "when": {
+     "any_yes": {
+      "symptom": true
+     }
+    },
+    "requires_note": "refer",
+    "text": {
+     "en": "Refer to the nearest facility with a Medical Officer.",
+     "hi": "निकटतम चिकित्सा अधिकारी वाली सुविधा में रेफ़र करें।",
+     "mr": "वैद्यकीय अधिकारी असलेल्या जवळच्या केंद्रात संदर्भित करा."
+    }
+   },
+   {
+    "id": "tb_sputum",
+    "when": {
+     "flag": "tb_star"
+    },
+    "requires_note": "star",
+    "text": {
+     "en": "Sputum sample collection and transport to nearest TB testing centre.",
+     "hi": "बलगम का नमूना लेकर निकटतम टीबी जाँच केंद्र भेजें।",
+     "mr": "थुंकीचा नमुना जवळच्या क्षयरोग तपासणी केंद्रात पाठवा."
+    }
+   },
+   {
+    "id": "tb_tracing",
+    "when": {
+     "flag": "tb_dstar"
+    },
+    "requires_note": "dstar",
+    "text": {
+     "en": "Tracing of all family members by ANM/MPW.",
+     "hi": "एएनएम/एमपीडब्ल्यू द्वारा परिवार के सभी सदस्यों की ट्रेसिंग।",
+     "mr": "एएनएम/एमपीडब्ल्यूमार्फत कुटुंबातील सर्व सदस्यांचा शोध."
+    }
+   }
+  ]
  },
  "rules": {
   "high_risk": "A score above 4 indicates that the person may be at risk for these NCDs and needs to be prioritized for attending the weekly NCD day",
@@ -243,6 +301,7 @@
     "min_length": 2,
     "max_length": 80
    },
+   "kind": "person_name",
    "pdf": {
     "page": 2,
     "label": "Name of ASHA"
@@ -268,6 +327,7 @@
     "min_length": 2,
     "max_length": 80
    },
+   "kind": "place",
    "pdf": {
     "page": 2,
     "label": "Village"
@@ -293,6 +353,7 @@
     "min_length": 2,
     "max_length": 80
    },
+   "kind": "person_name",
    "pdf": {
     "page": 2,
     "label": "Name of MPW/ANM"
@@ -318,6 +379,7 @@
     "min_length": 2,
     "max_length": 80
    },
+   "kind": "facility",
    "pdf": {
     "page": 2,
     "label": "Sub Centre"
@@ -343,6 +405,7 @@
     "min_length": 2,
     "max_length": 80
    },
+   "kind": "facility",
    "pdf": {
     "page": 2,
     "label": "PHC"
@@ -415,6 +478,7 @@
     "min_length": 2,
     "max_length": 80
    },
+   "kind": "person_name",
    "pdf": {
     "page": 2,
     "label": "Name"
@@ -459,7 +523,9 @@
    "validation": {
     "min": 0,
     "max": 110,
-    "warn_below": 30
+    "warn_below": 30,
+    "warn_phrase": "warn_age_below_30",
+    "warn_text": "Age below 30: outside the CBAC target group (30+). Not blocking."
    },
    "pdf": {
     "page": 2,
@@ -754,6 +820,7 @@
     "min_length": 3,
     "max_length": 200
    },
+   "kind": "address",
    "pdf": {
     "page": 2,
     "label": "Address"
@@ -1141,62 +1208,65 @@
     "min": 40,
     "max": 200
    },
-   "bands_by_sex": {
-    "F": [
-     {
-      "max": 80,
-      "score": 0,
-      "label": "80 cm or less"
-     },
-     {
-      "max": 90,
-      "score": 1,
-      "label": "81-90 cm"
-     },
-     {
-      "max": 999,
-      "score": 2,
-      "label": "More than 90 cm"
-     }
-    ],
-    "M": [
-     {
-      "max": 90,
-      "score": 0,
-      "label": "90 cm or less"
-     },
-     {
-      "max": 100,
-      "score": 1,
-      "label": "91-100 cm"
-     },
-     {
-      "max": 999,
-      "score": 2,
-      "label": "More than 100 cm"
-     }
-    ],
-    "O": [
-     {
-      "max": 90,
-      "score": 0,
-      "label": "90 cm or less"
-     },
-     {
-      "max": 100,
-      "score": 1,
-      "label": "91-100 cm"
-     },
-     {
-      "max": 999,
-      "score": 2,
-      "label": "More than 100 cm"
-     }
-    ]
-   },
    "pdf": {
     "page": 2,
     "label": "4. Measurement of waist (in cm)"
+   },
+   "bands_by": {
+    "field": "sex",
+    "bands": {
+     "F": [
+      {
+       "max": 80,
+       "score": 0,
+       "label": "80 cm or less"
+      },
+      {
+       "max": 90,
+       "score": 1,
+       "label": "81-90 cm"
+      },
+      {
+       "max": 999,
+       "score": 2,
+       "label": "More than 90 cm"
+      }
+     ],
+     "M": [
+      {
+       "max": 90,
+       "score": 0,
+       "label": "90 cm or less"
+      },
+      {
+       "max": 100,
+       "score": 1,
+       "label": "91-100 cm"
+      },
+      {
+       "max": 999,
+       "score": 2,
+       "label": "More than 100 cm"
+      }
+     ],
+     "O": [
+      {
+       "max": 90,
+       "score": 0,
+       "label": "90 cm or less"
+      },
+      {
+       "max": 100,
+       "score": 1,
+       "label": "91-100 cm"
+      },
+      {
+       "max": 999,
+       "score": 2,
+       "label": "More than 100 cm"
+      }
+     ]
+    }
    }
   },
   {

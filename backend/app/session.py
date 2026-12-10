@@ -27,12 +27,14 @@ from . import extraction, scoring
 from .db import ExtractedAnswer, Record, Transcript, User, audit, get_db
 from .dialogue import classify, split_turns, topic_scores
 from .langdetect import detect, label as lang_label
-from .forms import LANGS, applicable_fields, applies, askable, fields, load_form, phrase, prefill_values
+from .forms.groups import current_member, resolve_member
+from .forms import (COMPUTED, LANGS, applicable_fields, applies, apply_rules, askable, fields, load_form, phrase,
+                    prefill_values)
 from .config import settings
 from .providers.base import LLMProvider, STTProvider
 from .providers.mock import MockLLM
 from .textnorm import normalize
-from .validation import ValidationIssue, age_band_score, validate_field, validate_record, warnings_for
+from .validation import ValidationIssue, validate_field, validate_record, warnings_for
 
 log = logging.getLogger("JanVaani.session")
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -79,7 +81,7 @@ def match_question(text: str) -> tuple[str | None, float]:
 def display_value(f: dict[str, Any], value: Any, lang: str) -> str:
     if value is None:
         return ""
-    if f.get("sensitive") and isinstance(value, str) and len(value) > 4:
+    if (f.get("sensitive") or f["type"] == "identifier") and isinstance(value, str) and len(value) > 4:
         return "XXXX-XXXX-" + value[-4:]
     opts = {o["value"]: o["label"].get(lang) or o["label"]["en"] for o in f.get("options", [])}
     if isinstance(value, list):
@@ -170,6 +172,15 @@ class InterviewSession:
             elif rec.status == "review":  # resumed after Stop / review: in progress again
                 rec.status = "in_progress"
             db.commit()
+
+    def for_member(self, fid: str | None) -> str | None:
+        """Speech matched a household-block question (matched on member 1's copy): the member being interviewed."""
+        if not fid:
+            return fid
+        form = load_form()
+        member = current_member(form, self.pointer, lambda x: self.m(x)["status"] in DONE_STATUSES,
+                                lambda f: applies(f, self.answers))
+        return resolve_member(form, fid, member)
 
     def m(self, fid: str) -> dict[str, Any]:
         return self.meta.setdefault(fid, {"status": "pending", "attempts": 0, "clarifications": 0})
@@ -436,6 +447,8 @@ class InterviewSession:
 
     async def _turn(self, text: str, confidence: float, provider: str, stt_lang: str | None) -> None:
         cls = classify(text)
+        cls = {**cls, **{k: self.for_member(cls.get(k)) for k in ("field_id", "topic") if cls.get(k)},
+               "candidates": [self.for_member(c) for c in cls.get("candidates") or []]}
         speaker = cls["speaker"]
         form = load_form()["by_id"]
         asked = cls.get("field_id") if speaker == "asha" else None
@@ -469,7 +482,7 @@ class InterviewSession:
                 if asked != self.pointer or self.mode == "manual":
                     await self.goto(asked, source="asha")
             elif self.mode == "manual":
-                cands = cls.get("candidates") or [f for f, _ in topic_scores(text)[:3]]
+                cands = cls.get("candidates") or [self.for_member(f) for f, _ in topic_scores(text)[:3]]
                 await self.emit({"type": "unrecognised_question", "transcript_id": tid, "text": text,
                                  "candidates": [{"field_id": c, "labels": dict(form[c]["label"])} for c in cands
                                                 if c in form and applies(form[c], self.answers)][:3]})
@@ -496,7 +509,7 @@ class InterviewSession:
         await self.emit({"type": "relabeled", "transcript_id": transcript_id, "speaker": speaker})
         if speaker == "asha":
             cls = classify(text)
-            fid = cls.get("field_id") or next((f for f, _ in topic_scores(text)), None)
+            fid = self.for_member(cls.get("field_id") or next((f for f, _ in topic_scores(text)), None))
             if fid:
                 await self.goto(fid, source="asha")
         elif self.pointer:
@@ -638,15 +651,9 @@ class InterviewSession:
 
     async def _accepted(self, fid: str, value: Any, conf: float, method: str, text: str) -> None:
         f = load_form()["by_id"][fid]
-        if fid == "age":
-            self.answers["a1_age"] = age_band_score(value)
-        if fid == "sex" and value != "F":  # B2 no longer applies: drop anything recorded there
-            for b2 in (x for x in fields() if x["section"] == "B2"):
-                self.answers.pop(b2["id"], None)
-                self.meta.pop(b2["id"], None)
-        warns = [w.model_dump() for w in warnings_for(self.answers) if w.field_id == fid]
-        if warns:
-            warns = [{**w, "message": phrase(self.lang, "warn_age_below_30")} for w in warns]
+        apply_rules(self.answers, self.meta)  # derived scores + drop answers whose condition no longer holds
+        warns = [{**w.model_dump(), "message": phrase(self.lang, w.phrase) if w.phrase else w.message}
+                 for w in warnings_for(self.answers) if w.field_id == fid]
         await self.emit({"type": "answer_extracted", "field_id": fid, "value": value, "labels": dict(f["label"]),
                          "volunteered": bool(self.meta.get(fid, {}).get("volunteered")),
                          "display": display_value(f, value, self.lang),
@@ -752,7 +759,7 @@ class InterviewSession:
         if force and self.phase not in ("review", "submitted"):
             for f in applicable_fields(self.answers):
                 fid = f["id"]
-                if f["type"] == "derived" or self.m(fid)["status"] in DONE_STATUSES | {"needs_review", "manual_pending"}:
+                if f["type"] in COMPUTED or self.m(fid)["status"] in DONE_STATUSES | {"needs_review", "manual_pending"}:
                     continue
                 if f.get("required"):
                     self.m(fid)["status"] = "needs_review"

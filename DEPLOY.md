@@ -89,6 +89,15 @@ Every setting below has a default that reproduces `docker compose`, so the same 
 * **Custom domain:** frontend → Settings → Networking → Custom Domain, then add the DNS record Railway shows.
 * **Data location:** the closest Railway region is Singapore. For data kept in India, run the same
   `docker compose up -d --build` on an India-region server; no code changes are needed.
+* **Uploading other forms:** the image includes Tesseract OCR (build arg `WITH_OCR`, default `true`), which reads
+  scanned PDFs and forms drawn without a text layer such as the Census household schedule. Reading one of those
+  takes 1–2 minutes per upload.
+* **Translating uploaded forms (optional, 100% local):** install the two IndicTrans2 models on the volume once,
+  from the backend service shell: `HF_TOKEN=hf_... python -m app.mt setup all` (they go to
+  `/data/models/indictrans2-en-indic` and `/data/models/indictrans2-indic-en`; `MT_MODEL_DIR` / `MT_INDIC_EN_DIR`
+  change that). The Hugging Face account must have accepted the IndicTrans2 terms. Translation then runs inside the
+  backend, one model in memory at a time, and no wording is sent to any external service; without the models,
+  supervisors type the translations in the review screen.
 
 ## Troubleshooting
 

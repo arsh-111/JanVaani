@@ -1,72 +1,82 @@
-"""CBAC scoring and referral rules. Always computed by code, never by the LLM.
+"""Scoring and referral actions, computed by code from the form definition (never by an LLM).
 
-JanVaani does not diagnose: these are the checklist's own action rules, shown to the ASHA worker.
+Everything comes from the form (form.json, built from the official PDF and the lexicon):
+  field "scored"            the field adds a score: option scores, fixed "bands", or "bands_by" another answer,
+                            or a derived field's bands (e.g. CBAC A1 age score from the Age answer)
+  field "symptom" / "flags" yes/no symptom questions and the footnote flags they carry (e.g. CBAC TB */**)
+  scoring.high_risk_above   threshold for the total ("a score above N indicates ...")
+  scoring.actions           [{"id", "when": {...}, "text": {lang: ...}}] with when = {"total_above": N | "threshold"},
+                            {"any_yes": {"symptom": true} | {"sections": [...]}}, {"flag": "tb_star"}
+A form with no scored fields and no actions has scoring.enabled = false: no score card at all.
+JanVaani does not diagnose: these are the checklist's own action rules, shown to the field worker.
 """
 from __future__ import annotations
 
 from typing import Any
 
-from .forms import applies, fields, load_form
+from .forms import applies, band_for, bands_of, derived_value, fields, load_form
+
+YES = ("Y", True, "yes")
 
 
-def threshold() -> int:
+def threshold() -> int | None:
     """'A score above N indicates ... at risk': N is read from the official PDF (form.scoring.high_risk_above)."""
-    return int(load_form().get("scoring", {}).get("high_risk_above", 4))
+    v = load_form().get("scoring", {}).get("high_risk_above")
+    return int(v) if v is not None else None
 
 
-def band_score(f: dict[str, Any], value: Any, sex: str | None) -> int | None:
-    if not isinstance(value, (int, float)) or sex is None:
-        return None
-    for band in f["bands_by_sex"].get(sex, []):
-        if value <= band["max"]:
-            return band["score"]
-    return None
-
-
-def waist_score(waist: Any, sex: str | None) -> int | None:
-    return band_score(load_form()["by_id"]["a4_waist"], waist, sex)
+def field_score(f: dict[str, Any], answers: dict[str, Any]) -> int | None:
+    if f["type"] == "derived":
+        return derived_value(f, answers)
+    if f.get("bands_by") or f.get("bands"):
+        band = band_for(bands_of(f, answers), answers.get(f["id"]))
+        return band["score"] if band else None
+    val = answers.get(f["id"])
+    return next((o["score"] for o in f.get("options", []) if o["value"] == val and "score" in o), None)
 
 
 def item_scores(answers: dict[str, Any]) -> dict[str, int | None]:
-    """One score per scored question on the form, in form order (all of Part A on the CBAC)."""
-    out: dict[str, int | None] = {}
+    """One score per scored question on the form, in form order."""
+    return {f["id"]: field_score(f, answers) for f in fields() if f.get("scored")}
+
+
+def _yes_fields(answers: dict[str, Any], sel: dict[str, Any]) -> list[dict[str, Any]]:
+    out = []
     for f in fields():
-        if not f.get("scored"):
-            continue
-        if f["type"] == "derived":
-            val = answers.get(f.get("derived_from", ""))
-            out[f["id"]] = next((b["score"] for b in f.get("bands", []) if isinstance(val, int)
-                                 and b["min"] <= val <= b["max"]), None)
-        elif f.get("bands_by_sex"):
-            out[f["id"]] = band_score(f, answers.get(f["id"]), answers.get("sex"))
-        else:
-            val = answers.get(f["id"])
-            out[f["id"]] = next((o["score"] for o in f.get("options", []) if o["value"] == val), None)
+        picked = (sel.get("symptom") and f.get("symptom")) or f["section"] in sel.get("sections", [])
+        if picked and applies(f, answers) and answers.get(f["id"]) in YES:
+            out.append(f)
     return out
 
 
+def _fired(when: dict[str, Any], total: int, limit: int | None, answers: dict[str, Any], flags: set[str]) -> bool:
+    if "total_above" in when:
+        n = limit if when["total_above"] == "threshold" else when["total_above"]
+        return n is not None and total > int(n)
+    if "any_yes" in when:
+        return bool(_yes_fields(answers, when["any_yes"]))
+    if "flag" in when:
+        return when["flag"] in flags
+    return False
+
+
 def compute(answers: dict[str, Any]) -> dict[str, Any]:
+    sc = load_form().get("scoring", {})
     scores = item_scores(answers)
     total = sum(v for v in scores.values() if v is not None)
-    limit = threshold()  # total > N => "may be at risk, prioritise for weekly NCD day"
-    yes_fields = [f for f in fields()  # Part B symptom grid (Yes/No cells on the PDF)
-                  if (f.get("symptom") or f["section"] in ("B1", "B2")) and applies(f, answers)
-                  and answers.get(f["id"]) == "Y"]
-    flags = {fl for f in yes_fields for fl in f.get("flags", [])}
-    actions = []
-    if total > limit:
-        actions.append("risk_high")
-    if yes_fields:
-        actions.append("refer_mo")
-    if "tb_star" in flags:
-        actions.append("tb_sputum")
-    if "tb_dstar" in flags:
-        actions.append("tb_tracing")
+    limit = threshold()
+    yes = _yes_fields(answers, {"symptom": True})
+    flags = {fl for f in yes for fl in f.get("flags", [])}
+    actions = [a for a in sc.get("actions", []) if _fired(a.get("when", {}), total, limit, answers, flags)]
     return {
+        "enabled": bool(sc.get("enabled", bool(scores))),
         "items": scores,
         "total": total,
+        "threshold": limit,
         "complete": all(v is not None for v in scores.values()),
-        "high_risk": total > limit,
-        "symptom_yes": [f["id"] for f in yes_fields],
-        "actions": actions,
+        "high_risk": limit is not None and total > limit,
+        "symptom_yes": [f["id"] for f in yes],
+        "actions": [a["id"] for a in actions],
+        "action_texts": {a["id"]: {lang: t.replace("{threshold}", str(limit)) for lang, t in a.get("text", {}).items()}
+                         for a in actions},
     }

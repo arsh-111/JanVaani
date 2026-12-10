@@ -15,7 +15,7 @@ from typing import Any
 import pymupdf
 
 from ..config import APP_DIR
-from ..forms import fields, load_form, load_layout, template_path
+from ..forms import bands_of, fields, load_form, load_layout, template_path
 from ..scoring import compute
 
 INK = (0.05, 0.16, 0.55)  # blue-black "pen"
@@ -37,6 +37,17 @@ class _Writer:
     def __init__(self) -> None:
         self.arch = pymupdf.Archive(str(FONT_DIR))
         self.scratch = pymupdf.open()
+        self.shapes: dict[int, Any] = {}  # page number -> one Shape for all plain text, committed once
+
+    def shape(self, page: pymupdf.Page) -> Any:
+        if page.number not in self.shapes:
+            self.shapes[page.number] = page.new_shape()
+        return self.shapes[page.number]
+
+    def commit(self) -> None:
+        for sh in self.shapes.values():
+            sh.commit()
+        self.shapes.clear()
 
     def text(self, page: pymupdf.Page, rect, text: str, size: float = 9, align: str = "left",
              bold: bool = False) -> None:
@@ -116,7 +127,7 @@ def _label(f: dict[str, Any], value: Any) -> str:
 def display(f: dict[str, Any], value: Any) -> str:
     if value is None or value == "" or value == []:
         return ""
-    if f.get("sensitive") and isinstance(value, str) and len(value) > 4:
+    if (f.get("sensitive") or f["type"] == "identifier") and isinstance(value, str) and len(value) > 4:
         return "XXXX " + value[-4:]  # identifiers are masked on paper too
     if f["type"] == "date":
         try:
@@ -153,11 +164,9 @@ def _band_index(bands: list[dict[str, Any]], value: Any) -> int | None:
 def _row_for(f: dict[str, Any], lay: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any] | None:
     if f["type"] == "derived":
         key = _band_index(f.get("bands", []), answers.get(f.get("derived_from", "")))
-    elif f.get("bands_by_sex"):
-        sex = answers.get("sex")
-        bands = f["bands_by_sex"].get(sex) if sex else None
-        key = next((i for i, b in enumerate(bands or []) if isinstance(answers.get(f["id"]), (int, float))
-                    and answers[f["id"]] <= b["max"]), None)
+    elif f.get("bands_by"):  # bands chosen by another answer (e.g. waist bands by sex)
+        bands = bands_of(f, answers)
+        key = _band_index(bands, answers.get(f["id"])) if bands else None
     else:
         key = answers.get(f["id"])
     return next((r for r in lay.get("rows", []) if r["key"] == key), None) if key is not None else None
@@ -171,13 +180,21 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
     doc = pymupdf.open(template_path())
     w = _Writer()
     result = compute(answers)
+    per_sheet = doc.page_count
+    _add_sheets(doc, layout, answers)
     for f in fields():
         lay = layout.get(f["id"])
         if not lay:
             continue
-        page = doc[lay["page"]]
         value = answers.get(f["id"])
         kind = lay["kind"]
+        if lay.get("drawn"):  # boxes of a form drawn without a text layer (roster.py)
+            for place in [lay, *lay.get("also", [])]:  # a column the form repeats on a later page
+                pg = place.get("page", lay["page"]) + per_sheet * place.get("sheet", lay.get("sheet", 0))
+                if pg < doc.page_count:
+                    _write_box(doc[pg], {**place, "kind": place.get("kind", kind)}, f, value, w)
+            continue
+        page = doc[lay["page"] + per_sheet * lay.get("sheet", 0)]
         if kind == "text":
             if value in (None, "", []):
                 continue
@@ -190,12 +207,14 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
                 for r in lay["id_types"].get(_id_type(value), []):
                     ring_words(page, r, width=0.9, max_extra=3)
             w.text(page, lay["rect"], display(f, value))
+        elif kind == "widget":
+            _fill_widget(page, lay, f, value, w)
         elif kind == "yesno":
             if value in ("Y", "N"):
                 w.text(page, lay["rect"], _label(f, value), size=9.5, align="center", bold=value == "Y")
         elif kind == "circle":
             unprinted = []
-            for v in value or []:
+            for v in value if isinstance(value, list) else [value] if value not in (None, "") else []:
                 rects = lay["options"].get(v)
                 if rects:
                     for r in rects:
@@ -213,11 +232,135 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
                 oval(page, row["oval"])
                 if lay.get("score_rect"):
                     w.text(page, lay["score_rect"], str(row["score"]), size=11, align="center", bold=True)
+    w.commit()
     tot = layout.get("_total")
     if tot and any(v is not None for v in result["items"].values()):
         w.text(doc[tot["page"]], tot["rect"], str(result["total"]), size=11, align="center", bold=True)
+    _added_page(doc, answers, w)
     _footer(doc, meta, w)
     return finish(doc)
+
+
+def _added_page(doc: pymupdf.Document, answers: dict[str, Any], w: _Writer) -> None:
+    """Questions the supervisor added without marking a place on the PDF (the paper does not print them) get a
+    page of their own at the end, as label + answer lines (identifiers masked, like everywhere else)."""
+    layout = load_layout()
+    added = [f for f in fields() if f.get("added") and f["id"] not in layout]
+    if not added:
+        return
+    size = doc[0].rect
+    page = doc.new_page(width=size.width, height=size.height)
+    x0, x1, y = 42, size.width - 42, 48
+    title = load_form().get("title", {})
+    w.text(page, (x0, y, x1, y + 22), "Additional questions", size=13, bold=True)
+    w.text(page, (x0, y + 20, x1, y + 36), title.get("en", ""), size=8)
+    y += 50
+    for f in added:
+        if y > size.height - 70:
+            page = doc.new_page(width=size.width, height=size.height)
+            y = 48
+        label = f["label"].get("en", f["id"])
+        w.text(page, (x0, y, x1, y + 16), label, size=9.5, bold=True)
+        w.text(page, (x0 + 10, y + 16, x1, y + 32), display(f, answers.get(f["id"])) or " ", size=10)
+        page.draw_line((x0 + 10, y + 33), (x1, y + 33), color=(0.6, 0.6, 0.6), width=0.5)
+        y += 44
+
+
+def _add_sheets(doc: pymupdf.Document, layout: dict[str, Any], answers: dict[str, Any]) -> None:
+    """More people than the form has rows: extra copies of the form, as a worker would take a second sheet."""
+    sheets = max([lay.get("sheet", 0) for fid, lay in layout.items()
+                  if isinstance(lay, dict) and answers.get(fid) not in (None, "", [])] + [0])
+    if sheets:
+        src = pymupdf.open(template_path())
+        for _ in range(sheets):
+            doc.insert_pdf(src)
+
+
+def _codes(f: dict[str, Any], lay: dict[str, Any], value: Any) -> list[str]:
+    vals = value if isinstance(value, list) else [value]
+    return [str((lay.get("codes") or {}).get(v, next((o.get("code") for o in f.get("options", []) if o["value"] == v), v)))
+            for v in vals]
+
+
+def _plain(page: pymupdf.Page, rect, text: str, size: float, w: _Writer, align: str = "left") -> None:
+    """ASCII in a box of a drawn page. Every separate insert re-parses the page's (huge) content stream, so all of
+    a page's plain text goes into one Shape, committed once in render_record."""
+    if not text.isascii():
+        w.text(page, rect, text, size=size, align=align)
+        return
+    r = pymupdf.Rect(rect)
+    size = min(size, r.height * 0.8)
+    width = pymupdf.get_text_length(text, fontname="helv", fontsize=size)
+    if width > r.width - 2:
+        size = max(4.5, size * (r.width - 2) / width)
+        width = pymupdf.get_text_length(text, fontname="helv", fontsize=size)
+    x = r.x0 + (r.width - width) / 2 if align == "center" else r.x0 + 1
+    w.shape(page).insert_text((x, r.y0 + (r.height + size * 0.7) / 2), text, fontname="helv", fontsize=size, color=INK)
+
+
+def _write_box(page: pymupdf.Page, lay: dict[str, Any], f: dict[str, Any], value: Any, w: _Writer) -> None:
+    """Drawn-form answer boxes: one digit per box (comb), a code box (+ its name), or several ruled lines."""
+    if value in (None, "", []):
+        return
+    kind = lay["kind"]
+    if kind == "comb":
+        rects = lay["rects"]
+        if lay.get("date") or f["type"] == "date":
+            try:
+                chars = list(date.fromisoformat(str(value)).strftime("%d%m%Y"))
+            except ValueError:
+                return
+        elif f.get("options"):  # codes, one per box ("1", "12" -> two boxes)
+            chars = list("".join(_codes(f, lay, value)))
+        else:
+            chars = list(display(f, value))
+        chars = chars[-len(rects):]
+        if not (lay.get("date") or f["type"] == "date"):  # numbers sit right-aligned, as written by hand
+            rects = rects[len(rects) - len(chars):]
+        for r, ch in zip(rects, chars):
+            _plain(page, r, ch, 10, w, "center")
+    elif kind == "code":
+        if f.get("options"):
+            _plain(page, lay["rect"], ",".join(_codes(f, lay, value)), 10, w, "center")
+            if lay.get("text_rect"):
+                _plain(page, lay["text_rect"], display(f, value), 8, w)
+        else:
+            _plain(page, lay["rect"], display(f, value), 10, w, "center")
+    else:  # text over ruled lines: comma-separated parts on successive lines
+        text = display(f, value)
+        lines = lay.get("lines") or [lay["rect"]]
+        parts = [p.strip() for p in text.split(",")] if len(lines) > 1 else [text]
+        if len(parts) > len(lines):
+            parts = parts[:len(lines) - 1] + [", ".join(parts[len(lines) - 1:])]
+        for r, t in zip(lines, parts):
+            _plain(page, r, t, 8.5, w)
+
+
+def _fill_widget(page: pymupdf.Page, lay: dict[str, Any], f: dict[str, Any], value: Any, w: _Writer) -> None:
+    """Fillable PDF: set the form's own field by name, so the result is still a real filled form.
+    Text the standard PDF form fonts cannot show (Devanagari) is drawn on the page in the field's box instead."""
+    if value in (None, "", []):
+        return
+    for wd in page.widgets() or []:
+        if wd.field_name != lay["name"]:
+            continue
+        if lay["wtype"] == "text":
+            text = display(f, value)
+            if text.isascii():
+                wd.field_value = text
+                wd.update()
+            else:
+                w.text(page, lay["rect"], text)
+        elif lay["wtype"] == "checkbox":
+            wd.field_value = value == "Y"
+            wd.update()
+        elif lay["wtype"] == "radio":  # the chosen button by its position (on-state names are often missing)
+            r = lay.get("option_rects", {}).get(value)
+            wd.field_value = bool(r) and all(abs(a - b) < 0.6 for a, b in zip(wd.rect, r))
+            wd.update()
+        elif lay["wtype"] == "choice" and value in lay.get("options", {}):
+            wd.field_value = lay["options"][value]
+            wd.update()
 
 
 def finish(doc: pymupdf.Document) -> bytes:
@@ -238,7 +381,8 @@ def _footer(doc: pymupdf.Document, meta: dict[str, Any], w: _Writer) -> None:
         parts.append(f"Confirmed by: {meta['confirmed_by']}")
     if meta.get("submitted_at"):
         parts.append(meta["submitted_at"])
-    parts.append("Screening checklist only, not a diagnosis")
+    if load_form().get("scoring", {}).get("enabled"):  # screening forms with scores / referral actions
+        parts.append("Screening checklist only, not a diagnosis")
     r = page.rect
     page.insert_text((24, r.height - 14), "  ·  ".join(parts), fontsize=6.5, color=(0.45, 0.45, 0.45))
 
@@ -247,7 +391,7 @@ def sample_answers() -> dict[str, Any]:
     """Synthetic record (no real person) used by `python -m app.pdfform sample` and the calibration preview."""
     ans: dict[str, Any] = {
         "asha_name": "Sunita Pawar", "village": "Shivapur", "mpw_anm_name": "Rekha Jadhav", "sub_centre": "Shivapur SC",
-        "phc": "Wadgaon PHC", "date": date.today().isoformat(), "name": "रमेश पाटील", "identifier": "123456789012",
+        "phc": "Wadgaon PHC", "date": date.today().isoformat(), "name": "रमेश पाटील", "identifier": "234567890124",
         "age": 52, "sex": "F", "health_insurance_scheme": "Y", "telephone": "9876543210",
         "address": "घर क्र. 12, शिवापूर, ता. हवेली, जि. पुणे", "a2_tobacco": "daily", "a3_alcohol": "N", "a4_waist": 92,
         "a5_activity": "lt150", "a6_family_history": "Y", "c_cooking_fuel": ["firewood", "cow_dung"],
@@ -257,4 +401,31 @@ def sample_answers() -> dict[str, Any]:
     for f in fields():
         if f["type"] == "yesno" and f["id"] not in ans:
             ans[f["id"]] = "Y" if f["id"] in ("b1_cough_2wk", "b1_night_sweats", "b2_breast_lump") else "N"
-    return {k: v for k, v in ans.items() if k in by_id}
+    ans = {k: v for k, v in ans.items() if k in by_id}
+    for f in fields():  # any other form: a plausible synthetic value per type
+        if f["id"] not in ans and f["type"] not in ("derived", "auto"):
+            v = date.today().isoformat() if f["type"] == "date" else _SAMPLE.get(f.get("kind") or f["type"])
+            opts = [o["value"] for o in f.get("options", []) if o.get("on_pdf", True)]
+            if f["type"] in ("choice", "yesno") and opts:
+                v = opts[0]
+            elif f["type"] == "multi" and opts:
+                v = opts[:1]
+            elif f["type"] in ("int", "number"):
+                v = f.get("validation", {}).get("min") or 35
+                if f.get("validation", {}).get("max") is not None:
+                    v = min(v, f["validation"]["max"])
+            if v is not None:
+                ans[f["id"]] = v
+    for g in load_form().get("groups") or []:  # two people on a household schedule; serials are written by code
+        if g.get("count_field") in by_id:
+            ans[g["count_field"]] = 2
+    for f in fields():
+        if f["type"] == "auto" and f.get("auto") == "member_index" and f.get("member"):
+            ans[f["id"]] = f["member"]
+    return ans
+
+
+_SAMPLE = {"person_name": "Sample Person", "place": "Shivapur", "facility": "Shivapur PHC", "address": "House 12, Shivapur",
+           "text": "Sample", "phone": "9876543210", "pincode": "411001",
+           "email": "sample@example.org", "identifier": "234567890124", "abha_number": "91-2345-6789-0123",
+           "abha_address": "sample.person@sbx", "lgd_code": "563211", "hfr_id": "IN2710000123"}

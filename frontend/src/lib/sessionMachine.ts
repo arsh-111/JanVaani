@@ -48,7 +48,12 @@ export interface DoneEv {
   score: Score; flags: string[]; warnings: { field_id: string; message: string }[];
 }
 export interface Issue { field_id: string; code: string; message: string; detail?: string }
-export interface Score { items: Record<string, number | null>; total: number; high_risk: boolean; actions: string[] }
+/** Score and referral actions, computed by the backend from the form definition. `enabled` is false for forms
+ *  without scoring (no score card at all); `action_texts` carries each action's text per language. */
+export interface Score {
+  items: Record<string, number | null>; total: number; high_risk: boolean; actions: string[];
+  enabled?: boolean; threshold?: number | null; action_texts?: Record<string, Partial<Record<L, string>>>;
+}
 
 export interface State {
   phase: Phase;

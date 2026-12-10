@@ -5,7 +5,9 @@ import { SpeechGate, type GateOptions } from "./lib/vad";
 import { langName, t, type Lang } from "./lib/i18n";
 import { offline, syncOffline } from "./lib/offline";
 import { initialState, progressText, reducer, type ConvMode, type InterviewMode, type Texts } from "./lib/sessionMachine";
-import { browserSttSupported, setTtsMode, speak, startBrowserStt, stopSpeaking } from "./lib/speech";
+import { browserSttSupported, setSpeechRecord, setTtsMode, speak, startBrowserStt, stopSpeaking } from "./lib/speech";
+import type { LibraryForm } from "./components/FormLibrary";
+import { FormPicker } from "./components/FormPicker";
 import { inlinePdfSupported, keepAwake } from "./lib/device";
 import { AnswerInput } from "./components/AnswerInput";
 import { Collapsible } from "./components/Collapsible";
@@ -20,6 +22,7 @@ import { RemainingQuestions } from "./components/RemainingQuestions";
 import { ReviewModal } from "./components/ReviewModal";
 import { Settings } from "./components/Settings";
 import { StopDialog } from "./components/StopDialog";
+import { ConsentDialog, type Consent } from "./components/ConsentDialog";
 import { Supervisor } from "./components/Supervisor";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Mark, Welcome } from "./components/Welcome";
@@ -36,12 +39,16 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [loginMode, setLoginMode] = useState<LoginMode>("login");
   const [showReview, setShowReview] = useState(false);
+  const [asking, setAsking] = useState(false); // consent notice before a new interview
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [micDenied, setMicDenied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [fieldLabels, setFieldLabels] = useState<Record<string, Texts>>({});
   const [sectionTitles, setSectionTitles] = useState<Record<string, Texts>>({});
+  const [formTitle, setFormTitle] = useState<Texts>({}); // the active form's short title (header)
+  const [forms, setForms] = useState<LibraryForm[] | null>(null); // published forms a worker can start on
+  const [formId, setFormId] = useState<string | null>(() => localStorage.getItem("JanVaani.formId"));
   // Interview mode: "manual" = JanVaani listens to the ASHA <-> family conversation; "auto" = JanVaani asks aloud.
   const [mode, setMode] = useState<InterviewMode>(() => (localStorage.getItem("JanVaani.mode") as InterviewMode) || "manual");
   const [typing, setTyping] = useState(false);
@@ -81,12 +88,29 @@ export default function App() {
   useEffect(() => {
     api<Health>("/api/health").then((h) => setTtsMode(h.tts.active === "sarvam" ? "sarvam" : "browser")).catch(() => undefined);
     api<Fixtures>("/api/mock/fixtures").then(setFixtures).catch(() => undefined);
-    api<{ fields: { id: string; label: Texts }[]; sections?: { id: string; title: Texts }[] }>("/api/form")
+  }, []);
+  // Published forms to choose from (field workers): loaded on every login, so a form the supervisor has just
+  // published is offered at once. The last choice is remembered on this device.
+  useEffect(() => {
+    if (!user || user.role === "supervisor") return;
+    api<LibraryForm[]>("/api/forms").then((list) => {
+      setForms(list);
+      setFormId((cur) => (cur && list.some((f) => f.form_id === cur) ? cur : (list.find((f) => f.default) ?? list[0])?.form_id ?? null));
+    }).catch(() => setForms(null));
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (formId) localStorage.setItem("JanVaani.formId", formId); }, [formId]);
+  useEffect(() => { setSpeechRecord(s.recordId ?? null); }, [s.recordId]);
+  // The interview's own form (title, question labels, sections): the record's version while interviewing, else
+  // the chosen form's published version.
+  useEffect(() => {
+    const q = s.recordId ? `?record_id=${encodeURIComponent(s.recordId)}` : formId ? `?form_id=${encodeURIComponent(formId)}` : "";
+    api<{ fields: { id: string; label: Texts }[]; sections?: { id: string; title: Texts }[]; short_title?: Texts; title?: Texts }>(`/api/form${q}`)
       .then((f) => {
+        setFormTitle(f.short_title ?? f.title ?? {});
         setFieldLabels(Object.fromEntries(f.fields.map((x) => [x.id, x.label])));
         setSectionTitles(Object.fromEntries((f.sections ?? []).map((x) => [x.id, x.title])));
       }).catch(() => undefined);
-  }, []);
+  }, [user?.id, s.recordId, formId]);
 
   // ---------------------------------------------------------------- transport
   const send = useCallback((msg: object) => {
@@ -218,10 +242,14 @@ export default function App() {
     sock.onclose = () => { if (ws.current === sock) ws.current = null; };
   }, [openAudio, say]);
 
-  const start = async () => {
+  const start = () => {
     if (!auth.token || !user) { setShowLogin(true); return; }
+    setAsking(true);
+  };
+  const begin = async (consent: Consent) => {
+    setAsking(false);
     try {
-      const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: { lang: convMode === "auto" ? "mr" : convMode } });
+      const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: { lang: convMode === "auto" ? "mr" : convMode, form_id: formId, consent } });
       scriptPos.current = {};
       pausedRef.current = false;
       dispatch({ type: "start", recordId: r.record_id });
@@ -380,7 +408,7 @@ export default function App() {
           <Mark />
           <div className="min-w-0 flex-1 max-[419px]:sr-only">
             <h1 className="jw-serif truncate text-xl font-bold leading-tight">JanVaani <span className="font-medium text-muted">· जनवाणी</span></h1>
-            <p className="text-[11px] text-muted">CBAC · NCD &amp; TB</p>
+            <p className="truncate text-[11px] text-muted" data-testid="form-title">{formTitle[lang] ?? formTitle.en ?? ""}</p>
           </div>
           <div className="flex-1 min-[420px]:hidden" aria-hidden="true" />
           <ThemeToggle lang={lang} />
@@ -411,6 +439,8 @@ export default function App() {
                 <h2 className="jw-serif text-[clamp(28px,4vw,40px)] font-medium leading-tight">{t(lang, "readyTitle")}</h2>
                 <p className="mx-auto mt-2 max-w-sm text-muted">{t(lang, "readySub")}</p>
               </div>
+              {forms && forms.length === 0 && <p className="rounded-2xl bg-rv px-4 py-2 text-sm text-rv-ink" role="status">{t(lang, "noForms")}</p>}
+              {forms && forms.length > 0 && <FormPicker forms={forms} formId={formId} onChange={setFormId} lang={lang} />}
               <RoundButton onClick={start} testId="start" label={t(lang, "start")} icon="mic" />
               <button type="button" onClick={() => setShowSettings(true)} data-testid="settings-summary"
                 className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm text-muted hover:border-primary-soft hover:text-ink">{summary} ▾</button>
@@ -589,7 +619,7 @@ export default function App() {
             extra={pdfSrc && <a href={pdfSrc} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-primary-dark underline-offset-4 hover:underline">{t(lang, "open")} ↗</a>} />
           <div className="flex min-h-0 flex-1 flex-col p-3">
             {pdfSrc && !inlinePdf && s.recordId ? <FormPages recordId={s.recordId} version={s.pdfVersion} lang={lang} />
-              : pdfSrc ? <iframe title="CBAC PDF preview" src={pdfSrc} className="h-[70vh] w-full flex-1 rounded-xl border-[1.5px] border-line bg-white sm:h-auto" />
+              : pdfSrc ? <iframe title={`${formTitle.en ?? "Form"} PDF preview`} src={pdfSrc} className="h-[70vh] w-full flex-1 rounded-xl border-[1.5px] border-line bg-white sm:h-auto" />
               : <div className="flex h-40 items-center justify-center rounded-xl border-[1.5px] border-dashed border-line text-sm text-muted">{t(lang, "noPdf")}</div>}
           </div>
         </Panel>
@@ -597,6 +627,10 @@ export default function App() {
 
       {showStop && running && s.phase !== "review" && (
         <StopDialog lang={lang} remaining={s.progress.remaining} onReviewNow={reviewNow} onContinue={unpause} />
+      )}
+
+      {asking && (
+        <ConsentDialog lang={convMode === "auto" ? lang : convMode} onAgree={(c) => void begin(c)} onCancel={() => setAsking(false)} />
       )}
 
       {showSettings && (

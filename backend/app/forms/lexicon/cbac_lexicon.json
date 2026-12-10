@@ -236,7 +236,8 @@
    "validation": {
     "min_length": 2,
     "max_length": 80
-   }
+   },
+   "kind": "person_name"
   },
   {
    "id": "village",
@@ -257,7 +258,8 @@
    "validation": {
     "min_length": 2,
     "max_length": 80
-   }
+   },
+   "kind": "place"
   },
   {
    "id": "mpw_anm_name",
@@ -278,7 +280,8 @@
    "validation": {
     "min_length": 2,
     "max_length": 80
-   }
+   },
+   "kind": "person_name"
   },
   {
    "id": "sub_centre",
@@ -299,7 +302,8 @@
    "validation": {
     "min_length": 2,
     "max_length": 80
-   }
+   },
+   "kind": "facility"
   },
   {
    "id": "phc",
@@ -320,7 +324,8 @@
    "validation": {
     "min_length": 2,
     "max_length": 80
-   }
+   },
+   "kind": "facility"
   },
   {
    "id": "date",
@@ -384,7 +389,8 @@
    "validation": {
     "min_length": 2,
     "max_length": 80
-   }
+   },
+   "kind": "person_name"
   },
   {
    "id": "identifier",
@@ -421,7 +427,9 @@
    "validation": {
     "min": 0,
     "max": 110,
-    "warn_below": 30
+    "warn_below": 30,
+    "warn_phrase": "warn_age_below_30",
+    "warn_text": "Age below 30: outside the CBAC target group (30+). Not blocking."
    }
   },
   {
@@ -600,7 +608,8 @@
    "validation": {
     "min_length": 3,
     "max_length": 200
-   }
+   },
+   "kind": "address"
   },
   {
    "id": "a1_age",
@@ -1829,5 +1838,64 @@
     }
    ]
   }
- ]
+ ],
+ "short_title": {
+  "en": "CBAC · NCD & TB",
+  "hi": "CBAC · NCD व TB",
+  "mr": "CBAC · NCD व TB"
+ },
+ "scoring": {
+  "actions": [
+   {
+    "id": "risk_high",
+    "when": {
+     "total_above": "threshold"
+    },
+    "requires_note": "threshold",
+    "text": {
+     "en": "Score above {threshold}: may be at risk; prioritise for the weekly NCD day.",
+     "hi": "स्कोर {threshold} से अधिक: साप्ताहिक एनसीडी दिवस के लिए प्राथमिकता दें।",
+     "mr": "गुण {threshold} पेक्षा जास्त: साप्ताहिक एनसीडी दिवसासाठी प्राधान्य द्या."
+    }
+   },
+   {
+    "id": "refer_mo",
+    "when": {
+     "any_yes": {
+      "symptom": true
+     }
+    },
+    "requires_note": "refer",
+    "text": {
+     "en": "Refer to the nearest facility with a Medical Officer.",
+     "hi": "निकटतम चिकित्सा अधिकारी वाली सुविधा में रेफ़र करें।",
+     "mr": "वैद्यकीय अधिकारी असलेल्या जवळच्या केंद्रात संदर्भित करा."
+    }
+   },
+   {
+    "id": "tb_sputum",
+    "when": {
+     "flag": "tb_star"
+    },
+    "requires_note": "star",
+    "text": {
+     "en": "Sputum sample collection and transport to nearest TB testing centre.",
+     "hi": "बलगम का नमूना लेकर निकटतम टीबी जाँच केंद्र भेजें।",
+     "mr": "थुंकीचा नमुना जवळच्या क्षयरोग तपासणी केंद्रात पाठवा."
+    }
+   },
+   {
+    "id": "tb_tracing",
+    "when": {
+     "flag": "tb_dstar"
+    },
+    "requires_note": "dstar",
+    "text": {
+     "en": "Tracing of all family members by ANM/MPW.",
+     "hi": "एएनएम/एमपीडब्ल्यू द्वारा परिवार के सभी सदस्यों की ट्रेसिंग।",
+     "mr": "एएनएम/एमपीडब्ल्यूमार्फत कुटुंबातील सर्व सदस्यांचा शोध."
+    }
+   }
+  ]
+ }
 }

@@ -42,6 +42,8 @@ The microphone needs **HTTPS or localhost**.
 | `GROQ_API_KEY` / `GROQ_MODEL` | – / `openai/gpt-oss-20b` | Groq key (free plan) and model for answer extraction |
 | `AI_REFINE_TIMEOUT_S` | `3` | Longest wait for the AI clean-up; after that the rule result stays, marked "needs a look" |
 | `LLM_API_KEY` / `LLM_MODEL` | – / `claude-opus-5-5` | Only for `LLM_PROVIDER=anthropic` |
+| `WITH_OCR` (build) / `OCR_ENABLED` / `OCR_LANGUAGES` | `true` / `auto` / `eng+hin+mar` | Builds the backend with Tesseract (English, Hindi, Marathi; ~100 MB) so scanned form PDFs and forms drawn without a text layer (Census household schedule) can be read. `WITH_OCR=false` builds a smaller image without it; `OCR_ENABLED=false` switches it off at runtime |
+| `MT_MODEL_DIR` / `MT_INDIC_EN_DIR` / `HF_TOKEN` | `/data/models/indictrans2-en-indic` / `/data/models/indictrans2-indic-en` / – | Local IndicTrans2 models (CTranslate2, int8) for the one-time translation of uploaded forms: English → Marathi/Hindi and Marathi/Hindi → English; Marathi ↔ Hindi goes through English. Only one model is loaded at a time (1 GB RAM target). Install once: `docker compose exec -e HF_TOKEN=hf_... backend python -m app.mt setup all` (the models are gated: the Hugging Face account must accept the IndicTrans2 terms). Translation is 100% local: no form wording is sent to any external service. A model already installed under the older `/data/mt/...` folder is still found |
 | `SECRET_KEY` | dev value | Signs login tokens. Change it in production. |
 
 Keys are read only on the server; the browser never receives them. A missing key never crashes the app: `/api/health` reports "key not set" (for developers; the UI does not show configuration warnings to users), and the app falls back (see below).
@@ -172,10 +174,14 @@ JanVaani does not hard-code the CBAC questions. It reads them, and where every a
   * It also supplies the options and their scores, the age and waist bands, and "a score **above 4**" → high risk.
   * "B2: Women **only**" → asked only for women; `*` / `**` footnotes → sputum / family-tracing actions.
   * `forms/lexicon/cbac_lexicon.json` is only a *translation memory*. Each PDF question is matched to its closest concept there to get a stable id, the spoken Marathi/Hindi/English prompts, synonyms and validation ranges. On the official CBAC all 44 questions match.
-  * A question the lexicon does not know still becomes a field, with an English prompt generated from the PDF text and Marathi/Hindi via Sarvam Translate in real mode (otherwise English). Lexicon concepts missing from the PDF are dropped.
+  * A question the lexicon does not know still becomes a field, with an English prompt generated from the PDF text. Marathi/Hindi come from the translation memory (wording a supervisor translated before), then, on request, from the local IndicTrans2 model; the supervisor edits them in the review screen. Translation never leaves the server. Lexicon concepts missing from the PDF are dropped.
+* **Other forms (not only the CBAC).** The reader tries, per page: **fillable fields** (AcroForm widgets: text, checkbox → yes/no, radio group / combo box → choice, filled back by field name; Devanagari text is drawn on the page because PDF form fonts cannot show it), **ruled tables** (as above), a **blank ruled grid** rebuilt from the drawn lines (PyMuPDF's table finder skips a table whose answer column is empty), and **"Label: ______" lines**. A **fully scanned** PDF is read with **OCR**; scanned cover pages inside a digital form (the CBAC's) are never OCR'd. Question types for unknown labels come from the label (date, email, PIN code, phone, Aadhaar/ID, numbers, and the kind of text: person name, place, facility, address).
+* **Forms drawn without a text layer (e.g. Census 2011 Household Schedule).** Every letter is a vector shape, so `app/pdfform/roster.py` renders the page, OCRs it with Tesseract and reads the geometry: white answer boxes, the black question-number badges, the dotted column separators, the repeating person rows (8 per sheet) and the code lists printed in the column heads and the page footer (`Male...1 Female...2`). Each column becomes one question with its answer kind: one digit per box, a date in DD MM YYYY boxes, a code box (+ the option name beside it), several ruled lines, or free text. Columns a later page repeats (serial number, name) become extra places for the same answer. Everything read this way is flagged *needs review* for the supervisor.
+* **Per-person questions.** Such a form gets a `household_size` question and a `member` group: the per-person questions are asked for person 1, 2, ... up to that number, written on row k of the sheet, and on a second copy of the form after the eighth person. The serial number is written by the app.
+* **Form rules are data, not code.** `form.json` declares everything the engine applies: `applies_if` conditions (`equals`, `not_equals`, `in`, `gte`/`lte`, `answered`, combined with `all`/`any`/`not`), derived scores (`derived_from` + `bands`), bands chosen by another answer (`bands_by`, e.g. CBAC waist by sex), non-blocking warnings (`validation.warn_below`), and `scoring` (`enabled`, threshold, `actions` with their mr/hi/en texts). The CBAC's own rules (target-group warning, referral actions, short title) live in its lexicon and apply only when the PDF *is* the CBAC; any other form borrows just wording, prompts and synonyms. A form without scoring has no score card. New answer types: `pincode`, `email`; Aadhaar numbers are checked with the Verhoeff check digit.
 * **Output:** `forms/active/{form.json, layout.json, report.json, template.pdf}`. `python -m app.pdfform ingest [pdf]` regenerates it; the Docker build runs this.
-* **Upload in the app (supervisor):** *Official form PDF → Upload official PDF*.
-  * Stored in `FORM_STORE` (`/data/forms`, which survives restarts). The questionnaire is rebuilt immediately; new interviews ask its questions and fill that PDF.
+* **Upload in the app (supervisor):** *Official form PDF → Upload official PDF* → **draft → review → publish**.
+  * The upload is read into a **draft** (`FORM_STORE/draft`); interviews keep using the current form. The supervisor checks each question and can edit its label and spoken prompts (mr/hi/en), answer type, kind of text, required, options, or leave it out, then **publishes** it (`FORM_STORE/active`, which survives restarts) or discards it. Publishing is refused while a kept question depends on a left-out one. Edits and publishing are audited.
   * The panel lists every question read (page, options, scores, women-only, new-to-lexicon) and links to:
     * the official PDF, a sample fill on synthetic data,
     * an **alignment overlay** (every detected box drawn and labelled),
@@ -235,6 +241,31 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 * **Footer:** a small grey line at the bottom of the last form page gives the record id and who confirmed it, and says it is not a diagnosis.
 * `GET /api/records/{id}/pdf` refills from the current answers; the UI `<iframe>` reloads after every accepted answer.
 
+## Export to government health systems (`app/export/`)
+
+* **What can leave:** only records the ASHA *submitted*, whose family agreed at the start of the interview to the
+  check-up (`screening`) **and** to sharing (`share`). The consent, the notice version and the language are stored on
+  the record (DPDP Act 2023 / Rules 2025). Everything else is refused (`409`) or, in a bulk export, skipped and counted.
+* **Who:** supervisors only. Every export is written to the audit log (`/api/exports/log`).
+* **Privacy in every format:** Aadhaar and other government ids are masked (`XXXX 9012`), also inside free text and
+  inside the filled PDF; spoken transcripts and per-answer AI metadata are never exported. ABHA numbers / addresses
+  are kept: they are how health systems link a record.
+* **Formats:** `json` (canonical record, `janvaani.record/1`), `csv` (zip: records + codebook per form version +
+  manifest), `fhir` (generic HL7 FHIR R4 `Questionnaire` + `QuestionnaireResponse` + `Patient`, for any form),
+  `abdm` (NRCeS ABDM FHIR IG document bundles: `WellnessRecord` with coded observations, and `HealthDocumentRecord`
+  carrying the masked filled PDF; health forms only).
+* **Standards mapping:** CBAC has a built-in mapping (LOINC / SNOMED CT where the meaning is certain; everything else a
+  JanVaani local code). Uploaded forms are mapped in the review screen's *Map to standards* step; LOINC codes are
+  checked for shape and SNOMED CT ids for their check digit. Facility HFR id: the answer, else the ASHA's profile
+  `hfr_id`, else `DEFAULT_HFR_ID` (a placeholder is fine for testing; no live HFR / ABDM sandbox is needed).
+* **Validation:** the tests (`backend/tests/test_gov_export.py`) check the bundles' structure, NRCeS profile URLs and
+  section titles, references, consent gating, masking and the absence of transcripts, all in plain pytest: no Java
+  and no external validator binary. Official HL7 / NRCeS profile validation with `validator_cli.jar` is
+  **intentionally not required or bundled** (it needs Java and several hundred MB, beyond the 1 GB server target).
+  `test_bundles_pass_the_hl7_validator` stays skipped unless you point `FHIR_VALIDATOR_JAR` at your own copy on a
+  dev machine (with `java` on the PATH; `FHIR_IG` defaults to `ndhm.in#6.5.0`). Run it before connecting to a real
+  ABDM / HIE-CM environment.
+
 ## API
 
 | Method | Path | |
@@ -246,13 +277,21 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 | POST | `/api/records/{id}/submit` | Final validation, then `confirmed_answers`, lock, audit |
 | GET | `/api/records/{id}/pdf` | The official PDF, filled |
 | GET | `/api/forms/official` | Questions, options, scores and pages read from the official PDF |
-| POST/DELETE | `/api/forms/official` | Upload an official PDF (raw `application/pdf` body, supervisor) / revert to bundled |
+| POST/DELETE | `/api/forms/official` | Upload a form PDF into a draft (raw `application/pdf` body, supervisor) / revert to bundled |
+| GET/DELETE | `/api/forms/draft` | Supervisor: the draft read from an upload / discard it |
+| PATCH | `/api/forms/draft/fields/{id}` | Supervisor: edit a draft question (`label`, `prompts`, `type`, `kind`, `required`, `options`, `include`) |
+| POST | `/api/forms/draft/publish` | Supervisor: the reviewed draft becomes the active form |
 | GET | `/api/forms/official/{template,sample,overlay,grid}.pdf` | The PDF, a synthetic sample fill, the alignment overlay, the coordinate grid |
 | POST | `/api/records/{id}/review` | Supervisor: `{field_id, action: confirm|correct, value}` on an answer that needs a look (also after submit); audited, correction logged |
 | DELETE | `/api/records/{id}` | Supervisor: remove an interview permanently (answers, transcripts, corrections, saved audio); refused while it is open on an ASHA's device; audited without content |
 | GET | `/api/records?view=review|all|drafts` | Records with a `to_review` count; abandoned drafts (in progress > 24 h) only under `drafts` |
 | GET | `/api/records/{id}/pages`, `/api/records/{id}/pages/{n}.png` | Filled form pages as images (phones without an inline PDF viewer) |
 | GET | `/api/status/speech` | Supervisor: speech recognition / spoken questions state (`ok`, `out_of_credits`, `key_rejected`, `unavailable`, …) |
+| POST | `/api/records/{id}/consent` | ASHA: record the family's consent (`screening`, `share`, `notice_version`, `language`); after submit only withdrawing `share` is allowed |
+| GET | `/api/records/{id}/export?format=json\|csv\|fhir\|abdm` | Supervisor: one submitted, consented record in a standard format; audited |
+| GET | `/api/exports?format=&form_id=&from=&to=` | Supervisor: bulk export (skipped records are counted in the manifest); audited |
+| GET | `/api/exports/log` | Supervisor: who exported what, when |
+| GET/PUT | `/api/forms/{id}/versions/{v}/standards` | Supervisor: a form's mapping to standards (roles, LOINC / SNOMED CT codes); drafts only for PUT |
 | GET | `/api/form`, `/api/health`, `/api/i18n/{lang}`, `/api/mock/fixtures`, `/api/tts` (login required; cached question audio with `ETag`), `/api/audit`, `/api/records?flagged=1` | |
 
 **WebSocket events:** `session`, `state`, `question`, `partial_transcript`, `final_transcript`, `answer_extracted`, `validation_failed`, `reask`, `manual_entry`, `noise`, `progress`, `pdf_updated`, `done`, `stt_error`, `provider_warning`.
@@ -332,9 +371,13 @@ The LLM call sends the `server-side-fallback` beta header with `fallbacks: "defa
 ## Tests
 
 ```bash
-docker compose run --rm -e AI_MODE=mock backend python -m pytest -q   # 119 tests (PyMuPDF available in the image)
-cd frontend && npm test                                               # 33 tests
+docker compose run --rm -e AI_MODE=mock backend python -m pytest -q   # ~290 tests (PyMuPDF available in the image)
+cd frontend && npm test -- --run                                      # ~112 tests
 ```
+
+Neither suite needs Java, `validator_cli.jar`, a translation model or any API key: the one HL7-validator test is skipped
+unless `FHIR_VALIDATOR_JAR` is set, and translation tests use a stand-in for the local model (one test fails if
+translation ever opens a network connection).
 
 PyMuPDF's native library can be blocked by Windows Application Control. If so, run backend tests in Docker as above. A host run skips the PDF tests.
 
@@ -369,6 +412,7 @@ frontend/src/                          App, components/, lib/ (sessionMachine, a
 * Speaker labels are best effort. A transcript is labelled ASHA if it matches a question prompt; there is no diarization.
 * The number words cover 0–100 in mr/hi/en. Larger spoken numbers should come out of STT as digits.
 * Browser STT and TTS quality for Marathi depends on the device and Chrome.
-* The form is read from the PDF's text layer and ruled tables. A scan-only PDF would need OCR and is rejected with that explanation.
-* Questions the lexicon does not know get generated prompts. They are understandable, but less natural than the hand-written Marathi/Hindi ones, and Hindi/Marathi need Sarvam Translate (real mode).
+* Questions the lexicon does not know get generated prompts. They are understandable, but less natural than the hand-written Marathi/Hindi ones.
 * Records keep their answers by field id. Uploading a different form re-renders older records on the new template, so do it between survey rounds.
+* The consent notice (`ConsentDialog`, `notice_version` `2026-12-v1`) and the built-in CBAC code mapping are drafts: have them reviewed (legal / DPDP and a terminology expert) before a production rollout.
+* The Marathi/Hindi → English model download (`MT_INDIC_EN_ARCHIVE_URL`, default AI4Bharat's `indic-en-dist.tar.gz` in the BPCC dataset) has not been exercised here; if the file moves, point the variable at the distilled indic-en CTranslate2 checkpoint.

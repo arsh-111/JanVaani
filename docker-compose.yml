@@ -1,6 +1,9 @@
 services:
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        WITH_OCR: ${WITH_OCR:-true}   # Tesseract OCR for scanned / drawn form PDFs (false = smaller image)
     env_file:
       - path: .env
         required: false

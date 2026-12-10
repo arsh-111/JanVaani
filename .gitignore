@@ -7,3 +7,4 @@ backend/data/
 .env
 scratch*
 *.log
+projectinfo.md

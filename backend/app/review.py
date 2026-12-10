@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .forms import applicable_fields, load_form
+from .forms import COMPUTED, applicable_fields, load_form
 from .validation import validate_record
 
 LOW_CONFIDENCE = 0.80  # below: amber ("needs a look"), same line as the interview's green badge
@@ -28,7 +28,7 @@ def open_items(answers: dict[str, Any], meta: dict[str, Any]) -> list[dict[str, 
     issues = {i.field_id: i.code for i in validate_record(answers)}
     out = []
     for f in applicable_fields(answers):
-        if f["type"] == "derived":
+        if f["type"] in COMPUTED:
             continue
         fid = f["id"]
         m = meta.get(fid, {})
@@ -66,4 +66,4 @@ def mark_reviewed(meta: dict[str, Any], fid: str, user_id: int, how: str, value:
 
 def field(fid: str) -> dict[str, Any] | None:
     f = load_form()["by_id"].get(fid)
-    return f if f and f["type"] != "derived" else None
+    return f if f and f["type"] not in COMPUTED else None

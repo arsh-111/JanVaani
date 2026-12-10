@@ -54,6 +54,10 @@ export function stopSpeaking(): void {
   if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
 }
 
+let speechRecord: string | null = null;
+/** The interview being spoken: its own form decides which question audio the server may cache. */
+export function setSpeechRecord(id: string | null) { speechRecord = id; }
+
 /** Speak text; resolves when finished, or as soon as it is stopped or replaced by a newer request. */
 export async function speak(text: string, lang: Lang): Promise<void> {
   stopSpeaking();
@@ -69,7 +73,8 @@ export async function speak(text: string, lang: Lang): Promise<void> {
 async function play(text: string, lang: Lang, me: { abort: AbortController; audio?: HTMLAudioElement }, live: () => boolean): Promise<void> {
   if (ttsMode === "sarvam") {
     try {
-      const r = await fetch(`/api/tts?lang=${lang}&text=${encodeURIComponent(text)}`, {
+      const rec = speechRecord ? `&record_id=${encodeURIComponent(speechRecord)}` : "";
+      const r = await fetch(`/api/tts?lang=${lang}&text=${encodeURIComponent(text)}${rec}`, {
         signal: me.abort.signal, headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {}, // login required
       });
       if (r.ok) {

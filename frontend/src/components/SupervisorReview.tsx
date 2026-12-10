@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, pdfUrl } from "../lib/api";
+import { api, ApiError, download, pdfUrl } from "../lib/api";
+import { EXPORT_FORMATS } from "./ExportPanel";
 import { t, type Key, type Lang } from "../lib/i18n";
 import { ConfidenceBadge } from "./Conversation";
 import { Panel, PanelHeader } from "./Panel";
@@ -41,6 +42,11 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
     } finally { setBusy(false); }
   };
 
+  const exportAs = async (fmt: string) => {
+    setError(null);
+    try { await download(`/api/records/${recordId}/export?format=${fmt}`); } catch (e) { setError((e as Error).message); }
+  };
+
   const open = rec?.items.filter((i) => i.needs_look) ?? [];
   return (
     <Panel label={t(lang, "reviewBtn")} onClose={onClose} variant="drawer" width="sm:max-w-[680px]" testId="supervisor-review">
@@ -49,6 +55,14 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
       <div className="flex flex-col gap-3 overflow-y-auto px-5 py-4">
         {!rec ? <p className="text-muted">…</p> : (
           <>
+            {rec.status === "submitted" && (
+              <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="record-export">
+                <span className="font-semibold">{t(lang, "exportTitle")}:</span>
+                {EXPORT_FORMATS.map((f) => (
+                  <button key={f.id} type="button" onClick={() => void exportAs(f.id)} className="jw-btn jw-ghost min-h-11 px-3 text-sm">{f.label}</button>
+                ))}
+              </div>
+            )}
             {open.length === 0 && <p className="rounded-2xl bg-ok px-4 py-3 text-ok-ink" data-testid="all-reviewed">✓ {t(lang, "allReviewed")}</p>}
             {error && <p className="rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
             {open.map((it) => (

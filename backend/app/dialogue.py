@@ -15,7 +15,7 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from .forms import LANGS, askable, fields
+from .forms import LANGS, askable, fields, form_key
 from .textnorm import NUMBER_WORDS, normalize
 
 # question / request markers (normalised: nukta removed, chandrabindu -> anusvara)
@@ -92,14 +92,24 @@ def _tokens(text: str) -> list[str]:
     return [t for t in normalize(text).split() if not t.isdigit()]
 
 
-@lru_cache(maxsize=1)
+def _matchable(f: dict[str, Any]) -> bool:
+    """Questions speech is matched against. A household block's questions are the same for every member: only
+    member 1's copy is matched; the session then moves the match to the member being interviewed."""
+    return askable(f) and f.get("member", 1) == 1
+
+
 def topic_index() -> tuple[dict[str, dict[str, float]], dict[str, float]]:
+    return _topic_index(form_key())
+
+
+@lru_cache(maxsize=16)
+def _topic_index(key: str) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
     """field -> {keyword: weight}; IDF over the questions so distinctive words (खोकला, घाम) count most."""
     raw: dict[str, set[str]] = {}
     for f in fields():
-        if not askable(f) or f["section"] == "general":
+        if not _matchable(f) or f["section"] == "general":
             continue
-        words = set(_tokens(HINTS.get(f["id"], "")))
+        words = set(_tokens(HINTS.get(f["id"], "") + " " + " ".join(f.get("hints", []))))
         for lang in LANGS:
             words |= set(_tokens(f["prompts"][lang])) | set(_tokens(f["label"][lang]))
         raw[f["id"]] = {w for w in words if w not in STOPWORDS and len(w) > 1}
@@ -131,16 +141,22 @@ def topic_scores(text: str) -> list[tuple[str, float]]:
     return sorted(out, key=lambda x: -x[1])
 
 
+def _bare_prompt(f: dict[str, Any], lang: str) -> str:
+    """A member's question without its "Person k:" lead (the worker says just the question)."""
+    p = f["prompts"][lang]
+    return p.split(": ", 1)[1] if f.get("member") and ": " in p else p
+
+
 def prompt_similarity(text: str) -> tuple[str | None, float]:
     norm = normalize(text)
     best, best_r = None, 0.0
     if len(norm) < 8:
         return None, 0.0
     for f in fields():
-        if not askable(f):
+        if not _matchable(f):
             continue
         for lang in LANGS:
-            r = difflib.SequenceMatcher(None, norm, normalize(f["prompts"][lang])).ratio()
+            r = difflib.SequenceMatcher(None, norm, normalize(_bare_prompt(f, lang))).ratio()
             if r > best_r:
                 best, best_r = f["id"], r
     return best, round(best_r, 2)
