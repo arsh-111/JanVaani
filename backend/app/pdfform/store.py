@@ -141,6 +141,79 @@ def edit_draft_field(d: Path, field_id: str, patch: dict[str, Any]) -> dict[str,
     return f
 
 
+ADDED_SECTION = {"id": "added", "title": {"en": "Additional questions", "hi": "अतिरिक्त प्रश्न", "mr": "अतिरिक्त प्रश्न"}}
+ADD_TYPES = EDITABLE_TYPES | {"choice", "multi", "yesno"}
+
+
+def _texts_any(v: Any, what: str) -> dict[str, str]:
+    """Texts typed in any of the three languages. The "en" slot is the questionnaire's key: when no English is
+    given it holds the typed wording, like a form printed in Marathi / Hindi (translation fills it later)."""
+    if not isinstance(v, dict):
+        raise FormPdfError(f"{what} must be texts per language.")
+    out = {k: t.strip()[:300] for k, t in v.items() if k in ("en", "hi", "mr") and isinstance(t, str) and t.strip()}
+    if not out:
+        raise FormPdfError(f"{what} is empty.")
+    out.setdefault("en", out.get("mr") or out.get("hi"))
+    return out
+
+
+def add_draft_field(d: Path, spec: dict[str, Any]) -> dict[str, Any]:
+    """A question the PDF reader missed, added by the supervisor. It has no place on the PDF, so it is printed on
+    an "Additional questions" page at the end of the filled form (fill.py)."""
+    import copy
+
+    from .build import load_lexicon, slug
+
+    draft = read_draft(d)
+    if not draft:
+        raise FormPdfError("There is no draft form to add to.")
+    form = draft[0]
+    typ = spec.get("type") or "text"
+    if typ not in ADD_TYPES:
+        raise FormPdfError("Answer type must be one of: " + ", ".join(sorted(ADD_TYPES)) + ".")
+    label = _texts_any(spec.get("label"), "Question label")
+    prompts = _texts_any(spec["prompts"], "Spoken question") if spec.get("prompts") else {
+        k: v if v.rstrip().endswith("?") else v.rstrip() + "?" for k, v in label.items()}
+    taken = {f["id"] for f in form["fields"]}
+    fid = "added_" + (slug(label["en"], 28) or "question")
+    while fid in taken:
+        fid += "_x"
+    f: dict[str, Any] = {"id": fid, "added": True, "generated": True, "type": typ, "required": bool(spec.get("required")),
+                         "label": label, "prompts": prompts}
+    if typ == "text":
+        kind = spec.get("kind") or "text"
+        if kind not in KINDS:
+            raise FormPdfError("Kind applies to text answers: person_name, place, facility, address or text.")
+        f["kind"] = kind
+    if typ == "identifier":
+        f["sensitive"] = True  # masked on screen and on paper
+    if typ == "yesno":
+        f["options"] = copy.deepcopy(form.get("option_sets", {}).get("yes_no") or load_lexicon()["option_sets"]["yes_no"])
+    elif typ in ("choice", "multi"):
+        opts = []
+        for o in spec.get("options") or []:
+            ol = _texts_any(o.get("label"), "Option")
+            value = re.sub(r"[^a-z0-9]+", "_", ol["en"].lower()).strip("_")[:24] or f"option_{len(opts) + 1}"
+            opts.append({"value": value, "label": ol, "on_pdf": False,
+                         "synonyms": {k: [t.lower()] for k, t in ol.items()}})
+        if len(opts) < 2 or len({o["value"] for o in opts}) != len(opts):
+            raise FormPdfError("A choice needs at least two different options.")
+        f["options"] = opts
+    sid = spec.get("section")
+    if sid and not any(s["id"] == sid for s in form["sections"]):
+        raise FormPdfError("Unknown section.")
+    if not sid:
+        sid = ADDED_SECTION["id"]
+        if not any(s["id"] == sid for s in form["sections"]):
+            form["sections"].append(copy.deepcopy(ADDED_SECTION))
+    f["section"] = sid
+    last = max((i for i, x in enumerate(form["fields"]) if x["section"] == sid), default=len(form["fields"]) - 1)
+    form["fields"].insert(last + 1, f)
+    (d / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
+    reload_form()
+    return f
+
+
 def edit_draft_form(d: Path, patch: dict[str, Any]) -> dict[str, Any]:
     """Form-level edits of a draft: title / short title (each language) and how many members a household block
     may record in one interview (beyond the rows of one sheet, extra copies of the form are printed)."""

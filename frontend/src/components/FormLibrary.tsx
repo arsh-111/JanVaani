@@ -10,6 +10,7 @@ export interface Question {
   applies_if: Record<string, unknown> | null; applies_text?: Texts | null;
   labels?: Texts; kind?: string | null; required?: boolean; excluded?: boolean; scored?: boolean; fillable?: boolean;
   group?: string | null; needs_review?: boolean; confidence?: number | null; untranslated?: string[]; machine?: string[];
+  added?: boolean;
 }
 export interface FormInfo {
   version: string; title: Texts; uploaded: boolean; draft?: boolean;
@@ -17,6 +18,7 @@ export interface FormInfo {
   scoring: { high_risk_above?: number | null; enabled?: boolean }; warnings: string[]; questions: Question[];
   form_id?: string; library_version?: number; status?: string; builtin?: boolean;
   groups?: { id: string; max?: number; rows?: number; count_field?: string }[]; untranslated?: number;
+  source_lang?: Lang; deva_lang?: Lang;
 }
 export interface VersionRow { form_id: string; version: number; status: string; builtin: boolean; filename: string; question_count: number }
 export interface LibraryForm {

@@ -1,17 +1,25 @@
-"""Marathi / Hindi wording for an uploaded form, without any external service.
+"""Marathi / Hindi / English wording for an uploaded form: one-time translation by the supervisor.
 
-In this order, for every text of a draft (title, section titles, question labels, spoken prompts, option labels):
+A form PDF may be printed in English, Marathi or Hindi (or a mix). The build always keeps the printed wording in the
+"en" slot of every text (the stored questionnaire's canonical key), copied into the other slots. Here each text's
+*source language* is told from its script: Latin = English, Devanagari = the form's Devanagari language
+(`deva_lang`: Marathi or Hindi, detected from the wording at upload; the supervisor can change it). A text is
+"missing" in a language when that slot is empty or still a copy of the source wording.
+
+When the supervisor translates a draft, every missing text is filled, in this order:
   1. translation memory (DB table translation_memory): wording translated before, by a supervisor ("human"), from
-     the CBAC lexicon ("lexicon") or an earlier local machine draft ("machine"). Seen once, never translated again.
-  2. the local IndicTrans2 model (app/mt.py), only when the supervisor asks for it (POST .../translate) and the
-     model is installed. Its wording is marked as a machine draft in the review screen.
-  3. otherwise the text stays English and the review screen counts it as untranslated, for the supervisor to type.
-Whatever the supervisor types in the review screen goes into the memory, so the next form starts better.
+     the CBAC lexicon ("lexicon") or an earlier machine draft ("machine"). Seen once, never translated again.
+  2. Sarvam Translate (real AI mode with SARVAM_API_KEY): any direction between en, hi and mr.
+  3. the local IndicTrans2 model (app/mt.py), when installed: English source only (en -> mr / hi).
+  4. otherwise the slot keeps the source wording and the review screen counts it as untranslated, to type.
+Machine wording is marked for review; nothing the supervisor typed is ever overwritten, and a published version
+never changes. Whatever the supervisor types goes into the memory, so the next form starts better.
 """
 from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -21,12 +29,70 @@ from sqlalchemy.orm import Session
 from ..forms import LANGS, reload_form
 
 TARGETS = [lang for lang in LANGS if lang != "en"]
+DEVA = re.compile(r"[ऀ-ॿ]")
+TIME_BUDGET_S = 200.0  # one translate call stays well inside the proxy's 300 s; a second call resumes from memory
+
+_MR_HINTS = set("आहे आहेत नाही आणि व किंवा च्या चे ची चा करा कोणते कोणती काय तुमचे तुमच्या येथे पत्ता वर्षे".split())
+_HI_HINTS = set("है हैं नहीं और एवं तथा या के की का में से को लिए हेतु करें कौन क्या आपका आपके यहाँ पता वर्ष".split())
 
 
 def key(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip().casefold()[:400]
 
 
+# ------------------------------------------------------------------ source language
+def deva_lang_of(texts: list[str]) -> str:
+    """Marathi or Hindi, for Devanagari wording: marker words vote (ळ is Marathi only). A tie is Marathi."""
+    mr = hi = 0
+    for t in texts:
+        words = re.findall(r"[ऀ-ॿ]+", t)
+        mr += sum(w in _MR_HINTS for w in words) + t.count("ळ")
+        hi += sum(w in _HI_HINTS for w in words)
+    return "hi" if hi > mr else "mr"
+
+
+def detect_source(form: dict[str, Any]) -> dict[str, str]:
+    """{source_lang, deva_lang} of a form, from the printed wording kept in the "en" slots."""
+    printed = [t.get("en", "") for t in _texts(form) if t.get("en")]
+    deva = [s for s in printed if DEVA.search(s)]
+    deva_lang = deva_lang_of(deva) if deva else "mr"
+    return {"source_lang": deva_lang if len(deva) > len(printed) / 2 else "en", "deva_lang": deva_lang}
+
+
+def ensure_source(form: dict[str, Any]) -> dict[str, Any]:
+    if form.get("source_lang") not in LANGS or form.get("deva_lang") not in TARGETS:
+        form.update(detect_source(form))
+    return form
+
+
+def source_of(t: dict[str, str], form: dict[str, Any]) -> tuple[str, str]:
+    """(language, wording) a text was printed in."""
+    en = t.get("en", "")
+    deva = form.get("deva_lang") or "mr"
+    if en and not DEVA.search(en):
+        if is_machine(form, t, "en") and DEVA.search(t.get(deva) or ""):
+            return deva, t[deva]  # the English was machine-made from the printed Devanagari wording
+        return "en", en
+    return deva, en
+
+
+def missing(t: dict[str, str], lang: str, form: dict[str, Any]) -> bool:
+    src_lang, src = source_of(t, form)
+    if not src or lang == src_lang:
+        return False
+    have = (t.get(lang) or "").strip()
+    if not have or have == src.strip():
+        return True
+    # Marathi and Hindi share a script: a slot holding the other one's wording is a copy, not a translation.
+    other = next((x for x in TARGETS if x != lang), None) if lang in TARGETS else None
+    return bool(other) and lang != form.get("deva_lang") and have == (t.get(other) or "").strip()
+
+
+def missing_langs(t: dict[str, str] | None, form: dict[str, Any]) -> list[str]:
+    return [lang for lang in LANGS if t and missing(t, lang, form)]
+
+
+# ------------------------------------------------------------------ translation memory
 def _tm():
     from ..db import TranslationMemory
 
@@ -43,18 +109,21 @@ def lookup(db: Session, text: str, lang: str) -> str | None:
     return row.text if row else None
 
 
-def remember(db: Session, text_en: str, lang: str, text: str, origin: str, user_id: int | None = None) -> None:
-    """Store a translation. Human wording always wins; a machine or lexicon text never overwrites a human one."""
+def remember(db: Session, source: str, lang: str, text: str, origin: str, user_id: int | None = None,
+             commit: bool = True) -> None:
+    """Store a translation of `source` (any language) into `lang`. Human wording always wins; a machine or lexicon
+    text never overwrites a human one."""
     text = (text or "").strip()
-    if not text_en or not text or lang not in TARGETS or text == text_en:
+    if not source or not text or lang not in LANGS or key(text) == key(source):
         return
     TM = _tm()
-    row = db.scalars(select(TM).where(TM.source == key(text_en), TM.lang == lang)).first()
+    row = db.scalars(select(TM).where(TM.source == key(source), TM.lang == lang)).first()
     if row is None:
-        db.add(TM(source=key(text_en), lang=lang, text=text, origin=origin, approved_by=user_id))
+        db.add(TM(source=key(source), lang=lang, text=text, origin=origin, approved_by=user_id))
     elif origin == "human" or row.origin != "human":
         row.text, row.origin, row.approved_by = text, origin, user_id
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def seed_from_lexicon(db: Session) -> None:
@@ -79,6 +148,7 @@ def seed_from_lexicon(db: Session) -> None:
     db.commit()
 
 
+# ------------------------------------------------------------------ the draft's texts
 def _texts(form: dict[str, Any]) -> Iterator[dict[str, str]]:
     """Every translatable {lang: text} of a stored questionnaire (excluded questions are skipped)."""
     for k in ("title", "short_title"):
@@ -95,12 +165,8 @@ def _texts(form: dict[str, Any]) -> Iterator[dict[str, str]]:
             yield o.setdefault("label", {})
 
 
-def _missing(t: dict[str, str], lang: str) -> bool:
-    return bool(t.get("en")) and (not t.get(lang) or t.get(lang) == t["en"])
-
-
 def _load(d: Path) -> dict[str, Any]:
-    return json.loads((d / "form.json").read_text(encoding="utf-8"))
+    return ensure_source(json.loads((d / "form.json").read_text(encoding="utf-8")))
 
 
 def _save(d: Path, form: dict[str, Any]) -> None:
@@ -108,74 +174,127 @@ def _save(d: Path, form: dict[str, Any]) -> None:
     reload_form()
 
 
+def set_source(d: Path, lang: str) -> dict[str, Any]:
+    """The supervisor says which language the PDF is printed in (Marathi / Hindi decides Devanagari wording)."""
+    form = _load(d)
+    form["source_lang"] = lang
+    if lang in TARGETS:
+        form["deva_lang"] = lang
+    _save(d, form)
+    return form
+
+
 def fill_from_memory(db: Session, d: Path, form: dict[str, Any] | None = None, fresh: bool = False) -> int:
-    """Put remembered wording into every untranslated text of the draft in folder d. On a fresh upload (`fresh`)
-    a supervisor's own wording also replaces what the build borrowed from the lexicon for the same English text.
+    """Put remembered wording into every missing text of the draft in folder d. On a fresh upload (`fresh`) a
+    supervisor's own wording also replaces what the build borrowed from the lexicon for the same source text.
     Returns how many texts were filled."""
     seed_from_lexicon(db)
     own = form is None
     form = form if form is not None else _load(d)
+    ensure_source(form)
     n = 0
     for t in _texts(form):
-        for lang in TARGETS:
-            if not t.get("en"):
+        src_lang, src = source_of(t, form)
+        need = {lang for lang in LANGS if missing(t, lang, form)}  # before any slot of this text changes
+        for lang in LANGS:
+            if lang == src_lang or not src:
                 continue
-            row = _row(db, t["en"], lang)
-            if row and (_missing(t, lang) or (fresh and row.origin == "human" and t.get(lang) != row.text)):
+            row = _row(db, src, lang)
+            if row and (lang in need or (fresh and row.origin == "human" and t.get(lang) != row.text)):
                 t[lang] = row.text
                 n += 1
-    if own and n:
-        _save(d, form)
+    if own:
+        _save(d, form)  # also stores the detected source language
     return n
 
 
-def translate_draft(db: Session, d: Path) -> dict[str, Any]:
-    """Memory first, then the local model for what is left (batched per language). Machine wording is remembered
-    as "machine" (a later human edit replaces it) and listed in form.json `machine_text` for the review screen."""
+def _machine(form: dict[str, Any], lang: str, text: str) -> None:
+    """Mark machine wording by its own text, so the mark survives the source wording moving to its own slot."""
+    marks = form.setdefault("machine_text", {}).setdefault(lang, [])
+    if key(text) not in marks:
+        marks.append(key(text))
+
+
+def is_machine(form: dict[str, Any], t: dict[str, str], lang: str) -> bool:
+    return bool(t.get(lang)) and key(t[lang]) in (form.get("machine_text") or {}).get(lang, [])
+
+
+def translate_draft(db: Session, d: Path, translator=None) -> dict[str, Any]:
+    """Fill every missing text: memory, then Sarvam (any direction), then the local model (English source).
+    `translator(texts, src, tgt, deadline) -> {text: translation}` replaces Sarvam (tests)."""
     from .. import mt
 
     form = _load(d)
     stats: dict[str, Any] = {"from_memory": fill_from_memory(db, d, form), "machine": 0, "remaining": 0,
-                             "model_installed": mt.available()}
-    machine = form.setdefault("machine_text", {})
-    for lang in TARGETS:
-        todo = sorted({t["en"] for t in _texts(form) if _missing(t, lang)})
-        if todo and stats["model_installed"]:
-            done = dict(zip(todo, mt.translate(todo, lang)))
-            for t in _texts(form):
-                if _missing(t, lang) and done.get(t["en"]):
-                    t[lang] = done[t["en"]]
+                             "model_installed": mt.available(), "service": False,
+                             "source_lang": form["source_lang"], "deva_lang": form["deva_lang"]}
+    if translator is None:
+        translator = _sarvam_translator()
+    stats["service"] = translator is not None
+    deadline = time.monotonic() + TIME_BUDGET_S
+
+    # What each text needs is decided once, up front: filling a Devanagari text's English turns it English-source.
+    plan: list[tuple[dict[str, str], str, str, list[str]]] = []
+    for t in _texts(form):
+        s_lang, src = source_of(t, form)
+        if src and s_lang != "en" and not (t.get(s_lang) or "").strip():
+            t[s_lang] = src  # the printed wording also sits in its own language's slot
+        need = missing_langs(t, form)
+        if need:
+            plan.append((t, s_lang, src, need))
+
+    for src_lang in ("en", *TARGETS):
+        for lang in LANGS:
+            if lang == src_lang:
+                continue
+            todo = sorted({src for _, s_lang, src, need in plan if s_lang == src_lang and lang in need})
+            if not todo:
+                continue
+            done: dict[str, str] = {}
+            if translator is not None and time.monotonic() < deadline:
+                done = dict(translator(todo, src_lang, lang, deadline))
+            left = [x for x in todo if x not in done]
+            if left and src_lang == "en" and lang in TARGETS and stats["model_installed"] and time.monotonic() < deadline:
+                done.update({en: tr for en, tr in zip(left, mt.translate(left, lang)) if tr})
+            for src, text in done.items():
+                remember(db, src, lang, text, "machine", commit=False)
+            db.commit()
+            for t, s_lang, src, need in plan:
+                if s_lang == src_lang and lang in need and done.get(src):
+                    t[lang] = done[src]
+                    _machine(form, lang, done[src])
                     stats["machine"] += 1
-            for en, text in done.items():
-                if text:
-                    remember(db, en, lang, text, "machine")
-                    machine.setdefault(lang, [])
-                    if key(en) not in machine[lang]:
-                        machine[lang].append(key(en))
-        stats["remaining"] += sum(1 for t in _texts(form) if _missing(t, lang))
+    stats["remaining"] = sum(1 for t in _texts(form) if missing_langs(t, form))
     _save(d, form)
     return stats
 
 
+def _sarvam_translator():
+    from ..config import settings
+
+    if settings.mock or not settings.sarvam_api_key:
+        return None
+    from ..providers.sarvam import translate_texts
+
+    return lambda texts, src, tgt, deadline: translate_texts(settings.sarvam_api_key, texts, src, tgt, deadline)
+
+
 def remember_field(db: Session, d: Path, f: dict[str, Any], patch: dict[str, Any], user_id: int | None) -> None:
-    """A supervisor's wording in the review screen becomes the memory's (human) translation; that text is no
-    longer a machine draft."""
-    edited: list[str] = []
-    for k in ("label", "prompts"):
-        for lang in TARGETS:
-            if lang in (patch.get(k) or {}):
-                remember(db, f.get(k, {}).get("en", ""), lang, patch[k][lang], "human", user_id)
-                edited.append((f.get(k, {}).get("en", ""), lang))  # type: ignore[arg-type]
-    for o in patch.get("options") or []:
-        en = (o.get("label") or {}).get("en", "")
-        for lang in TARGETS:
-            if (o.get("label") or {}).get(lang):
-                remember(db, en, lang, o["label"][lang], "human", user_id)
-                edited.append((en, lang))  # type: ignore[arg-type]
+    """A supervisor's wording in the review screen becomes the memory's (human) translation of the printed wording;
+    that text is no longer a machine draft (saving it is the supervisor's approval)."""
+    form = _load(d)
+    edited = False
+    pairs: list[tuple[dict[str, str], dict[str, str]]] = [(f.get(k, {}), patch.get(k) or {}) for k in ("label", "prompts")]
+    pairs += [(o.get("label", {}), (o.get("label") or {})) for o in patch.get("options") or []]
+    for stored, typed in pairs:
+        src_lang, src = source_of(stored, form)
+        for lang, text in typed.items():
+            if lang in LANGS and lang != src_lang and text:
+                remember(db, src, lang, text, "human", user_id, commit=False)
+            marks = (form.get("machine_text") or {}).get(lang, [])
+            if text and key(text) in marks:
+                marks.remove(key(text))
+                edited = True
+    db.commit()
     if edited:
-        form = _load(d)
-        machine = form.get("machine_text", {})
-        for en, lang in edited:  # type: ignore[misc]
-            if key(en) in machine.get(lang, []):
-                machine[lang].remove(key(en))
         _save(d, form)

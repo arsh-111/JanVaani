@@ -236,8 +236,33 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
     tot = layout.get("_total")
     if tot and any(v is not None for v in result["items"].values()):
         w.text(doc[tot["page"]], tot["rect"], str(result["total"]), size=11, align="center", bold=True)
+    _added_page(doc, answers, w)
     _footer(doc, meta, w)
     return finish(doc)
+
+
+def _added_page(doc: pymupdf.Document, answers: dict[str, Any], w: _Writer) -> None:
+    """Questions the supervisor added to the form have no place on the printed PDF: they get a page of their own
+    at the end, as label + answer lines (identifiers masked, like everywhere else)."""
+    added = [f for f in fields() if f.get("added")]
+    if not added:
+        return
+    size = doc[0].rect
+    page = doc.new_page(width=size.width, height=size.height)
+    x0, x1, y = 42, size.width - 42, 48
+    title = load_form().get("title", {})
+    w.text(page, (x0, y, x1, y + 22), "Additional questions", size=13, bold=True)
+    w.text(page, (x0, y + 20, x1, y + 36), title.get("en", ""), size=8)
+    y += 50
+    for f in added:
+        if y > size.height - 70:
+            page = doc.new_page(width=size.width, height=size.height)
+            y = 48
+        label = f["label"].get("en", f["id"])
+        w.text(page, (x0, y, x1, y + 16), label, size=9.5, bold=True)
+        w.text(page, (x0 + 10, y + 16, x1, y + 32), display(f, answers.get(f["id"])) or " ", size=10)
+        page.draw_line((x0 + 10, y + 33), (x1, y + 33), color=(0.6, 0.6, 0.6), width=0.5)
+        y += 44
 
 
 def _add_sheets(doc: pymupdf.Document, layout: dict[str, Any], answers: dict[str, Any]) -> None:

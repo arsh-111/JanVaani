@@ -49,6 +49,9 @@ describe("FormDraft: review a newly read form before publishing", () => {
     expect(body.prompts.mr).toBe("अर्जदाराचे पूर्ण नाव काय आहे?");
     expect(body.required).toBe(true);
     expect(body.include).toBe(true);
+    fireEvent.click(screen.getByTestId("to-translate"));
+    fireEvent.click(screen.getByTestId("to-publish"));
+    expect(screen.getByTestId("publish-summary")).toHaveTextContent("3 questions will be asked");
     fireEvent.click(screen.getByTestId("publish-form"));
     await waitFor(() => expect(onPublished).toHaveBeenCalled());
     expect(calls.some((c) => c.url === "/api/forms/ration/versions/1/publish" && c.init?.method === "POST")).toBe(true);
@@ -69,17 +72,20 @@ describe("FormDraft: review a newly read form before publishing", () => {
   });
 });
 
-describe("FormDraft: translation stays on the server", () => {
-  it("fills Marathi / Hindi through the local endpoint and says what is left", async () => {
+describe("FormDraft: one-time translation, through this app's server", () => {
+  it("translates from the printed language and says what is left", async () => {
     const calls = mockFetch((url) => (url.endsWith("/translate")
       ? { ...draft(), untranslated: 1, translation: { from_memory: 2, machine: 0, remaining: 3, model_installed: false } } : draft()));
     const onDraft = vi.fn();
-    render(<FormDraft draft={draft({ untranslated: 3 })} lang="en" base="/api/forms/ration/versions/1" onDraft={onDraft}
+    render(<FormDraft draft={draft({ untranslated: 3, source_lang: "mr" })} lang="en" base="/api/forms/ration/versions/1" onDraft={onDraft}
       onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    expect(screen.getByTestId("step-translate")).toHaveTextContent("3"); // the step shows what is left
+    fireEvent.click(screen.getByTestId("step-translate"));
     expect(screen.getByTestId("untranslated-count")).toHaveTextContent("3 questions still need");
+    expect(screen.getByTestId("panel-translate")).toHaveTextContent("into English + Hindi"); // printed in Marathi
     fireEvent.click(screen.getByTestId("translate-local"));
     await waitFor(() => expect(screen.getByTestId("translate-note")).toHaveTextContent("2 from earlier forms"));
-    expect(screen.getByTestId("translate-note")).toHaveTextContent("model is not installed");
+    expect(screen.getByTestId("translate-note")).toHaveTextContent("No translation service is available");
     expect(calls.every((c) => c.url.startsWith("/api/"))).toBe(true); // only this app's own server is called
   });
 
@@ -99,6 +105,51 @@ describe("FormDraft: translation stays on the server", () => {
     const patch = calls.find((c) => c.init?.method === "PATCH")!;
     expect(patch.url).toBe("/api/forms/census/versions/1");
     expect(JSON.parse(String(patch.init!.body))).toEqual({ group_max: { member: 16 } });
+  });
+});
+
+describe("FormDraft: what the reader missed", () => {
+  it("adds a question in the form's own language, with options", async () => {
+    const calls = mockFetch(() => draft());
+    const onDraft = vi.fn();
+    render(<FormDraft draft={draft({ source_lang: "mr" })} lang="en" base="/api/forms/ration/versions/1" onDraft={onDraft}
+      onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("add-question"));
+    expect(screen.getByTestId("new-lang")).toHaveValue("mr");
+    fireEvent.change(screen.getByTestId("new-label"), { target: { value: "रेशन कार्डचा रंग" } });
+    fireEvent.change(screen.getByTestId("new-type"), { target: { value: "choice" } });
+    expect(screen.getByTestId("add-question-save")).toBeDisabled(); // a choice needs two options
+    const [a, b] = screen.getAllByTestId("new-option");
+    fireEvent.change(a, { target: { value: "पिवळा" } });
+    fireEvent.change(b, { target: { value: "केशरी" } });
+    fireEvent.click(screen.getByTestId("add-question-save"));
+    await waitFor(() => expect(onDraft).toHaveBeenCalled());
+    const post = calls.find((c) => c.init?.method === "POST")!;
+    expect(post.url).toBe("/api/forms/ration/versions/1/fields");
+    expect(JSON.parse(String(post.init!.body))).toEqual({ label: { mr: "रेशन कार्डचा रंग" }, type: "choice", required: false,
+      options: [{ label: { mr: "पिवळा" } }, { label: { mr: "केशरी" } }] });
+  });
+
+  it("marks added questions and lets the supervisor see only those to check", () => {
+    mockFetch(() => draft());
+    const d = draft({ questions: [
+      { ...draft().questions[0], needs_review: true },
+      { ...draft().questions[1], id: "added_colour", added: true },
+    ] });
+    render(<FormDraft draft={d} lang="en" base="/b" onDraft={vi.fn()} onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    expect(screen.getByTestId("read-summary")).toHaveTextContent("2 questions read · 1 to check · 1 added by you · 0 left out");
+    expect(screen.getByTestId("added-tag")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("only-check"));
+    expect(screen.getAllByTestId("draft-question")).toHaveLength(1);
+  });
+
+  it("the supervisor can say which language the PDF is printed in", async () => {
+    const calls = mockFetch(() => draft({ source_lang: "hi" }));
+    render(<FormDraft draft={draft()} lang="en" base="/b" onDraft={vi.fn()} onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("step-translate"));
+    fireEvent.change(screen.getByTestId("source-lang"), { target: { value: "hi" } });
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "PATCH")).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.init?.method === "PATCH")!.init!.body))).toEqual({ source_lang: "hi" });
   });
 });
 

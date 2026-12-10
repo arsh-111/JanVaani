@@ -9,7 +9,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -124,17 +124,15 @@ def _form_view(form: dict[str, Any], report: dict[str, Any], uploaded: bool,
     by_id = {f["id"]: f for f in form["fields"]}
     layout = layout or {}
 
-    def untranslated(texts: dict[str, str] | None) -> list[str]:
-        texts = texts or {}
-        return [lang for lang in LANGS if lang != "en" and (not texts.get(lang) or texts.get(lang) == texts.get("en"))]
+    from .pdfform import localize
 
-    machine = {lang: set(v) for lang, v in (form.get("machine_text") or {}).items()}
+    form = localize.ensure_source(form)
+
+    def untranslated(texts: dict[str, str] | None) -> list[str]:
+        return localize.missing_langs(texts, form)
 
     def machine_langs(*texts: dict[str, str] | None) -> list[str]:
-        from .pdfform.localize import key
-
-        return sorted({lang for t in texts if t for lang, keys in machine.items()
-                       if key(t.get("en", "")) in keys and t.get(lang) and t.get(lang) != t.get("en")})
+        return sorted({lang for t in texts if t for lang in LANGS if localize.is_machine(form, t, lang)})
 
     questions = [{"id": f["id"], "section": secs.get(f["section"], f["section"]), "type": f["type"],
                   "machine": machine_langs(f["label"], f.get("prompts")),
@@ -144,6 +142,7 @@ def _form_view(form: dict[str, Any], report: dict[str, Any], uploaded: bool,
                   "group": f.get("group"), "confidence": f.get("confidence"), "needs_review": bool(f.get("needs_review")),
                   "fillable": layout.get(f["id"], {}).get("kind") == "widget",
                   "page": f.get("pdf", {}).get("page", -1) + 1, "generated": bool(f.get("generated")),
+                  "added": bool(f.get("added")),
                   "untranslated": sorted(set(untranslated(f["label"]) + untranslated(f.get("prompts")))),
                   "options": [{"value": o["value"], "label": o["label"]["en"], "labels": o["label"],
                                "score": o.get("score"), "on_pdf": o.get("on_pdf", True), "code": o.get("code")}
@@ -158,6 +157,7 @@ def _form_view(form: dict[str, Any], report: dict[str, Any], uploaded: bool,
         "rules": form.get("rules", {}), "summary": report.get("summary"), "pages": report.get("pages", []),
         "warnings": report.get("warnings", []), "groups": form.get("groups", []), "questions": questions,
         "untranslated": sum(1 for q in questions if q["untranslated"] and not q["excluded"]),
+        "source_lang": form["source_lang"], "deva_lang": form["deva_lang"],
     }
 
 
@@ -297,6 +297,7 @@ class DraftFormIn(BaseModel):
     title: dict[str, str] | None = None
     short_title: dict[str, str] | None = None
     group_max: dict[str, int] | None = None  # household block id -> most members one interview may record
+    source_lang: Literal["en", "hi", "mr"] | None = None  # the language the PDF is printed in
 
 
 @app.patch("/api/forms/{form_id}/versions/{version}")
@@ -306,18 +307,52 @@ def edit_form_version(form_id: str, version: int, body: DraftFormIn,
 
     with get_db() as db:
         v = _draft_or_422(db, form_id, version)
+        patch = body.model_dump(exclude_none=True)
         try:
-            edit_draft_form(registry.dir_of(v), body.model_dump(exclude_none=True))
+            if "source_lang" in patch:
+                from .pdfform import localize
+
+                localize.set_source(registry.dir_of(v), patch.pop("source_lang"))
+            if patch:
+                edit_draft_form(registry.dir_of(v), patch)
         except FormPdfError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
         audit(db, "form_draft_edit", user.id, None, form_id=form_id, version=version, keys=sorted(body.model_dump(exclude_none=True)))
         return _version_view(v)
 
 
+class NewFieldIn(BaseModel):
+    label: dict[str, str]
+    prompts: dict[str, str] | None = None
+    type: str = "text"
+    kind: str | None = None
+    required: bool = False
+    section: str | None = None  # an existing section id; default: "Additional questions" at the end
+    options: list[dict[str, Any]] | None = None
+
+
+@app.post("/api/forms/{form_id}/versions/{version}/fields")
+def add_form_field(form_id: str, version: int, body: NewFieldIn,
+                   user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Add a question the reader missed. It is asked like any other and printed on an "Additional questions" page
+    at the end of the filled PDF (it has no place on the original)."""
+    from .pdfform.store import FormPdfError, add_draft_field
+
+    with get_db() as db:
+        v = _draft_or_422(db, form_id, version)
+        try:
+            f = add_draft_field(registry.dir_of(v), body.model_dump(exclude_none=True))
+        except FormPdfError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        audit(db, "form_draft_add", user.id, None, form_id=form_id, version=version, field=f["id"], type=f["type"])
+        return {**_version_view(v), "added_id": f["id"]}
+
+
 @app.post("/api/forms/{form_id}/versions/{version}/translate")
 def translate_form_version(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
-    """Draft Marathi / Hindi wording for what is still English: translation memory first, then the local
-    IndicTrans2 model when it is installed (never an external service). Machine text stays editable."""
+    """One-time translation of the draft into the two languages it is not printed in (en / hi / mr): translation
+    memory first, then Sarvam Translate (real mode), then the local IndicTrans2 model (English source). Only the
+    form's printed wording is sent; machine text is marked for the supervisor to check before publishing."""
     from .pdfform import localize
 
     with get_db() as db:

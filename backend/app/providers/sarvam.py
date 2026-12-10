@@ -217,3 +217,52 @@ class SarvamTTS(TTSProvider):
             speechstatus.ok("tts")
             audios = r.json().get("audios") or []
             return base64.b64decode(audios[0]) if audios else None
+
+
+# ------------------------------------------------------------------ text translation (form wording, one-time)
+# POST https://api.sarvam.ai/translate {"input", "source_language_code", "target_language_code", "model"} ->
+# {"translated_text"}. mayura:v1 takes up to 1000 characters per call. Used only for a form's printed wording
+# (labels, questions, options) when a supervisor translates a draft: never for anything a family said.
+TRANSLATE_URL = os.environ.get("SARVAM_TRANSLATE_URL", "https://api.sarvam.ai/translate")
+TRANSLATE_MAX = 1000
+
+
+def translate_texts(api_key: str, texts: list[str], src: str, tgt: str, deadline: float,
+                    workers: int = 6) -> dict[str, str]:
+    """Translate each text src -> tgt (en | hi | mr). Returns only the texts that were translated before
+    `deadline` (time.monotonic()); a failure or a text over the limit is simply left out (the caller falls back)."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    model = os.environ.get("SARVAM_TRANSLATE_MODEL", "mayura:v1")
+    out: dict[str, str] = {}
+    todo = [t for t in dict.fromkeys(texts) if t.strip() and len(t) <= TRANSLATE_MAX]
+    if not api_key or not todo:
+        return out
+
+    with httpx.Client(timeout=20, headers={"api-subscription-key": api_key}) as client:
+        def one(text: str) -> tuple[str, str | None]:
+            body = {"input": text, "source_language_code": BCP47[src], "target_language_code": BCP47[tgt],
+                    "model": model, "mode": "formal"}
+            for attempt in range(3):
+                if time.monotonic() > deadline:
+                    return text, None
+                try:
+                    r = client.post(TRANSLATE_URL, json=body)
+                except httpx.HTTPError:
+                    return text, None
+                if r.status_code == 429 or r.status_code >= 500:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                if r.status_code >= 400:
+                    log.warning("Sarvam translate %s->%s refused: %s", src, tgt, r.status_code)  # no text logged
+                    return text, None
+                got = (r.json().get("translated_text") or "").strip()
+                return text, got or None
+            return text, None
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for text, got in pool.map(one, todo):
+                if got:
+                    out[text] = got
+    return out
