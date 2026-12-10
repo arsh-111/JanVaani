@@ -74,22 +74,21 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
     </ol>
   );
   const nav = (back: Step | null, next: Step | null) => (
-    <div className="mt-4 flex flex-wrap justify-between gap-2">
+    <div className="sticky bottom-0 z-10 -mx-5 mt-4 flex flex-wrap justify-between gap-2 border-t-[1.5px] border-line bg-surface/95 px-5 py-3 backdrop-blur" data-testid="step-nav">
       {back ? <button className="jw-btn jw-ghost min-h-11 text-sm" onClick={() => setStep(back)}>‹ {t(lang, "prevStep")}</button> : <span />}
       {next && <button className="jw-btn jw-primary min-h-11 text-sm" onClick={() => setStep(next)} data-testid={`to-${next}`}>{t(lang, "nextStep")} ›</button>}
     </div>
   );
 
   return (
-    <section className="rounded-2xl border-[1.5px] border-primary-soft bg-surface p-4" data-testid="form-draft">
-      <h4 className="jw-serif text-lg font-medium">{t(lang, "draftTitle")}</h4>
-      <p className="text-sm text-muted">{draft.title[lang] ?? draft.title.en} · {draft.source.filename ?? ""}</p>
-      {draft.warnings.length > 0 && (
-        <ul className="mt-2 list-disc pl-5 text-xs text-rv-ink">{draft.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-      )}
+    <section className="jw-card p-5" data-testid="form-draft">
+      <p className="jw-label">{t(lang, "draftTitle")}</p>
+      <h3 className="jw-serif mt-1 text-[22px] font-medium leading-snug">{draft.title[lang] ?? draft.title.en}</h3>
+      <p className="mt-0.5 break-all text-sm text-muted">{draft.source.filename ?? ""}</p>
+      <ReaderNotes warnings={draft.warnings} lang={lang} />
       <PdfLinks info={draft} lang={lang} />
 
-      <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="tablist" aria-label={t(lang, "draftTitle")}>
+      <div className="mt-4 grid grid-cols-2 gap-1.5 md:grid-cols-4" role="tablist" aria-label={t(lang, "draftTitle")}>
         {STEPS.map((s, i) => {
           const on = s.id === step;
           return (
@@ -97,8 +96,8 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
               className={`flex min-h-12 items-center gap-2 rounded-xl border-[1.5px] px-2.5 text-left text-sm transition-colors ${
                 on ? "border-primary bg-soft font-semibold" : "border-line bg-surface hover:border-primary-soft"}`}>
               <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${on ? "bg-primary text-on-primary" : "bg-bg text-muted"}`}>{i + 1}</span>
-              <span className="min-w-0 flex-1 leading-tight">{t(lang, s.label)}</span>
-              {badge[s.id] > 0 && <span className="jw-tag bg-rv text-rv-ink">{badge[s.id]}</span>}
+              <span className="min-w-0 flex-1 break-words leading-tight">{t(lang, s.label)}</span>
+              {badge[s.id] > 0 && <span className="jw-tag shrink-0 bg-rv text-rv-ink">{badge[s.id]}</span>}
             </button>
           );
         })}
@@ -379,5 +378,25 @@ function QuestionEditor({ q, lang, busy, onSave, onCancel }: {
         <button className="jw-btn jw-ghost min-h-11 text-sm" onClick={onCancel}>{t(lang, "cancel")}</button>
       </div>
     </div>
+  );
+}
+
+/** What the PDF reader noted while reading the form: folded away, each note once, long links shortened to their site. */
+export function ReaderNotes({ warnings, lang }: { warnings: string[]; lang: Lang }) {
+  if (!warnings.length) return null;
+  const counts = new Map<string, number>();
+  for (const w of warnings) {
+    const short = w.replace(/https?:\/\/([^/\s'"]+)[^\s'"]*/g, "$1");
+    counts.set(short, (counts.get(short) ?? 0) + 1);
+  }
+  return (
+    <details className="mt-3 rounded-xl bg-rv px-3 py-2 text-sm text-rv-ink" data-testid="reader-notes">
+      <summary className="min-h-11 cursor-pointer py-2 font-semibold">
+        {t(lang, "readerNotes", { n: warnings.length, u: counts.size })}
+      </summary>
+      <ul className="mt-1 list-disc space-y-1 pb-1 pl-5 text-xs">
+        {[...counts].map(([w, n]) => <li key={w} data-testid="reader-note">{w}{n > 1 && <b> ×{n}</b>}</li>)}
+      </ul>
+    </details>
   );
 }

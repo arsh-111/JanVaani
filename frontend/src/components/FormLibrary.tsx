@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, auth } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
 import { FormDraft } from "./FormDraft";
+import { Icon } from "./icons";
+import { SectionHeader } from "./SectionHeader";
 
 type Texts = Partial<Record<Lang, string>>;
 export interface Question {
@@ -36,7 +38,7 @@ const txt = (x: Texts | undefined, lang: Lang) => x?.[lang] ?? x?.en ?? "";
  * version field workers can start interviews on. Published versions are never changed: "Edit" makes a new draft
  * copy, and interviews already started stay on the version they began with.
  */
-export function FormLibrary({ lang }: { lang: Lang }) {
+export function FormLibrary({ lang, onDrafts }: { lang: Lang; onDrafts?: (n: number) => void }) {
   const [forms, setForms] = useState<LibraryForm[] | null>(null);
   const [open, setOpen] = useState<FormInfo | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,6 +48,7 @@ export function FormLibrary({ lang }: { lang: Lang }) {
 
   const refresh = () => api<LibraryForm[]>("/api/forms").then(setForms).catch(() => setForms([]));
   useEffect(() => { void refresh(); }, []);
+  useEffect(() => { onDrafts?.((forms ?? []).filter((f) => f.versions?.some((v) => v.status === "draft")).length); }, [forms, onDrafts]);
 
   const run = async <T,>(fn: () => Promise<T>, then?: (r: T) => void) => {
     setBusy(true); setMsg(null);
@@ -63,29 +66,65 @@ export function FormLibrary({ lang }: { lang: Lang }) {
 
   const openVersion = (formId: string, version: number) => run(() => api<FormInfo>(versionBase(formId, version)), setOpen);
   const pick = (formId: string | null) => { uploadFor.current = formId; file.current?.click(); };
+  const archive = (f: LibraryForm) => run(() => api(`/api/forms/${encodeURIComponent(f.form_id)}/archive`,
+    { method: "POST", json: { archived: f.status !== "archived" } }), () => void refresh());
+  const archiveButton = (f: LibraryForm) => (
+    <button className="jw-btn jw-ghost min-h-11 text-sm" disabled={busy} data-testid="archive-form" onClick={() => void archive(f)}>
+      {t(lang, f.status === "archived" ? "unarchiveForm" : "archiveForm")}
+    </button>
+  );
+  const input = (
+    <input ref={file} type="file" accept="application/pdf,.pdf" className="hidden" data-testid="pdf-input"
+      onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
+  );
+  const status = msg && (
+    <p role="status" className={`mb-3 rounded-xl px-3 py-2 text-sm ${msg.kind === "ok" ? "bg-ok text-ok-ink" : "bg-bad text-bad-ink"}`}>{msg.text}</p>
+  );
+
+  // A form being reviewed gets the whole section: a screen of its own, not a panel inside the list.
+  if (open && open.form_id && open.library_version != null) {
+    const row = forms?.find((f) => f.form_id === open.form_id);
+    const close = () => { setOpen(null); setMsg(null); };
+    return (
+      <section data-testid="form-library">
+        {input}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <button className="jw-btn jw-ghost flex min-h-11 items-center gap-1 text-sm" onClick={close} data-testid="back-to-forms">
+            <Icon name="back" className="h-4 w-4" /> {t(lang, "backToForms")}
+          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {row?.status === "archived" && <span className="jw-tag bg-line text-ink">{t(lang, "archivedTag")}</span>}
+            {row && archiveButton(row)}
+          </div>
+        </div>
+        {status}
+        {open.status === "draft" ? (
+          <FormDraft draft={open} lang={lang} base={versionBase(open.form_id, open.library_version)} onDraft={setOpen}
+            onPublished={() => { setOpen(null); void refresh(); setMsg({ kind: "ok", text: t(lang, "formPublishedMsg") }); }}
+            onDiscarded={() => { setOpen(null); void refresh(); }} />
+        ) : (
+          <PublishedForm info={open} lang={lang} busy={busy} onClose={close}
+            onEdit={() => void run(() => api<FormInfo>(`${versionBase(open.form_id!, open.library_version!)}/edit`, { method: "POST" }),
+              (d) => { setOpen(d); void refresh(); })} />
+        )}
+      </section>
+    );
+  }
 
   return (
-    <section className="jw-card p-5" data-testid="form-library">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className="jw-serif text-xl font-medium">{t(lang, "formLibrary")}</h3>
-          <p className="mt-1 max-w-prose text-xs text-muted">{t(lang, "formLibraryHelp")}</p>
-        </div>
-        <input ref={file} type="file" accept="application/pdf,.pdf" className="hidden" data-testid="pdf-input"
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
+    <section data-testid="form-library">
+      {input}
+      <SectionHeader title={t(lang, "formLibrary")} help={t(lang, "formLibraryHelp")} action={
         <button disabled={busy} onClick={() => pick(null)} className="jw-btn jw-primary min-h-12 text-sm" data-testid="upload-form">
           {busy ? t(lang, "uploading") : t(lang, "uploadNewForm")}
-        </button>
-      </div>
-      {msg && (
-        <p role="status" className={`mt-2 rounded-xl px-3 py-2 text-sm ${msg.kind === "ok" ? "bg-ok text-ok-ink" : "bg-bad text-bad-ink"}`}>{msg.text}</p>
-      )}
+        </button>} />
+      {status}
 
-      <ul className="mt-3 divide-y divide-line rounded-2xl border-[1.5px] border-line" data-testid="form-list">
+      <ul className="jw-card divide-y divide-line p-0" data-testid="form-list">
         {(forms ?? []).map((f) => {
           const draft = f.versions?.find((v) => v.status === "draft");
           return (
-            <li key={f.form_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5" data-testid="form-row">
+            <li key={f.form_id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4" data-testid="form-row">
               <div className="min-w-0">
                 <div className="font-semibold">{txt(f.short_title, lang) || f.form_id}</div>
                 <div className="flex flex-wrap gap-1 text-xs text-muted">
@@ -102,31 +141,13 @@ export function FormLibrary({ lang }: { lang: Lang }) {
                 {f.version != null && <button className="jw-btn jw-ghost min-h-11 text-sm" disabled={busy} data-testid="open-form"
                   onClick={() => void openVersion(f.form_id, f.version!)}>{t(lang, "openForm")}</button>}
                 <button className="jw-btn jw-ghost min-h-11 text-sm" disabled={busy} onClick={() => pick(f.form_id)}>{t(lang, "uploadNewVersion")}</button>
-                {f.version != null && (
-                  <button className="jw-btn jw-ghost min-h-11 text-sm" disabled={busy} data-testid="archive-form"
-                    onClick={() => void run(() => api(`/api/forms/${encodeURIComponent(f.form_id)}/archive`, { method: "POST", json: { archived: f.status !== "archived" } }), () => void refresh())}>
-                    {t(lang, f.status === "archived" ? "unarchiveForm" : "archiveForm")}
-                  </button>
-                )}
+                {archiveButton(f)}
               </div>
             </li>
           );
         })}
       </ul>
 
-      {open && open.form_id && open.library_version != null && (
-        <div className="mt-4">
-          {open.status === "draft" ? (
-            <FormDraft draft={open} lang={lang} base={versionBase(open.form_id, open.library_version)} onDraft={setOpen}
-              onPublished={() => { setOpen(null); void refresh(); setMsg({ kind: "ok", text: t(lang, "formPublishedMsg") }); }}
-              onDiscarded={() => { setOpen(null); void refresh(); }} />
-          ) : (
-            <PublishedForm info={open} lang={lang} busy={busy} onClose={() => setOpen(null)}
-              onEdit={() => void run(() => api<FormInfo>(`${versionBase(open.form_id!, open.library_version!)}/edit`, { method: "POST" }),
-                (d) => { setOpen(d); void refresh(); })} />
-          )}
-        </div>
-      )}
     </section>
   );
 }
@@ -140,7 +161,7 @@ function PublishedForm({ info, lang, busy, onEdit, onClose }: { info: FormInfo; 
   }
   const formPages = info.source.form_pages?.length ?? 0;
   return (
-    <section className="rounded-2xl border-[1.5px] border-line bg-surface p-4" data-testid="published-form">
+    <section className="jw-card p-5" data-testid="published-form">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="jw-serif text-lg font-medium">{txt(info.title, lang)}</h4>
