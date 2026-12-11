@@ -36,7 +36,7 @@ npm test             # DOM discovery / filling tests (jsdom, incl. React-control
 |---|---|
 | Toolbar click injects the mic into **this tab only** (`activeTab` + `scripting`; no standing site access) | `src/background.ts` |
 | Find empty, visible, editable questions: labels, `aria-labelledby`/`aria-label`, legends, Google Forms list items, Greenhouse field containers, Workday `formLabel`, placeholders | `src/discover.ts` |
-| Record 16 kHz WAV for the server (Sarvam) + browser speech recognition as the fallback | `src/recorder.ts` |
+| Record and cut at pauses into 16 kHz WAV phrases for the server (Sarvam) + browser speech recognition as the fallback | `src/recorder.ts` |
 | `POST /api/webform/transcribe` (Sarvam batch STT; 503 → browser transcript), `POST /api/webform/extract` (rules, then a bounded Groq call; every value verified against the transcript) | `backend/app/webform.py` |
 | Fill with native setters + `input`/`change`/`blur` (React/Vue-safe) or real clicks for radios/checkboxes, then read back each control | `src/fill.ts` |
 | Floating mic in a closed Shadow DOM: idle / recording / processing / success / error | `src/widget.ts` |
@@ -51,14 +51,21 @@ nothing is filled.
 
 ## Live filling
 
-While the mic is on, the browser's own speech recognition (Chrome / Edge, no key) marks the end of each phrase at a
-short pause. That phrase goes to `POST /api/webform/extract` straight away, with the phrase before it as `context`
+While the mic is on, the recording is cut into phrases at pauses (about 0.7 s of quiet after speech; sounds shorter
+than 0.5 s, like a cough or a click, are ignored). Each phrase goes to `POST /api/webform/transcribe` (Sarvam, on
+JanVaani's own server) and its text to `POST /api/webform/extract` straight away, with the phrase before it as `context`
 (so "actually, 4" knows which question it corrects; answers already taken from the context are not repeated), and
 its answers are written into the page in about a second. Fields are looked up again before every phrase, so a
 question that has just been answered, by you or by JanVaani, counts as answered. Each phrase is one undo step.
 
-If the browser has no live speech recognition (or it is blocked), the whole recording is sent once when you tap
-stop, as before: server speech (Sarvam) first, then whatever the browser heard.
+If the server has no speech provider (503, e.g. local mock mode), the browser's own speech recognition (Chrome /
+Edge) gives the phrases instead. Once the server has transcribed a phrase, browser recognition is switched off, so
+the voice goes only to JanVaani's server. Tapping stop sends just the last phrase. If nothing was heard live, the
+whole recording is sent once, as before.
+
+**Sarvam usage.** Sarvam bills per second of audio, so only speech is sent: no silence between answers, and just
+0.2 s of each pause. Each user may send `WEBFORM_STT_DAILY_SECONDS` (default 1800, i.e. 30 min) a day, counted in
+India time; after that the server answers 503 `stt_quota` and the browser's recognition takes over.
 
 ## Conversational corrections
 

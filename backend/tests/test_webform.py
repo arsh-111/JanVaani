@@ -158,3 +158,36 @@ def test_api_requires_login_validates_and_extracts(client):  # noqa: F811
     # mock mode has no server speech recognition: the extension falls back to the browser's
     r = client.post("/api/webform/transcribe", content=b"RIFF....", headers={**auth, "Content-Type": "audio/wav"})
     assert r.status_code == 503 and r.json()["detail"]["code"] == "stt_unavailable"
+
+
+def _clip(seconds: float) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+        w.writeframes(b"\0\0" * int(16000 * seconds))
+    return buf.getvalue()
+
+
+def test_transcribe_daily_limit(client, monkeypatch):  # noqa: F811
+    """Each user may send so many seconds a day to Sarvam (billed per second, rounded up); then the extension is told
+    to use browser speech (503). Bad audio is refused before anything is sent."""
+    from app import main
+    from app.providers import sarvam
+
+    calls = []
+
+    async def fake(key, wav, lang):
+        calls.append(len(wav))
+        return "my name is ramesh"
+    monkeypatch.setattr(main.providers, "stt_status", lambda: {"active": "sarvam"})
+    monkeypatch.setattr(sarvam, "transcribe_wav", fake)
+    monkeypatch.setattr(main.settings, "webform_stt_daily_seconds", 5)
+    auth = {"Authorization": f"Bearer {login(client)}", "Content-Type": "audio/wav"}
+    post = lambda body: client.post("/api/webform/transcribe", content=body, headers=auth)  # noqa: E731
+
+    assert post(b"RIFF....").status_code == 400  # not a readable WAV: never sent
+    assert post(_clip(2.2)).json() == {"transcript": "my name is ramesh"}  # 3 s used (rounded up)
+    assert post(_clip(2)).status_code == 200  # 5 s used
+    r = post(_clip(0.5))
+    assert r.status_code == 503 and r.json()["detail"]["code"] == "stt_quota"
+    assert len(calls) == 2

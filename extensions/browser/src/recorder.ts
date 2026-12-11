@@ -1,6 +1,7 @@
 // Mic capture in the page (the site asks the person for microphone access once). Two things run together:
-// raw audio as a 16 kHz WAV for the server's speech provider (Sarvam), and the browser's own speech recognition,
-// used only when the server has no speech provider or it fails (the same fallback order as the JanVaani app).
+// raw audio for the server's speech provider (Sarvam), cut into phrases at pauses so each one can be filled while
+// the person keeps talking, and the browser's own speech recognition, used only when the server has no speech
+// provider (the same fallback order as the JanVaani app).
 
 const RATE = 16000;
 const MAX_SECONDS = 300;
@@ -21,12 +22,14 @@ export class Recorder {
   private analyser?: AnalyserNode;
   private levelBuf?: Float32Array<ArrayBuffer>;
   onLimit?: () => void;
-  /** Live filling: called with each finished phrase (after a short pause) while recording. */
+  /** Live filling, browser speech: called with each finished phrase (after a short pause) while recording. */
   onPhrase?: (text: string) => void;
+  /** Live filling, server speech: each spoken phrase as a 16 kHz WAV, cut at the pause after it. */
+  onSegment?: (wav: Blob) => void;
+  private segmenter?: Segmenter;
   private speechDead = false;
 
   /** True when the browser's live speech recognition is running (else only the recorded clip can be used). */
-  get liveSpeech(): boolean { return !!this.speech && !this.speechDead; }
 
   async start(lang: string): Promise<void> {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -36,11 +39,16 @@ export class Recorder {
     // shortcut: ScriptProcessor is deprecated but needs no worklet file the page CSP could block; move to AudioWorklet if Chrome drops it
     this.node = this.ctx.createScriptProcessor(4096, 1, 1);
     let total = 0;
+    const rate = this.ctx.sampleRate;
+    this.segmenter = new Segmenter(4096 / rate);
     this.node.onaudioprocess = (e) => {
       const data = new Float32Array(e.inputBuffer.getChannelData(0));
       this.chunks.push(data);
       total += data.length;
-      if (total > this.ctx!.sampleRate * MAX_SECONDS) this.onLimit?.();
+      let sum = 0;
+      for (const v of data) sum += v * v;
+      this.emit(this.segmenter?.push(Math.sqrt(sum / data.length)) ?? null, rate);
+      if (total > rate * MAX_SECONDS) this.onLimit?.();
     };
     src.connect(this.node);
     this.node.connect(this.ctx.destination);
@@ -48,6 +56,23 @@ export class Recorder {
     this.analyser.fftSize = 1024;
     src.connect(this.analyser);
     this.startSpeech(lang);
+  }
+
+  private emit(seg: [number, number] | null, rate: number) {
+    if (seg && this.onSegment) this.onSegment(toWav(this.chunks.slice(seg[0], seg[1]), rate));
+  }
+
+  /** The server does the listening: stop the browser's recognition (it also sends the voice to Google / Microsoft). */
+  stopBrowserSpeech() {
+    this.speechDead = true;
+    try { this.speech?.abort(); } catch { /* already stopped */ }
+  }
+
+  /** The server stopped transcribing (e.g. the daily limit): the browser listens again. */
+  resumeBrowserSpeech() {
+    if (!this.speech || !this.live) return;
+    this.speechDead = false;
+    try { this.speech.start(); } catch { /* already running */ }
   }
 
   /** How loud the mic is right now: 0 (silence / room noise) to 1 (loud speech). Drives the widget's waveform. */
@@ -85,7 +110,7 @@ export class Recorder {
   async stop(): Promise<{ wav: Blob; browserText: string }> {
     this.live = false;
     const done = new Promise<void>((resolve) => {
-      if (!this.speech) return resolve();
+      if (!this.speech || this.speechDead) return resolve(); // already ended
       const timer = setTimeout(resolve, 1500);
       this.speech.onend = () => { clearTimeout(timer); resolve(); };
       this.speech.stop();
@@ -93,6 +118,7 @@ export class Recorder {
     this.node?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
     const rate = this.ctx?.sampleRate ?? RATE;
+    this.emit(this.segmenter?.flush() ?? null, rate); // the phrase still being spoken when the person tapped stop
     await this.ctx?.close();
     await done;
     return { wav: toWav(this.chunks, rate), browserText: this.heard.join(" ").trim() };
@@ -104,6 +130,54 @@ export class Recorder {
     this.node?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
     void this.ctx?.close();
+  }
+}
+
+/** Finds phrases in the mic's loudness, one RMS value per audio block: speech, then a pause of `pause` seconds,
+ *  gives the block range of that phrase (with a little lead-in so the first syllable is not clipped, and only `tail`
+ *  seconds of the pause, since Sarvam bills every second sent). Bursts with
+ *  less than `minSpeech` seconds of voice (a cough, a click) are dropped; a phrase never runs past `maxLen`. */
+export class Segmenter {
+  private noise = 0.01;
+  private active = false;
+  private start = 0;
+  private voiced = 0;
+  private silent = 0;
+  private last = 0; // last loud block
+  private n = 0;
+
+  constructor(private block: number, private pause = 0.7, private minSpeech = 0.5, private maxLen = 20, private lead = 0.3,
+    private tail = 0.2) {}
+
+  push(rms: number): [number, number] | null {
+    const i = this.n++;
+    const loud = rms > Math.max(0.015, this.noise * 3);
+    if (!loud && !this.active) this.noise = this.noise * 0.95 + rms * 0.05; // follow the room's background level
+    if (loud) {
+      if (!this.active) { this.active = true; this.start = Math.max(0, i - Math.round(this.lead / this.block)); }
+      this.voiced += this.block;
+      this.silent = 0;
+      this.last = i;
+    } else if (this.active) {
+      this.silent += this.block;
+    }
+    if (!this.active) return null;
+    if (this.silent >= this.pause || (i + 1 - this.start) * this.block >= this.maxLen) return this.cut(i + 1);
+    return null;
+  }
+
+  /** Recording stopped: the phrase in progress, if it had enough voice. */
+  flush(): [number, number] | null {
+    return this.active ? this.cut(this.n) : null;
+  }
+
+  private cut(end: number): [number, number] | null {
+    end = Math.min(end, this.last + 1 + Math.round(this.tail / this.block));
+    const seg: [number, number] | null = this.voiced >= this.minSpeech ? [this.start, end] : null;
+    this.active = false;
+    this.voiced = 0;
+    this.silent = 0;
+    return seg;
   }
 }
 

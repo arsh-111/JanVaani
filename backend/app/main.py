@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import io
 import json
 import logging
 import os
 import time
+import wave
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlencode, urlparse
@@ -817,23 +819,54 @@ def me(user: User = Depends(current_user)) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ browser extension: any web form
 MAX_CLIP_BYTES = 12 * 1024 * 1024  # ~6 min of 16 kHz 16-bit mono WAV
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _clip_seconds(wav: bytes) -> int | None:
+    """Length of a WAV clip, rounded up to whole seconds as Sarvam bills it; None if it is not a readable WAV."""
+    try:
+        with wave.open(io.BytesIO(wav)) as w:
+            return -(-w.getnframes() // w.getframerate())
+    except (wave.Error, EOFError, ZeroDivisionError):
+        return None
+
+
+def _stt_used(user: User) -> int:
+    """Seconds this user sent to Sarvam today (India time), kept on the user so restarts don't reset it."""
+    usage = (user.profile or {}).get("stt_usage") or {}
+    return int(usage.get("seconds", 0)) if usage.get("day") == datetime.now(IST).date().isoformat() else 0
+
+
+def _stt_charge(user_id: int, seconds: int) -> None:
+    with get_db() as db:
+        u = db.get(User, user_id)
+        if u:
+            u.profile = {**(u.profile or {}), "stt_usage": {"day": datetime.now(IST).date().isoformat(),
+                                                          "seconds": _stt_used(u) + seconds}}
+            db.commit()
 
 
 @app.post("/api/webform/transcribe")
 async def webform_transcribe(request: Request, lang: str = Query(default="auto", pattern="^(auto|mr|hi|en)$"),
                              user: User = Depends(current_user)) -> dict[str, Any]:
     """A recorded clip (audio/wav) -> text with the server's speech provider. 503 stt_unavailable: no server STT
-    configured (mock mode, no key), so the extension uses what browser speech recognition heard instead."""
+    configured (mock mode, no key) or the user's daily limit is used up, so the extension uses browser speech instead."""
     if providers.stt_status()["active"] != "sarvam":
         raise HTTPException(status_code=503, detail={"code": "stt_unavailable"})
     wav = await request.body()
-    if not wav or len(wav) > MAX_CLIP_BYTES or not wav.startswith(b"RIFF"):
+    seconds = _clip_seconds(wav) if wav and len(wav) <= MAX_CLIP_BYTES and wav.startswith(b"RIFF") else None
+    if seconds is None:
         raise HTTPException(status_code=400, detail={"code": "bad_audio"})
+    if _stt_used(user) + seconds > settings.webform_stt_daily_seconds:
+        # shortcut: two clips sent at the same moment can both pass the check; fine for a cost guard, not exact billing
+        log.info("webform stt: daily limit reached for user %s", user.id)
+        raise HTTPException(status_code=503, detail={"code": "stt_quota"})  # 503: the extension uses browser speech
     from .providers.sarvam import transcribe_wav
 
     text = await transcribe_wav(settings.sarvam_api_key, wav, lang)
     if text is None:
         raise HTTPException(status_code=503, detail={"code": "stt_unavailable"})
+    _stt_charge(user.id, seconds)
     log.info("webform stt: %d bytes audio -> %d chars", len(wav), len(text))  # never the words themselves
     return {"transcript": text}
 
