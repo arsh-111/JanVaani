@@ -54,8 +54,20 @@ def enabled() -> bool:
     return bool(client_id() and client_secret())
 
 
-def redirect_uri() -> str:
-    return os.environ.get("GOOGLE_REDIRECT_URI", "").strip() or "http://localhost:8080/api/auth/google/callback"
+HOST = re.compile(r"[a-z0-9.-]{1,253}(:\d{1,5})?")
+
+
+def redirect_uri(host: str | None = None) -> str:
+    """Where Google sends the person back: GOOGLE_REDIRECT_URI, else the address they opened (nginx passes the public
+    Host). A forged Host gains nothing: Google only redirects to URIs registered for this client."""
+    fixed = os.environ.get("GOOGLE_REDIRECT_URI", "").strip()
+    if fixed:
+        return fixed
+    host = (host or "").strip().lower()
+    if not HOST.fullmatch(host):
+        return "http://localhost:8080/api/auth/google/callback"
+    local = host.split(":")[0] in ("localhost", "127.0.0.1")
+    return f"{'http' if local else 'https'}://{host}/api/auth/google/callback"  # hosted: always https
 
 
 # ------------------------------------------------------------------ signed flow cookie (state, nonce, PKCE verifier)
@@ -83,15 +95,15 @@ def _open(value: str) -> dict[str, Any] | None:
         return None
 
 
-def start() -> tuple[str, str]:
+def start(host: str | None = None) -> tuple[str, str]:
     """-> (Google sign-in URL, flow cookie value)."""
     if not enabled():
         raise GoogleError("google_disabled")
     flow = {"state": secrets.token_urlsafe(24), "nonce": secrets.token_urlsafe(24), "verifier": secrets.token_urlsafe(48),
-            "exp": int(time.time()) + FLOW_TTL_S}
+            "redirect": redirect_uri(host), "exp": int(time.time()) + FLOW_TTL_S}
     challenge = _b64(hashlib.sha256(flow["verifier"].encode()).digest())
     url = AUTH_URL + "?" + urlencode({
-        "client_id": client_id(), "redirect_uri": redirect_uri(), "response_type": "code", "scope": "openid email profile",
+        "client_id": client_id(), "redirect_uri": flow["redirect"], "response_type": "code", "scope": "openid email profile",
         "state": flow["state"], "nonce": flow["nonce"], "code_challenge": challenge, "code_challenge_method": "S256",
         "prompt": "select_account"})
     return url, _seal(flow)
@@ -115,7 +127,7 @@ def identity(code: str, flow: dict[str, Any]) -> dict[str, Any]:
     """Swap Google's code for the person's verified identity: {"sub", "email", "name"}."""
     try:
         r = httpx.post(TOKEN_URL, timeout=10, data={
-            "code": code, "client_id": client_id(), "client_secret": client_secret(), "redirect_uri": redirect_uri(),
+            "code": code, "client_id": client_id(), "client_secret": client_secret(), "redirect_uri": flow["redirect"],
             "grant_type": "authorization_code", "code_verifier": flow["verifier"]})
     except httpx.HTTPError:
         raise GoogleError("google_failed") from None

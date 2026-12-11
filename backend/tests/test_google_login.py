@@ -36,7 +36,7 @@ def google(monkeypatch):
 
 
 def _start(client):  # noqa: F811
-    r = client.get("/api/auth/google/start", follow_redirects=False)
+    r = client.get("/api/auth/google/start", headers={"host": "localhost:8080"}, follow_redirects=False)
     return r, parse_qs(urlparse(r.headers["location"]).query)
 
 
@@ -55,7 +55,7 @@ def test_start_uses_pkce_state_nonce_and_minimal_scopes(client, google):  # noqa
     r, q = _start(client)
     assert r.headers["location"].startswith(google_auth.AUTH_URL)
     assert q["scope"] == ["openid email profile"] and q["code_challenge_method"] == ["S256"] and q["state"] and q["nonce"]
-    assert q["redirect_uri"] == ["http://localhost:8080/api/auth/google/callback"]
+    assert q["redirect_uri"] == ["http://localhost:8080/api/auth/google/callback"]  # the address that was opened
     cookie = r.headers["set-cookie"]
     assert "httponly" in cookie.lower() and "samesite=lax" in cookie.lower() and "Path=/api/auth/google" in cookie
     assert "test-secret" not in r.headers["location"]
@@ -154,3 +154,22 @@ def test_disabled_without_keys(client, monkeypatch):  # noqa: F811
     assert client.get("/api/auth/providers").json() == {"google": False}
     r = client.get("/api/auth/google/start", follow_redirects=False)
     assert r.headers["location"] == "/#google_error=google_disabled"
+
+
+def test_google_returns_to_the_address_that_was_opened(client, google, monkeypatch):  # noqa: F811
+    """No GOOGLE_REDIRECT_URI: a phone on the hosted site must come back to the hosted site, never to localhost."""
+    _register(client)
+    hosted = "frontend-production-25a39ee5.up.railway.app"
+    r = client.get(f"https://{hosted}/api/auth/google/start", follow_redirects=False)
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    assert q["redirect_uri"] == [f"https://{hosted}/api/auth/google/callback"]
+    assert "secure" in r.headers["set-cookie"].lower()
+    google["_nonce"] = q["nonce"][0]
+    back = client.get(f"https://{hosted}/api/auth/google/callback?code=abc&state={q['state'][0]}", follow_redirects=False)
+    assert google["redirect_uri"] == f"https://{hosted}/api/auth/google/callback"  # same URI at the code exchange
+    assert "google_code=" in back.headers["location"]
+    r = client.get("/api/auth/google/start", headers={"host": "localhost:8080"}, follow_redirects=False)
+    assert parse_qs(urlparse(r.headers["location"]).query)["redirect_uri"] == ["http://localhost:8080/api/auth/google/callback"]
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://janvaani.example/api/auth/google/callback")
+    r = client.get(f"https://{hosted}/api/auth/google/start", follow_redirects=False)
+    assert parse_qs(urlparse(r.headers["location"]).query)["redirect_uri"] == ["https://janvaani.example/api/auth/google/callback"]

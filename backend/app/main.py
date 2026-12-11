@@ -700,14 +700,14 @@ def _google_back(**fragment: str) -> RedirectResponse:
 
 
 @app.get("/api/auth/google/start")
-def google_start() -> Response:
+def google_start(request: Request) -> Response:
     try:
-        url, flow = google_auth.start()
+        url, flow = google_auth.start(request.headers.get("host"))
     except google_auth.GoogleError as e:
         return _google_back(error=e.code)
     r = RedirectResponse(url, status_code=302)
     r.set_cookie(google_auth.COOKIE, flow, max_age=google_auth.FLOW_TTL_S, path=google_auth.COOKIE_PATH, httponly=True,
-                 secure=google_auth.redirect_uri().startswith("https://"), samesite="lax")
+                 secure=google_auth.redirect_uri(request.headers.get("host")).startswith("https://"), samesite="lax")
     r.headers["Cache-Control"] = "no-store"
     return r
 
