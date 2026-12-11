@@ -165,6 +165,15 @@ class InterviewSession:
             self._write_record(rec, self.answers, self.meta, self.flags)
             db.commit()
 
+    async def close(self) -> None:
+        """The connection ended: let AI clean-ups already running finish (each is bounded by its own timeout), then
+        save. Without the wait, a late clean-up could write this session's answers over an edit made after it ended."""
+        if self._bg:
+            await asyncio.wait(set(self._bg), timeout=settings.ai_refine_timeout_s + 1)
+            for task in list(self._bg):
+                task.cancel()
+        self.save()
+
     def for_member(self, fid: str | None) -> str | None:
         """Speech matched a household-block question (matched on member 1's copy): the member being interviewed."""
         if not fid:

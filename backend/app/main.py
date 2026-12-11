@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import accounts, audiogate, google_auth, providers, review, scoring, speechstatus, ttscache, webform
+from . import accounts, audiogate, bodylimit, google_auth, providers, review, scoring, speechstatus, ttscache, webform
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
 from .db import (AshaEmail, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
@@ -56,8 +56,8 @@ class _RedactQueryStrings(logging.Filter):
 
 for _name in ("uvicorn.access", "uvicorn.error"):
     logging.getLogger(_name).addFilter(_RedactQueryStrings())
-SESSIONS: dict[str, InterviewSession] = {}
-LIVE: set[str] = set()  # interviews with an open connection right now (an ASHA's device)
+SESSIONS: dict[str, InterviewSession] = {}  # interviews with an open connection: edits made meanwhile reach them
+LIVE: dict[str, int] = {}  # record id -> open connections now (an ASHA's device; a reconnect briefly makes two)
 AUDIO_DIR = Path(settings.database_url.removeprefix("sqlite:///")).parent / "audio" if settings.database_url.startswith("sqlite:///") else Path("data/audio")
 
 
@@ -237,7 +237,7 @@ async def upload_form(request: Request, form_id: str | None = None,
     interviews never see a draft. No external service is called: reading, OCR and translation run on this server."""
     from .pdfform.store import FormPdfError
 
-    data = await request.body()
+    data = await bodylimit.read_body(request, bodylimit.PDF_MAX_BYTES)
     name = (request.headers.get("x-filename") or "form.pdf").replace("/", "_").replace("\\", "_")[:120]
 
     def work() -> Any:
@@ -818,7 +818,7 @@ def me(user: User = Depends(current_user)) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ browser extension: any web form
-MAX_CLIP_BYTES = 12 * 1024 * 1024  # ~6 min of 16 kHz 16-bit mono WAV
+MAX_CLIP_BYTES = bodylimit.CLIP_MAX_BYTES
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
@@ -853,8 +853,8 @@ async def webform_transcribe(request: Request, lang: str = Query(default="auto",
     configured (mock mode, no key) or the user's daily limit is used up, so the extension uses browser speech instead."""
     if providers.stt_status()["active"] != "sarvam":
         raise HTTPException(status_code=503, detail={"code": "stt_unavailable"})
-    wav = await request.body()
-    seconds = _clip_seconds(wav) if wav and len(wav) <= MAX_CLIP_BYTES and wav.startswith(b"RIFF") else None
+    wav = await bodylimit.read_body(request, MAX_CLIP_BYTES)
+    seconds = _clip_seconds(wav) if wav and wav.startswith(b"RIFF") else None
     if seconds is None:
         raise HTTPException(status_code=400, detail={"code": "bad_audio"})
     if _stt_used(user) + seconds > settings.webform_stt_daily_seconds:
@@ -1277,10 +1277,15 @@ def record_pdf(record_id: str, request: Request, token: str | None = Query(defau
 async def upload_audio(record_id: str, request: Request, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
     """Offline drafts: the browser keeps PCM audio in IndexedDB and uploads it here when back online."""
     _load_record(record_id, user)
-    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-    data = await request.body()
-    path = AUDIO_DIR / f"{record_id}-{int(datetime.now().timestamp())}.pcm"
-    path.write_bytes(data)
+    data = await bodylimit.read_body(request, bodylimit.AUDIO_MAX_BYTES)
+    if not data:
+        raise HTTPException(status_code=400, detail={"code": "empty"})
+
+    def store() -> None:  # disk write off the event loop; a unique name so parts sent in one second never collide
+        AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+        (AUDIO_DIR / f"{record_id}-{time.time_ns()}.pcm").write_bytes(data)
+
+    await run_in_threadpool(store)
     with get_db() as db:
         audit(db, "save", user.id, record_id, audio_bytes=len(data))
     return {"stored": len(data)}
@@ -1377,8 +1382,9 @@ def form_pages() -> list[int]:
 async def csp_report(request: Request) -> Response:
     """Content-Security-Policy violation reports from the browser. Logged without paths, queries (tokens) or
     sample code; identical reports are logged at most once a minute."""
-    body = await request.body()
-    if len(body) > 16_384:
+    try:
+        body = await bodylimit.read_body(request, 16_384)
+    except HTTPException:
         return Response(status_code=413)
     try:
         data = json.loads(body or b"{}")
@@ -1465,7 +1471,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
     stt = providers.make_stt(status["active"])
     sess = InterviewSession(record_id, user, emit, stt, providers.make_llm(), lang, conv, mode)
     SESSIONS[record_id] = sess
-    LIVE.add(record_id)
+    LIVE[record_id] = LIVE.get(record_id, 0) + 1
     await emit({"type": "session", "record_id": record_id, "stt": status, "llm": providers.llm_status(),
                 "tts": providers.tts_status(), "mock": settings.mock, "audio_gate": audiogate.config()})
     if status["warning"]:
@@ -1542,9 +1548,15 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
         log.exception("session error")
         await emit({"type": "error", "message": f"Session error: {type(e).__name__}"})
     finally:
-        LIVE.discard(record_id)
+        left = LIVE.get(record_id, 1) - 1
+        if left > 0:
+            LIVE[record_id] = left
+        else:
+            LIVE.pop(record_id, None)
         meter.log()
         await sess.stt.stop()
-        sess.save()
+        await sess.close()
+        if SESSIONS.get(record_id) is sess:  # a reconnect may already have put a newer session here
+            SESSIONS.pop(record_id, None)
         with get_db() as db:
             audit(db, "save", user.id, record_id, phase=sess.phase)
