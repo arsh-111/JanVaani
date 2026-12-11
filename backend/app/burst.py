@@ -188,7 +188,7 @@ SYMPTOM_CUES = {fid: tuple(map(_phrases, groups)) for fid, groups in SYMPTOMS.it
 WORD = re.compile(r"[\w\u0900-\u0963\u0970-\u097f]+")
 WORD_CHARS = r"\w\u0900-\u0963\u0970-\u097f"
 SEPARATOR = re.compile(
-    rf"[,;!?।॥！？]+|(?<!\d)\.|\.(?!\d)|\n+|"
+    rf"[,;!?।॥！？]+|\.(?![{WORD_CHARS}])|\n+|"  # "3.5", "x@gmail.com", "site.org/apply" stay whole
     rf"(?<![{WORD_CHARS}])(?:and|but|आणि|पण|और|लेकिन|मगर|ani|aur)(?![{WORD_CHARS}])", re.I
 )
 ADJACENT_CARRIERS = NAME_CUES | ADDRESS_CUES | AGE_CUES | AGE_SUBJECT | PHONE | IDENTIFIER | WAIST

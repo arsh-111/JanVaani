@@ -16,7 +16,7 @@ const loud = (n: number) => Array(n).fill(0.2);
 
 describe("Segmenter", () => {
   it("cuts a phrase at the pause after it, with a short lead-in", () => {
-    expect(run([...quiet(10), ...loud(10), ...quiet(10)])).toEqual([[7, 22]]); // 0.2 s of the pause, not all 0.7 s
+    expect(run([...quiet(10), ...loud(10), ...quiet(10)])).toEqual([[7, 22]]); // 0.2 s of the pause, not all 0.5 s
   });
 
   it("splits two phrases separated by a pause, but not by a short breath", () => {
@@ -35,7 +35,7 @@ describe("Segmenter", () => {
   it("never lets one phrase run past the maximum length", () => {
     const segs = run(loud(450));
     expect(segs.length).toBeGreaterThanOrEqual(2);
-    for (const [a, b] of segs) expect((b - a) * BLOCK).toBeLessThanOrEqual(20);
+    for (const [a, b] of segs) expect((b - a) * BLOCK).toBeLessThanOrEqual(10);
   });
 
   it("follows a noisy room instead of treating the hum as speech", () => {

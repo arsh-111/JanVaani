@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -39,11 +40,13 @@ async def webform_transcribe(request: Request, lang: str = Query(default="auto",
         raise HTTPException(status_code=503, detail={"code": "stt_quota"})  # 503: the extension uses browser speech
     from ..providers.sarvam import transcribe_wav
 
+    started = time.perf_counter()
     text = await transcribe_wav(settings.sarvam_api_key, wav, lang)
     if text is None:
         raise HTTPException(status_code=503, detail={"code": "stt_unavailable"})
     await run_in_threadpool(stt_charge, user.id, seconds)
-    log.info("webform stt: %d bytes audio -> %d chars", len(wav), len(text))  # never the words themselves
+    log.info("webform stt: %.1f s audio -> %d chars in %d ms", seconds, len(text),  # never the words themselves
+             (time.perf_counter() - started) * 1000)
     return {"transcript": text}
 
 
@@ -51,10 +54,13 @@ async def webform_transcribe(request: Request, lang: str = Query(default="auto",
 async def webform_extract(body: webform.WebFormIn, user: User = Depends(current_user)) -> dict[str, Any]:
     """Map one spoken transcript onto a form discovered on a web page. Nothing is stored except an audit line with
     counts; the page schema lives for this request only."""
+    started = time.perf_counter()
     try:
         out = await asyncio.wait_for(webform.extract_form(body, providers.make_llm()), timeout=20)
     except asyncio.TimeoutError:
         out = await webform.extract_form(body, providers.mock.MockLLM())  # AI too slow: rules only
+    log.info("webform extract: %d fields, %d filled, ai=%s in %d ms", len(body.fields), len(out["results"]), out["ai"],
+             (time.perf_counter() - started) * 1000)
     await run_in_threadpool(audit_line, "webform_extract", user.id, fields=len(body.fields), filled=len(out["results"]),
                             ai=out["ai"])
     return out

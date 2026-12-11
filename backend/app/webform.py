@@ -160,7 +160,8 @@ def check(f: WebField, value: Any, evidence: str, transcript: str) -> str | bool
     if f.type == "date":
         return _date(value, quote)
     if f.type == "email":
-        spoken = extraction._email(quote)
+        # the matched words lose their dots ("x@gmail com"): read the evidence itself when it was said exactly
+        spoken = extraction._email(evidence if evidence.lower() in transcript.lower() else quote)
         return value.lower() if spoken.status == "ok" and spoken.value == value.lower() else None
     if f.type == "tel":
         return _phone(value, quote)
@@ -295,6 +296,82 @@ def _spoken_phone(clause: str) -> str | None:
     return digits if len(digits) == 10 else None
 
 
+# ------------------------------------------------------------------ long answers (essay boxes)
+QUESTION_WORDS = _cues("question|answer|प्रश्न|प्रश्नाचं|प्रश्नाचे|उत्तर|सवाल|जवाब")
+ORDINALS = {i: _cues(words) for i, words in enumerate([
+    "first|1st|one|1|पहिला|पहिल्या|पहला|पहले",
+    "second|2nd|two|2|दुसरा|दुसऱ्या|दूसरा|दूसरे",
+    "third|3rd|three|3|तिसरा|तिसऱ्या|तीसरा|तीसरे",
+    "fourth|4th|four|4|चौथा|चौथ्या|चौथे",
+    "fifth|5th|five|5|पाचवा|पाचव्या|पांचवां|पांचवे"])}
+
+
+def _long(f: WebField) -> bool:
+    return f.type == "textarea" or (f.type == "text" and "?" in f.label)
+
+
+def _opens(clause: str, longs: list[WebField]) -> WebField | None:
+    """The essay box a clause points at: "for the second question" / "question 2" (page order), or "for the
+    simulation question" when exactly one long question shares the most words with what was said."""
+    words = _words(clause)
+    marks = [i for i, w in enumerate(words) if w in QUESTION_WORDS]
+    if not marks:
+        return None
+    near = set(words[max(0, marks[0] - 2):marks[0] + 3])
+    picked = [i for i, ws in ORDINALS.items() if near & ws and i < len(longs)]
+    if len(picked) == 1:
+        return longs[picked[0]]
+    scores = {f.id: len(_label_words(f) & set(words)) for f in longs}
+    best = max(scores.values(), default=0)
+    top = [f for f in longs if best and scores[f.id] == best]
+    return top[0] if len(top) == 1 else None
+
+
+def _after_mark(clause: str) -> int:
+    """Where the answer starts inside the clause that names the question: after its last question word."""
+    raw = list(re.finditer(r"\S+", clause))
+    last = max((i for i, m in enumerate(raw) if normalize(m.group()) in QUESTION_WORDS), default=-1)
+    rest = raw[last + 1:]
+    while rest and (normalize(rest[0].group()) in set().union(*ORDINALS.values()) or not normalize(rest[0].group())):
+        rest = rest[1:]  # "Question 2: ..." / "question number two -"
+    return rest[0].start() if rest else len(clause)
+
+
+def long_answers(form: WebFormIn, t: str, parts: list[Span], offset: int) -> tuple[dict[str, list[tuple[Any, Span]]],
+                                                                                   dict[int, str]]:
+    """Essay answers: everything said after naming a long question, until another question or a short field is
+    named. Rules only take it when the question was named clearly; otherwise the AI step may still map it.
+    A long answer continued from the previous phrase (live filling) is appended from this phrase on.
+    Returns the answers per field and, for every clause used, the field it went to."""
+    longs = [f for f in form.fields if _long(f)]
+    shorts = [f for f in form.fields if not _long(f)]
+    found: dict[str, list[tuple[Any, Span]]] = {}
+    used: dict[int, str] = {}
+    i = 0
+    while i < len(parts):
+        s = parts[i]
+        target = _opens(t[s.start:s.end], longs) if s.op not in ("undo", "clear") else None
+        if not target:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(parts) and parts[j].op not in ("undo", "clear"):
+            text = t[parts[j].start:parts[j].end]
+            if _opens(text, longs) or any(_label_words(f) & set(_words(text)) for f in shorts):
+                break
+            j += 1
+        start, end = s.start + _after_mark(t[s.start:s.end]), parts[j - 1].end
+        op = s.op
+        if start < offset <= end:  # named in the previous phrase: only the new words, added to what is there
+            start, op = offset, "append"
+        value = t[start:end].strip(" ,.;:-")
+        if value and end > offset:
+            found.setdefault(target.id, []).append((value, Span(start, end, op)))
+        used.update(dict.fromkeys(range(i, j), target.id))
+        i = j
+    return found, used
+
+
 AMBIGUOUS = "ambiguous"
 
 
@@ -316,8 +393,9 @@ def _resolve(entries: list[tuple[Any, Span]]) -> list[tuple[str, Any, Span]] | s
     return out
 
 
-def rules(form: WebFormIn, t: str) -> tuple[dict[str, list[Action]], set[str], list[Action]]:
-    """(actions the rules prove per field, fields with conflicting answers, undo commands) for transcript t."""
+def rules(form: WebFormIn, t: str, offset: int = 0) -> tuple[dict[str, list[Action]], set[str], list[Action], set[int]]:
+    """(actions the rules prove per field, fields with conflicting answers, undo commands, start of every clause the
+    rules answered) for transcript t."""
     by_id = {f.id: f for f in form.fields}
     found: dict[str, list[tuple[Any, Span]]] = {}
     parts = spans(t)
@@ -329,15 +407,18 @@ def rules(form: WebFormIn, t: str) -> tuple[dict[str, list[Action]], set[str], l
             for s in parts:
                 if s.op not in ("undo", "clear") and (v := finder(t[s.start:s.end])):
                     found.setdefault(targets[0].id, []).append((v, s))
+    essays, used = long_answers(form, t, parts, offset)
+    for fid, entries in essays.items():
+        found.setdefault(fid, []).extend(entries)
     last: str | None = None  # the field the previous clause answered: "My experience is 3. Sorry, 4."
-    for s in parts:
-        if s.op == "undo":
+    for n, s in enumerate(parts):
+        if s.op == "undo" or n in used:
             continue
         text = t[s.start:s.end]
         body = _strip_cues(text) if s.op != "populate" else text
         cw = set(_words(text))
         scores = {f.id: len(_label_words(f) & cw) for f in form.fields
-                  if s.op == "clear" or f.type not in ("email", "tel")}
+                  if s.op == "clear" or (f.type not in ("email", "tel") and not _long(f))}  # essays: long_answers
         best = max(scores.values(), default=0)
         labelled = [fid for fid, n in scores.items() if n and n == best]
         target = labelled[0] if len(labelled) == 1 else last if not labelled and s.op in OVERWRITE else None
@@ -368,7 +449,9 @@ def rules(form: WebFormIn, t: str) -> tuple[dict[str, list[Action]], set[str], l
                 actions.append(Action(op, fid, checked, evidence, "rule", s.start))
         if actions:
             out[fid] = actions
-    return out, conflicts, undo
+    answered = {a.pos for acts in out.values() for a in acts} | {s.start for s in parts if s.op == "undo"}
+    answered |= {parts[n].start for n, fid in used.items() if fid in out}
+    return out, conflicts, undo, answered
 
 
 def _gate(f: WebField, actions: list[Action]) -> list[Action]:
@@ -401,12 +484,15 @@ async def extract_form(form: WebFormIn, llm: Any) -> dict[str, Any]:
     t = f"{ctx}\n{form.transcript}" if ctx else form.transcript
     offset = len(ctx) + 1 if ctx else 0  # actions only from the new phrase
     by_id = {f.id: f for f in form.fields}
-    ruled, conflicts, undo = rules(form, t)
+    ruled, conflicts, undo, answered = rules(form, t, offset)
     parts = [s for s in spans(t) if s.op != "undo"]
     ai: dict[str, Action] = {}
     payload = [{"field_id": f.id, "question": f.label, "type": f.type, **({"options": f.options} if f.options else {}),
                 **({"filled": True} if f.filled else {})} for f in form.fields]
-    items = await llm.extract_webform(payload, t, form.lang)
+    # every clause of the new phrase already answered by the rules: the AI could only agree, so don't wait for it
+    fresh = [s for s in spans(t) if s.end > offset]
+    covered = bool(fresh) and not conflicts and all(s.start in answered for s in fresh)
+    items = None if covered else await llm.extract_webform(payload, t, form.lang)
     if items is not None:
         seen: dict[str, int] = {}
         for item in items:
@@ -418,6 +504,9 @@ async def extract_form(form: WebFormIn, llm: Any) -> dict[str, Any]:
                 continue
             # the operation comes from the cue words around the evidence, never from the model
             span = next((s for s in parts if extraction.verify_span(quote, t[s.start:s.end])), None)
+            if span is None and _long(by_id[fid]):  # an essay answer runs over several clauses
+                span = next((Span(a.start, b.end, a.op) for k, a in enumerate(parts) for b in parts[k:]
+                             if extraction.verify_span(quote, t[a.start:b.end])), None)
             if span is None:
                 continue
             if span.op == "clear":

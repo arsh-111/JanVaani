@@ -405,7 +405,7 @@ def extract(field_id: str, text: str, form: FormSpec | None = None) -> Extractio
 
 
 # Spoken email ("kavita dot pawar at the rate gmail dot com", "@" in Devanagari speech) -> kavita.pawar@gmail.com
-_EMAIL_SAYS = [(r"\b(at the rate( of)?|at sign|at)\b|ॲट द रेट|एट द रेट|ॲट|एट", "@"), (r"\b(dot|period)\b|डॉट", "."),
+_EMAIL_SAYS = [(r"\b(at the rate( of)?|at sign|at the|at)\b|ॲट द रेट|एट द रेट|ॲट|एट", "@"), (r"\b(dot|period)\b|डॉट", "."),
                (r"\bunderscore\b|अंडरस्कोर", "_"), (r"\b(dash|hyphen)\b|डॅश|डैश", "-")]
 
 

@@ -29,6 +29,9 @@ npm test             # DOM discovery / filling tests (jsdom, incl. React-control
 5. Open a form and click the icon: a mic appears bottom-right. Tap it, allow the microphone and speak. Each answer
    is written into the page a moment after you pause, while you keep talking; the field glows briefly. Tap again to
    stop: the status line shows e.g. "5 fields populated". Clicking the icon again hides the mic.
+   For a long answer, click into its box first, then tap the mic: everything you say is added to that box as you
+   speak (no matching to questions), with a live word count against the box's limit ("up to 150 words").
+   Without a selected box you can also name the question: "for the second question, …".
 
 ## How it works
 
@@ -51,8 +54,9 @@ nothing is filled.
 
 ## Live filling
 
-While the mic is on, the recording is cut into phrases at pauses (about 0.7 s of quiet after speech; sounds shorter
-than 0.5 s, like a cough or a click, are ignored). Each phrase goes to `POST /api/webform/transcribe` (Sarvam, on
+While the mic is on, the recording is cut into phrases at pauses (about 0.5 s of quiet after speech, or every 10 s of
+non-stop talk; sounds shorter than 0.5 s, like a cough or a click, are ignored). A phrase is sent the moment it is
+cut, even while the one before it is still being filled; answers are still written in the order they were said. Each phrase goes to `POST /api/webform/transcribe` (Sarvam, on
 JanVaani's own server) and its text to `POST /api/webform/extract` straight away, with the phrase before it as `context`
 (so "actually, 4" knows which question it corrects; answers already taken from the context are not repeated), and
 its answers are written into the page in about a second. Fields are looked up again before every phrase, so a
