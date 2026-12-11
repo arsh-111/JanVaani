@@ -68,6 +68,8 @@ interface Session {
   totals: Outcome;
   /** Dictation: the cursor was in this text box when the mic was tapped, so everything said goes straight into it. */
   box?: Target;
+  /** The last box dictation wrote into (the person may have moved on to other fields since). */
+  wrote?: Target;
   error?: string;
 }
 
@@ -89,8 +91,9 @@ class App {
     if (isBox(document.activeElement)) this.lastBox = document.activeElement;
     document.addEventListener("focusin", (e) => {
       const el = e.target as HTMLElement;
-      if (el === this.widget.host) return; // tapping the mic keeps the box the person was writing in
+      if (el === this.widget.host || !e.isTrusted) return; // the mic tap, and our own filling, keep the box
       this.lastBox = isBox(el) ? el : undefined;
+      if (this.widget.state === "recording" && this.session) this.follow(this.session, el);
     }, true);
   }
 
@@ -130,11 +133,13 @@ class App {
       if (session.serverStt === false) return;
       // transcribe now, while the previous piece may still be filling; answers are still applied in order
       const heard = base64(wav).then((b) => send<{ transcript: string }>({ type: "transcribe", wav: b, lang }));
-      queue(() => this.segment(session, run, heard, lang));
+      const box = session.box;
+      queue(() => this.segment(session, run, heard, lang, box));
     };
     rec.onPhrase = (text) => {
+      const box = session.box;
       if (session.serverStt === undefined) session.held.push(text);
-      else if (!session.serverStt) queue(() => this.phrase(session, run, text, lang));
+      else if (!session.serverStt) queue(() => this.phrase(session, run, text, lang, box));
     };
     try {
       await rec.start(lang);
@@ -147,8 +152,21 @@ class App {
     this.widget.listen(() => rec.level());
   }
 
+  /** While recording, clicking another field moves where the words go next: a question box gets what is said
+   *  word for word, any other field returns to filling the whole form. No need to stop and start again. */
+  private follow(s: Session, el: HTMLElement) {
+    const t = discover(document).find((d) => d.el === el);
+    if (!t) return; // a link, a button or our own widget: nothing changes
+    const box = dictatable(t) ? t : undefined;
+    if (box?.el === s.box?.el) return;
+    if (box && !s.expected.has(box.el)) s.expected.set(box.el, stateOf(box));
+    s.box = box;
+    this.widget.say(box ? `Now writing into “${clip(box.label)}”. Keep talking.` : "Back to filling the whole form. Keep talking.", 0);
+  }
+
   /** Live, server speech: one piece of audio (cut at a pause) -> text -> answers. */
-  private async segment(s: Session, run: number, pending: Promise<Reply<{ transcript: string }>>, lang: string) {
+  private async segment(s: Session, run: number, pending: Promise<Reply<{ transcript: string }>>, lang: string,
+    box = s.box) {
     const heard = await pending;
     if (run !== this.run || s.serverStt === false) return;
     if (!heard.ok) {
@@ -166,15 +184,15 @@ class App {
     }
     s.segments++;
     const text = heard.data.transcript.trim();
-    if (text && this.widget.state === "recording" && !s.box) this.widget.say(`Heard: “${clip(text)}”`, 0);
-    if (text) await this.phrase(s, run, text, lang);
+    if (text && this.widget.state === "recording" && !box) this.widget.say(`Heard: “${clip(text)}”`, 0);
+    if (text) await this.phrase(s, run, text, lang, box);
   }
 
   /** Live: one finished phrase -> its answers written into the page right away, as one undo step. */
-  private async phrase(s: Session, run: number, text: string, lang: string) {
+  private async phrase(s: Session, run: number, text: string, lang: string, box = s.box) {
     if (run !== this.run || location.href !== s.url) return;
     s.phrases++;
-    if (s.box) return this.dictate(s, text);
+    if (box) return this.dictate(s, text, box);
     const targets = discover(document); // fresh: fields the person or we filled since the last phrase now count as answered
     if (!targets.length) return;
     for (const t of targets) if (!s.expected.has(t.el)) s.expected.set(t.el, stateOf(t)); // a field that just appeared
@@ -206,9 +224,9 @@ class App {
   }
 
   /** Dictation: the words go straight into the selected box, added after what is there; no form matching. */
-  private dictate(s: Session, text: string) {
-    const box = s.box!;
+  private dictate(s: Session, text: string, box = s.box!) {
     if (!box.el.isConnected) return;
+    s.wrote = box;
     s.expected.set(box.el, stateOf(box)); // the person's own typing in the box stays: we only add after it
     const done = apply([box], [{ op: "append", field_id: box.id, value: text }], this.history, s.expected);
     if (done.changes.length) this.history.push(done.changes);
@@ -227,7 +245,7 @@ class App {
     const { wav, browserText } = await rec.stop(); // the last phrase is queued before this resolves
     await s.chain;
     if (run !== this.run) return;
-    if (s.box && (s.phrases || s.segments)) return this.reportBox(run, s);
+    if (s.wrote && !s.totals.populated && (s.phrases || s.segments)) return this.reportBox(run, s);
     if (s.phrases || s.segments) return this.report(run, s.totals, s.error);
     return this.batch(run, s, wav, browserText);
   }
@@ -260,7 +278,8 @@ class App {
   private reportBox(run: number, s: Session) {
     if (run !== this.run) return;
     if (!s.totals.changes.length) return this.fail(run, s.error ?? "", s.error ? undefined : "Nothing was added to the box.");
-    const n = words(stateOf(s.box!)), limit = wordLimit(s.box!.label);
+    const box = s.wrote ?? s.box!;
+    const n = words(stateOf(box)), limit = wordLimit(box.label);
     this.widget.set("success", `${n}${limit ? ` of ${limit}` : ""} words in the box. Please check before you submit.`);
   }
 

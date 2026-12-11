@@ -475,10 +475,26 @@ def _spoken_at(text: str) -> str:
     return re.sub(r"\s*([@._-])\s*", r"\1", t)
 
 
+# words that end the spoken name before "@": "my email id is | priya shah 111 at gmail dot com"
+_EMAIL_LEAD = {"is", "email", "e-mail", "mail", "id", "address", "my", "its", "it's", "was", "to", "send", "write",
+               "and", "or", "also", "here", "this", "that"}
+
+
 def _email(text: str) -> Extraction:
     t = text.lower()
     for pat, rep in _EMAIL_SAYS:
         t = re.sub(pat, rep, t)
     t = re.sub(r"\s*([@._-])\s*", r"\1", t)
+    at = t.find("@")
+    if at > 0:  # speech splits a name into words ("shirke harshal 111"): join the words said right before "@"
+        before = t[:at].split()
+        n = len(before)
+        while n and len(before) - n < 5 and before[n - 1] not in _EMAIL_LEAD and re.fullmatch(r"[a-z0-9._%+-]+", before[n - 1]):
+            n -= 1
+        if n < len(before):
+            t = " ".join(before[:n] + ["".join(before[n:])]) + t[at:]
     m = re.search(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", t)
-    return Extraction("ok", m.group(0), CONF_TEXT) if m else Extraction("none")
+    if not m:
+        return Extraction("none")
+    # "gmail dot com" heard as "gmail dot co": Gmail has no .co address (yahoo.co.in etc. stay as said)
+    return Extraction("ok", re.sub(r"@gmail\.(co|cm|con|om)$", "@gmail.com", m.group(0)), CONF_TEXT)

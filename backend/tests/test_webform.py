@@ -234,3 +234,15 @@ def test_lever_style_text_fields():
               {"id": "f2", "label": "Website", "type": "url"}]
     out = values(run("my phone number is 8208291518. my current location is Pune.", [], fields))
     assert out == {"f0": "8208291518", "f1": "Pune"}
+
+
+def test_spoken_email_split_into_words_and_gmail_co():
+    """Speech splits a joined name ("priyashah111" -> "priya shah 111") and drops the m of "com"."""
+    from app import extraction
+    said = {"my email id is priya shah 111 at the gmail dot co": "priyashah111@gmail.com",
+            "मेरा ईमेल priya shah at gmail dot com है": "priyashah@gmail.com",
+            "my email is p.shah at yahoo dot co dot in": "p.shah@yahoo.co.in"}
+    assert {s: extraction._email(s).value for s in said} == said
+    fields = [{"id": "f0", "label": "Email", "type": "email"}, {"id": "f1", "label": "Full name", "type": "text"}]
+    assert values(run("My name is Priya Shah. My email is priya shah 111 at gmail dot com.", [], fields)) == {
+        "f0": "priyashah111@gmail.com", "f1": "Priya Shah"}
