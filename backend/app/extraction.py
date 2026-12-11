@@ -77,6 +77,61 @@ def match_options(text: str, options: list[dict[str, Any]]) -> tuple[list[str], 
     return strong, weak_
 
 
+# ---- yes / no: how people actually say it (every Yes/No question, built-in or uploaded)
+# Saying no without the word "no". "can't" / "cannot" are left out on purpose: "I can't open my mouth" answers YES
+# to "difficulty in opening the mouth".
+NEGATION = [normalize(p) for p in [
+    "no", "not", "never", "none", "nope", "nah", "na na", "no no", "nothing", "nothing like that", "not really",
+    "not at all", "i don't think so", "dont think so", "none of that", "no way",
+    "नाही", "नाय", "नको", "नसतो", "नसते", "नसतं", "नसता", "नसतात", "नसत", "नाहीये", "नाहीए", "नाहिये",
+    "नव्हतं", "नव्हता", "नव्हती", "नव्हते", "काही नाही", "ना ना",
+    "नहीं", "नही", "कुछ नहीं", "नो", "नथिंग", "nahi", "nahin", "nai", "naahi", "nasto", "naste",
+]]
+# "I don't" / "he doesn't" (the whole answer), or "don't have / get / drink / smoke ..." (the asked thing is absent).
+_NEG_VERB = re.compile(r"\b(?:don t|doesn t|didn t|do not|does not|did not|haven t|hasn t|hadn t|isn t|wasn t|aren t|"
+                       r"won t|dont|doesnt|didnt)(?:\s+(?:have|has|had|get|gets|got|suffer|suffers|take|takes|drink|"
+                       r"drinks|smoke|smokes|chew|chews|use|uses|cough|coughs|think so)\b|\s*$)")
+AFFIRMATION = [normalize(p) for p in [
+    "i do", "i have", "i did", "he does", "she does", "it does", "he has", "she has", "we do", "yes i do",
+    "of course", "definitely", "येस",
+]]
+POLITE = {normalize(p) for p in ["हो", "जी", "बा", "रे", "ग", "ho", "ji"]}  # "नाही हो" = "no" said politely
+TAG = {normalize(p) for p in ["ना", "na"]}  # "आहे ना" / "है ना" = "it is, isn't it": a tag, not "no"
+
+
+def _says(norm: str, phrases: list[str]) -> bool:
+    padded = f" {norm} "
+    return any(f" {p} " in padded for p in phrases)
+
+
+def _yesno(f: dict[str, Any], text: str) -> Extraction:
+    """Yes / No from what people say, not only the words "yes" / "no". A clear refusal is never re-asked; a mixed
+    answer ("हो ... नाही") stays ambiguous so the worker clarifies; nothing is guessed."""
+    toks = normalize(text).split()
+    neg_words = {w for p in NEGATION for w in p.split()}
+    kept = [t for i, t in enumerate(toks) if not (i and ((t in POLITE and toks[i - 1] in neg_words)
+                                                         or (t in TAG and toks[i - 1] not in neg_words | TAG)))]
+    norm = " ".join(kept)
+    e = _choice(f, norm)
+    negated = _says(norm, NEGATION) or bool(_NEG_VERB.search(norm))
+    if e.status == "ok":
+        # "I don't have a cough": only a weak yes word ("have") against a clear refusal
+        return Extraction("ok", "N", CONF_TEXT, meta=e.meta) if e.value == "Y" and e.confidence < CONF_EXACT and negated else e
+    if e.status != "none":
+        return e
+    if negated:
+        return Extraction("ok", "N", CONF_TEXT)
+    if _says(norm, AFFIRMATION):
+        return Extraction("ok", "Y", CONF_TEXT)
+    return e
+
+
+def _says_dont_know(f: dict[str, Any]) -> bool:
+    """An option of this question is itself "don't know", so those words choose it."""
+    return any(dont_know(s) for o in f.get("options", []) for s in [*o.get("label", {}).values(),
+                                                                     *(x for xs in o.get("synonyms", {}).values() for x in xs)])
+
+
 def _choice(f: dict[str, Any], text: str) -> Extraction:
     strong, weak = match_options(text, f["options"])
     meta: dict[str, Any] = {}
@@ -288,7 +343,7 @@ DONT_KNOW = [
 
 
 def dont_know(text: str) -> bool:
-    t = " " + re.sub(r"[।॥.,!?;:]+", " ", text.casefold()) + " "
+    t = " " + re.sub(r"[।॥.,!?;:]+", " ", text.casefold().replace("’", "'")) + " "
     return any(f" {p} " in re.sub(r"\s+", " ", t) for p in DONT_KNOW)
 
 
@@ -367,6 +422,10 @@ def tidy(field_id: str, value: str, form: FormSpec | None = None) -> str:
 def extract(field_id: str, text: str, form: FormSpec | None = None) -> Extraction:
     f = current_form(form)["by_id"][field_id]
     t = f["type"]
+    if t in ("choice", "yesno") and dont_know(text) and not _says_dont_know(f):
+        return Extraction("skipped", meta={"dont_know": True})  # "माहीत नाही" is not "नाही"
+    if t == "yesno" and {o["value"] for o in f.get("options", [])} == {"Y", "N"}:
+        return _yesno(f, text)
     if t in ("choice", "yesno"):
         return _choice(f, text)
     if t == "multi":
