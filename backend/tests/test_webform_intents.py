@@ -104,3 +104,26 @@ def test_undo_is_an_ordered_step_with_the_other_changes():
 def test_two_answers_without_a_correction_cue_stay_unresolved():
     out = run("I have three years of experience. I have four years of experience.", [EXP])
     assert out["results"] == [] and out["ambiguous"] == ["f1"]
+
+
+def live(phrase, fields, context="", items=None):
+    form = webform.WebFormIn(fields=fields, transcript=phrase, context=context)
+    return asyncio.run(webform.extract_form(form, MockLLM() if items is None else FakeLLM(items)))
+
+
+def test_live_phrase_uses_the_previous_phrase_only_as_context():
+    prev = "My experience is 3 years."
+    # the previous phrase was already applied: the field is answered and nothing is filled again from it
+    assert ops(live("I live in Pune.", [{**EXP, "filled": True}], context=prev)) == []
+    # a short correction knows which question it corrects from the context
+    assert ops(live("Sorry, 4.", [{**EXP, "filled": True}], context=prev)) == [("correct", "f1", "4")]
+    assert ops(live("Actually, make that four years.", [{**EXP, "filled": True}], context=prev)) == [("correct", "f1", "4")]
+    # repeating the same answer in the next phrase changes nothing
+    assert ops(live("My experience is 3 years.", [{**EXP, "filled": True}], context=prev)) == []
+
+
+def test_live_ai_answers_from_the_context_are_dropped():
+    name = {"id": "f0", "label": "Full name", "type": "text"}
+    out = live("I have 5 years of experience.", [name, EXP], context="My name is Ramesh Patil.",
+               items=[{"field_id": "f0", "value": "Ramesh Patil", "evidence": "Ramesh Patil"}])
+    assert ops(out) == [("populate", "f1", "5")]

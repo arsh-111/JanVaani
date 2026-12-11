@@ -65,6 +65,9 @@ class WebFormIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     fields: list[WebField] = Field(min_length=1, max_length=80)
     transcript: str = Field(min_length=1, max_length=12000)
+    # live filling: the phrase before this one, already applied. It only gives meaning to a short correction
+    # ("Sorry, 4."); nothing in it is filled again.
+    context: str = Field(default="", max_length=2000)
     lang: str = Field(default="auto", pattern=r"^(auto|mr|hi|en)$")
 
 
@@ -313,9 +316,8 @@ def _resolve(entries: list[tuple[Any, Span]]) -> list[tuple[str, Any, Span]] | s
     return out
 
 
-def rules(form: WebFormIn) -> tuple[dict[str, list[Action]], set[str], list[Action]]:
-    """(actions the rules prove per field, fields with conflicting answers, undo commands)."""
-    t = form.transcript
+def rules(form: WebFormIn, t: str) -> tuple[dict[str, list[Action]], set[str], list[Action]]:
+    """(actions the rules prove per field, fields with conflicting answers, undo commands) for transcript t."""
     by_id = {f.id: f for f in form.fields}
     found: dict[str, list[tuple[Any, Span]]] = {}
     parts = spans(t)
@@ -395,9 +397,11 @@ SETTING_OPS = {"populate", "correct", "replace"}
 
 # ------------------------------------------------------------------ the bounded AI step, then merge
 async def extract_form(form: WebFormIn, llm: Any) -> dict[str, Any]:
-    t = form.transcript
+    ctx = form.context.strip()
+    t = f"{ctx}\n{form.transcript}" if ctx else form.transcript
+    offset = len(ctx) + 1 if ctx else 0  # actions only from the new phrase
     by_id = {f.id: f for f in form.fields}
-    ruled, conflicts, undo = rules(form)
+    ruled, conflicts, undo = rules(form, t)
     parts = [s for s in spans(t) if s.op != "undo"]
     ai: dict[str, Action] = {}
     payload = [{"field_id": f.id, "question": f.label, "type": f.type, **({"options": f.options} if f.options else {}),
@@ -433,7 +437,7 @@ async def extract_form(form: WebFormIn, llm: Any) -> dict[str, Any]:
             continue
         chosen = (r or ([a] if a else [])) if f.type in STRUCTURED else ([a] if a else r)
         actions += _gate(f, chosen)
-    actions.sort(key=lambda x: x.pos)
+    actions = sorted((x for x in actions if x.pos >= offset), key=lambda x: x.pos)
     done = {x.field_id for x in actions}
     return {"results": [x.as_dict() for x in actions],
             "unresolved": [f.id for f in form.fields if f.id not in done and not f.filled],
