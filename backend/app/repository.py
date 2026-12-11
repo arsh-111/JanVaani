@@ -11,6 +11,7 @@ import asyncio
 import concurrent.futures
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, TypeVar
 
 from .db import ExtractedAnswer, Record, Transcript, audit, get_db
@@ -38,6 +39,7 @@ class LoadedRecord:
     state: dict[str, Any]
     language: str | None
     locked: bool
+    form_dir: Path  # the form version the record is pinned to
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,8 @@ class RecordRepository:
         self.record_id = record_id
 
     def load(self) -> LoadedRecord | None:
+        from .forms import registry
+
         with get_db() as db:
             rec = db.get(Record, self.record_id)
             if rec is None:
@@ -62,7 +66,7 @@ class RecordRepository:
             return LoadedRecord(answers=dict(rec.answers or {}),
                                 field_meta={k: dict(v) for k, v in (rec.field_meta or {}).items()},
                                 flags=list(rec.flags or []), state=dict(rec.state or {}), language=rec.language,
-                                locked=bool(rec.locked))
+                                locked=bool(rec.locked), form_dir=registry.record_dir(db, rec))
 
     @staticmethod
     def _apply(rec: Record, snap: RecordSnapshot) -> None:

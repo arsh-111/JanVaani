@@ -14,14 +14,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from .forms import applies, band_for, bands_of, derived_value, fields, load_form
+from .forms import FormSpec, applies, band_for, bands_of, current_form, derived_value
 
 YES = ("Y", True, "yes")
 
 
-def threshold() -> int | None:
+def threshold(form: FormSpec | None = None) -> int | None:
     """'A score above N indicates ... at risk': N is read from the official PDF (form.scoring.high_risk_above)."""
-    v = load_form().get("scoring", {}).get("high_risk_above")
+    v = current_form(form).get("scoring", {}).get("high_risk_above")
     return int(v) if v is not None else None
 
 
@@ -35,39 +35,41 @@ def field_score(f: dict[str, Any], answers: dict[str, Any]) -> int | None:
     return next((o["score"] for o in f.get("options", []) if o["value"] == val and "score" in o), None)
 
 
-def item_scores(answers: dict[str, Any]) -> dict[str, int | None]:
+def item_scores(answers: dict[str, Any], form: FormSpec | None = None) -> dict[str, int | None]:
     """One score per scored question on the form, in form order."""
-    return {f["id"]: field_score(f, answers) for f in fields() if f.get("scored")}
+    return {f["id"]: field_score(f, answers) for f in current_form(form)["fields"] if f.get("scored")}
 
 
-def _yes_fields(answers: dict[str, Any], sel: dict[str, Any]) -> list[dict[str, Any]]:
+def _yes_fields(form: FormSpec, answers: dict[str, Any], sel: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
-    for f in fields():
+    for f in form["fields"]:
         picked = (sel.get("symptom") and f.get("symptom")) or f["section"] in sel.get("sections", [])
         if picked and applies(f, answers) and answers.get(f["id"]) in YES:
             out.append(f)
     return out
 
 
-def _fired(when: dict[str, Any], total: int, limit: int | None, answers: dict[str, Any], flags: set[str]) -> bool:
+def _fired(form: FormSpec, when: dict[str, Any], total: int, limit: int | None, answers: dict[str, Any],
+           flags: set[str]) -> bool:
     if "total_above" in when:
         n = limit if when["total_above"] == "threshold" else when["total_above"]
         return n is not None and total > int(n)
     if "any_yes" in when:
-        return bool(_yes_fields(answers, when["any_yes"]))
+        return bool(_yes_fields(form, answers, when["any_yes"]))
     if "flag" in when:
         return when["flag"] in flags
     return False
 
 
-def compute(answers: dict[str, Any]) -> dict[str, Any]:
-    sc = load_form().get("scoring", {})
-    scores = item_scores(answers)
+def compute(answers: dict[str, Any], form: FormSpec | None = None) -> dict[str, Any]:
+    form = current_form(form)
+    sc = form.get("scoring", {})
+    scores = item_scores(answers, form)
     total = sum(v for v in scores.values() if v is not None)
-    limit = threshold()
-    yes = _yes_fields(answers, {"symptom": True})
+    limit = threshold(form)
+    yes = _yes_fields(form, answers, {"symptom": True})
     flags = {fl for f in yes for fl in f.get("flags", [])}
-    actions = [a for a in sc.get("actions", []) if _fired(a.get("when", {}), total, limit, answers, flags)]
+    actions = [a for a in sc.get("actions", []) if _fired(form, a.get("when", {}), total, limit, answers, flags)]
     return {
         "enabled": bool(sc.get("enabled", bool(scores))),
         "items": scores,

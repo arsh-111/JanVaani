@@ -10,7 +10,7 @@ from collections import Counter
 from functools import lru_cache
 from typing import Any
 
-from .forms import LANGS, fields, form_key, load_form
+from .forms import LANGS, FormSpec, current_form, get_form
 from .textnorm import _HI, _MR, normalize
 
 MR_WORDS = """आहे आहेत नाही नाय होय हो होतो होते होती होता माझं माझे माझा माझी माझ्या तुम्ही तुमचे तुमचा तुमची तुमच्या
@@ -37,8 +37,8 @@ HI_ROMAN += ["mujhe", "mujhko", "hum", "hamara", "khansi", "bukhar", "han"]
 MR_ROMAN += ["mala", "amhi", "khokla", "taap", "aani"]
 
 
-def lexicon() -> dict[str, str]:
-    return _lexicon(form_key())
+def lexicon(form: FormSpec | None = None) -> dict[str, str]:
+    return _lexicon(current_form(form).key)
 
 
 @lru_cache(maxsize=16)
@@ -65,7 +65,7 @@ def _lexicon(key: str) -> dict[str, str]:
             add(normalize(m), "mr")
     # words from the form itself: prompts and option synonyms, per language
     per_lang: dict[str, set[str]] = {lang: set() for lang in LANGS}
-    for f in fields():
+    for f in get_form(key)["fields"]:
         for lang in LANGS:
             per_lang[lang].update(normalize(f["prompts"][lang]).split())
             for o in f.get("options", []):
@@ -81,9 +81,9 @@ def _lexicon(key: str) -> dict[str, str]:
     return {t: next(iter(ls)) for t, ls in votes.items() if len(ls) == 1 and t not in shared_dev}
 
 
-def detect(text: str) -> dict[str, Any]:
+def detect(text: str, form: FormSpec | None = None) -> dict[str, Any]:
     """Return {"lang": dominant or None, "languages": [...], "mixed": bool, "counts": {...}, "confidence": float}."""
-    lex = lexicon()
+    lex = lexicon(form)
     counts: Counter[str] = Counter()
     script = Counter()
     for tok in normalize(text).split():
@@ -119,5 +119,5 @@ def label(det: dict[str, Any]) -> str:
     return "+".join(lang.upper() for lang in det.get("languages", [])) or "?"
 
 
-def form_languages() -> tuple[str, ...]:
-    return tuple(load_form().get("languages", LANGS))
+def form_languages(form: FormSpec | None = None) -> tuple[str, ...]:
+    return tuple(current_form(form).get("languages", LANGS))

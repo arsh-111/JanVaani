@@ -14,8 +14,8 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import (AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter,
                       ValidationError, create_model)
 
-from .forms import (COMPUTED, applies, apply_rules, condition_fields, condition_met, derived_value, describe_condition, fields,
-                    form_key, load_form)
+from .forms import (COMPUTED, FormSpec, applies, apply_rules, condition_fields, condition_met, current_form, derived_value,
+                    describe_condition, get_form)
 
 IssueCode = Literal["missing", "invalid", "out_of_range", "contradiction"]
 
@@ -116,25 +116,25 @@ def _annotation(f: dict[str, Any]) -> Any:
     raise ValueError(f"unknown field type {t}")
 
 
-def record_model() -> type[BaseModel]:
+def record_model(form: FormSpec | None = None) -> type[BaseModel]:
     """The record model, generated from the form read from the official PDF. Every field is Optional; required-ness
     is applied separately because it depends on applies_if (a conditional question is required only when it applies)."""
-    return _record_model(form_key())
+    return _record_model(current_form(form).key)
 
 
 @lru_cache(maxsize=16)
 def _record_model(key: str) -> type[BaseModel]:
-    defs = {f["id"]: (Optional[_annotation(f)], None) for f in fields()}
+    defs = {f["id"]: (Optional[_annotation(f)], None) for f in get_form(key)["fields"]}
     return create_model("FormRecord", __config__=ConfigDict(extra="ignore"), **defs)  # type: ignore[call-overload]
 
 
-def _field_adapter(field_id: str) -> TypeAdapter:
-    return _adapter(form_key(), field_id)
+def _field_adapter(form: FormSpec, field_id: str) -> TypeAdapter:
+    return _adapter(form.key, field_id)
 
 
 @lru_cache(maxsize=1024)
 def _adapter(key: str, field_id: str) -> TypeAdapter:
-    return TypeAdapter(_annotation(load_form()["by_id"][field_id]))
+    return TypeAdapter(_annotation(get_form(key)["by_id"][field_id]))
 
 
 _PATTERN_HELP = {"abha_address": "an ABHA address like name@abdm", "lgd_code": "a numeric LGD code",
@@ -143,9 +143,9 @@ _RANGE_ERRORS = {"greater_than", "greater_than_equal", "less_than", "less_than_e
                  "string_too_short", "string_too_long"}
 
 
-def _issue_from_error(field_id: str, err: dict[str, Any]) -> ValidationIssue:
+def _issue_from_error(form: FormSpec, field_id: str, err: dict[str, Any]) -> ValidationIssue:
     etype = err.get("type", "")
-    f = load_form()["by_id"][field_id]
+    f = form["by_id"][field_id]
     label = f["label"]["en"]
     if etype == "missing":
         return ValidationIssue(field_id=field_id, code="missing", message=f"{label} is required")
@@ -173,15 +173,16 @@ def _empty(value: Any) -> bool:
     return value is None or value == "" or value == []
 
 
-def validate_value(field_id: str, value: Any) -> tuple[Any, list[ValidationIssue]]:
+def validate_value(field_id: str, value: Any, *, form: FormSpec | None = None) -> tuple[Any, list[ValidationIssue]]:
     """Type/range/membership check for a single field. Returns (coerced_value, issues)."""
-    f = load_form()["by_id"][field_id]
+    form = current_form(form)
+    f = form["by_id"][field_id]
     if _empty(value):
-        return None, ([_issue_from_error(field_id, {"type": "missing"})] if f.get("required") else [])
+        return None, ([_issue_from_error(form, field_id, {"type": "missing"})] if f.get("required") else [])
     try:
-        coerced = _field_adapter(field_id).validate_python(value)
+        coerced = _field_adapter(form, field_id).validate_python(value)
     except ValidationError as e:
-        return None, [_issue_from_error(field_id, e.errors()[0])]
+        return None, [_issue_from_error(form, field_id, e.errors()[0])]
     if isinstance(coerced, date):
         coerced = coerced.isoformat()
     if isinstance(coerced, float) and coerced.is_integer():
@@ -189,23 +190,26 @@ def validate_value(field_id: str, value: Any) -> tuple[Any, list[ValidationIssue
     return coerced, []
 
 
-def apply_field_effects(field_id: str, answers: dict[str, Any], meta: dict[str, Any]) -> tuple[str, ...]:
+def apply_field_effects(field_id: str, answers: dict[str, Any], meta: dict[str, Any], *,
+                        form: FormSpec | None = None) -> tuple[str, ...]:
     """After storing a validated answer: the form's rules (derived scores, answers whose condition no longer holds).
     Returns the fields cleared. `field_id` is kept for callers; the rules look at the whole record."""
-    return tuple(apply_rules(answers, meta))
+    return tuple(apply_rules(answers, meta, form=current_form(form)))
 
 
-def cross_field_issues(answers: dict[str, Any], only: str | None = None) -> list[ValidationIssue]:
+def cross_field_issues(answers: dict[str, Any], only: str | None = None, *,
+                       form: FormSpec | None = None) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
-    by_id = load_form()["by_id"]
-    for f in fields():
+    form = current_form(form)
+    by_id = form["by_id"]
+    for f in form["fields"]:
         fid, val = f["id"], answers.get(f["id"])
         if _empty(val):
             continue
         cond = f.get("applies_if")  # answered although its condition is false (e.g. women-only question, sex male)
         if cond and all(not _empty(answers.get(c)) for c in condition_fields(cond)) and not condition_met(cond, answers):
             issues.append(ValidationIssue(field_id=fid, code="contradiction",
-                                          message=f"{f['label']['en']}: applies only when {describe_condition(cond)}",
+                                          message=f"{f['label']['en']}: applies only when {describe_condition(cond, by_id=by_id)}",
                                           detail="condition not met"))
         by = f.get("bands_by")  # banded score decided by another answer; checked on the whole record only: in Listen
         # mode questions come in any order, so e.g. a waist answered before sex is accepted now and scored later
@@ -225,11 +229,11 @@ def cross_field_issues(answers: dict[str, Any], only: str | None = None) -> list
     return issues
 
 
-def warnings_for(answers: dict[str, Any]) -> list[ValidationWarning]:
+def warnings_for(answers: dict[str, Any], *, form: FormSpec | None = None) -> list[ValidationWarning]:
     """Non-blocking notes declared on a field: validation.warn_below (e.g. CBAC: age below 30 is outside the target
     group). `warn_text` is the English message; `warn_phrase` names the spoken phrase in the i18n files."""
     out = []
-    for f in fields():
+    for f in current_form(form)["fields"]:
         v, rule = answers.get(f["id"]), f.get("validation", {})
         if "warn_below" in rule and isinstance(v, (int, float)) and not isinstance(v, bool) and v < rule["warn_below"]:
             out.append(ValidationWarning(field_id=f["id"], code="outside_target", phrase=rule.get("warn_phrase"),
@@ -238,31 +242,34 @@ def warnings_for(answers: dict[str, Any]) -> list[ValidationWarning]:
     return out
 
 
-def validate_field(field_id: str, value: Any, answers: dict[str, Any]) -> tuple[Any, list[ValidationIssue]]:
-    coerced, issues = validate_value(field_id, value)
+def validate_field(field_id: str, value: Any, answers: dict[str, Any], *,
+                   form: FormSpec | None = None) -> tuple[Any, list[ValidationIssue]]:
+    form = current_form(form)
+    coerced, issues = validate_value(field_id, value, form=form)
     if issues:
         return None, issues
     trial = {**answers, field_id: coerced}
-    return coerced, cross_field_issues(trial, only=field_id)
+    return coerced, cross_field_issues(trial, only=field_id, form=form)
 
 
-def validate_record(answers: dict[str, Any]) -> list[ValidationIssue]:
+def validate_record(answers: dict[str, Any], *, form: FormSpec | None = None) -> list[ValidationIssue]:
     """Full-record validation (before review, on PATCH and on submit)."""
-    by_id = load_form()["by_id"]
+    form = current_form(form)
+    by_id = form["by_id"]
     issues: list[ValidationIssue] = []
-    applicable = {f["id"] for f in fields() if applies(f, answers) and f["type"] not in COMPUTED}
-    derived = {f["id"] for f in fields() if f["type"] in COMPUTED}
+    applicable = {f["id"] for f in form["fields"] if applies(f, answers) and f["type"] not in COMPUTED}
+    derived = {f["id"] for f in form["fields"] if f["type"] in COMPUTED}
     payload = {k: v for k, v in answers.items() if (k in applicable or k in derived) and not _empty(v)}
     try:
-        record_model().model_validate(payload)
+        record_model(form).model_validate(payload)
     except ValidationError as e:
         for err in e.errors():
-            issues.append(_issue_from_error(str(err["loc"][0]), err))
+            issues.append(_issue_from_error(form, str(err["loc"][0]), err))
     seen = {i.field_id for i in issues}
     for fid in applicable:
         if by_id[fid].get("required") and _empty(answers.get(fid)) and fid not in seen:
-            issues.append(_issue_from_error(fid, {"type": "missing"}))
-    issues.extend(cross_field_issues(answers))
-    order = {f["id"]: i for i, f in enumerate(fields())}
+            issues.append(_issue_from_error(form, fid, {"type": "missing"}))
+    issues.extend(cross_field_issues(answers, form=form))
+    order = {f["id"]: i for i, f in enumerate(form["fields"])}
     issues.sort(key=lambda i: order.get(i.field_id, 999))
     return issues

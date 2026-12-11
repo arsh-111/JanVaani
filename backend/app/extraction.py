@@ -11,7 +11,7 @@ from dataclasses import dataclass, field as dc_field
 from datetime import date
 from typing import Any
 
-from .forms import LANGS, load_form
+from .forms import LANGS, FormSpec, current_form
 from .textnorm import INCH_WORDS, find_phrase, has_any, normalize, parse_digit_string, parse_numbers
 
 CONF_EXACT = 0.95
@@ -312,10 +312,10 @@ SENTENCE_WORDS = {normalize(w) for w in [
 MAX_WORDS = {"person_name": 4, "place": 5, "facility": 5, "address": 14, "text": 14}
 
 
-def needs_ai(field_id: str, ex: "Extraction") -> bool:
+def needs_ai(field_id: str, ex: "Extraction", form: FormSpec | None = None) -> bool:
     """Free-text answers only: True when the rule result still looks like a sentence, not just the answer
     (leftover pronouns / verbs / fillers, too many words, or an implausible name). Structured answers never need it."""
-    f = load_form()["by_id"].get(field_id) or {}
+    f = current_form(form)["by_id"].get(field_id) or {}
     if f.get("type") != "text" or ex.status != "ok" or not isinstance(ex.value, str):
         return False
     kind = kind_of(f)
@@ -357,15 +357,15 @@ CASE_ENDINGS = {"ला", "ले", "त", "ात", "मध्ये", "मध�
                 "kade", "ne", "na", "mein", "me", "se"}
 
 
-def tidy(field_id: str, value: str) -> str:
+def tidy(field_id: str, value: str, form: FormSpec | None = None) -> str:
     """Same presentation as the rules: names in title case, other text with a capital first letter."""
-    if kind_of(load_form()["by_id"].get(field_id, {})) == "person_name":
+    if kind_of(current_form(form)["by_id"].get(field_id, {})) == "person_name":
         return " ".join(t[:1].upper() + t[1:] for t in value.split())
     return value[:1].upper() + value[1:]
 
 
-def extract(field_id: str, text: str) -> Extraction:
-    f = load_form()["by_id"][field_id]
+def extract(field_id: str, text: str, form: FormSpec | None = None) -> Extraction:
+    f = current_form(form)["by_id"][field_id]
     t = f["type"]
     if t in ("choice", "yesno"):
         return _choice(f, text)

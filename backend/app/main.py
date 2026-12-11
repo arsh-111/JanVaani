@@ -28,8 +28,9 @@ from .auth import current_user, make_token, require_role, user_from_token, user_
 from .config import settings
 from .db import (AshaEmail, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
                  init_db, verify_password)
-from .forms import (COMPUTED, FORMS_DIR, LANGS, applicable_fields, apply_rules, display_name, form_scope, load_form, load_layout,
-                    phrase, phrases, public_form, use_form_dir)
+from .forms import (COMPUTED, FORMS_DIR, LANGS, FormSpec, applicable_fields, apply_rules, default_form, form_scope, load_layout,
+                    phrase, phrases, public_form)
+from .forms import get_form as form_at
 from .forms import registry
 from .pdf import render_record
 from .session import InterviewSession, display_value
@@ -65,7 +66,7 @@ AUDIO_DIR = Path(settings.database_url.removeprefix("sqlite:///")).parent / "aud
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    form = load_form()  # generated from the official PDF (python -m app.pdfform ingest)
+    form = default_form()  # generated from the official PDF (python -m app.pdfform ingest)
     log.info("Form: %s (%d questions) from %s", form["version"], len(form["fields"]),
              form.get("source", {}).get("filename", "?"))
     log.info("JanVaani up: AI_MODE=%s STT=%s LLM=%s", settings.ai_mode, providers.stt_status(), providers.llm_status())
@@ -109,8 +110,8 @@ def get_form(form_id: str | None = None, version: int | None = None, record_id: 
         user = user_from_token((authorization or "").removeprefix("Bearer ").strip())
         if not user:
             raise HTTPException(status_code=401, detail="Not logged in")
-        _load_record(record_id, user)  # enters the record's form scope
-        return public_form()
+        _, form = _load_record(record_id, user)
+        return public_form(form)
     if form_id:
         with get_db() as db:
             try:
@@ -119,8 +120,8 @@ def get_form(form_id: str | None = None, version: int | None = None, record_id: 
                 v = None
             if v is None or v.status == "draft":
                 raise HTTPException(status_code=404, detail="No published form with that id")
-            use_form_dir(registry.dir_of(v))
-    return public_form()
+            return public_form(form_at(registry.dir_of(v)))
+    return public_form(default_form())
 
 
 # ------------------------------------------------------------------ form library (PDF -> questionnaire)
@@ -212,8 +213,7 @@ def list_forms(user: User = Depends(current_user)) -> list[dict[str, Any]]:
     with get_db() as db:
         out = []
         for f, v in registry.published(db, include_archived=user.role == "supervisor"):
-            with form_scope(registry.dir_of(v)):
-                form = load_form()
+            form = form_at(registry.dir_of(v))
             out.append({"form_id": f.id, "version": v.version, "title": form.get("title", f.title),
                         "short_title": form.get("short_title") or form.get("title", f.title), "status": f.status,
                         "question_count": v.question_count, "builtin": v.builtin,
@@ -450,11 +450,10 @@ def form_standards(form_id: str, version: int, user: User = Depends(require_role
 
     with get_db() as db:
         d = registry.dir_of(_version_or_404(db, form_id, version))
-    with form_scope(d):
-        form = load_form()
-        std = standards.standards_of({**form, "form_id": form_id})
-        ids = list(dict.fromkeys(standards.template_id(f["id"]) for f in form["fields"]))
-        by = {standards.template_id(f["id"]): f for f in form["fields"]}
+    form = form_at(d)
+    std = standards.standards_of({**form, "form_id": form_id})
+    ids = list(dict.fromkeys(standards.template_id(f["id"]) for f in form["fields"]))
+    by = {standards.template_id(f["id"]): f for f in form["fields"]}
     return {"health": std["health"], "fields": std["fields"], "roles": standards.ROLES,
             "sections": {k: v[0] for k, v in standards.SECTIONS.items()},
             "questions": [{"id": i, "label": by[i]["label"], "type": by[i]["type"],
@@ -940,28 +939,27 @@ def create_session(body: SessionIn, user: User = Depends(require_role("asha"))) 
                 "tts": providers.tts_status(), "mock": settings.mock, "form_id": v.form_id, "form_version": v.version}
 
 
-def _load_record(record_id: str, user: User) -> Record:
+def _load_record(record_id: str, user: User) -> tuple[Record, FormSpec]:
+    """A record the user may open, with the form version it is pinned to (404 / 403 otherwise)."""
     with get_db() as db:
         rec = db.get(Record, record_id)
         if not rec:
             raise HTTPException(status_code=404, detail="Record not found")
         if user.role != "supervisor" and rec.created_by != user.id:
             raise HTTPException(status_code=403, detail="Not your record")
-        use_form_dir(registry.record_dir(db, rec))  # everything after this works on the record's own form version
-        return rec
+        return rec, form_at(registry.record_dir(db, rec))
 
 
-def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
+def record_view(rec: Record, form: FormSpec, lang: str | None = None) -> dict[str, Any]:
     lang = lang or rec.language
     answers = rec.answers or {}
-    form = load_form()["by_id"]
     with get_db() as db:
         transcripts = db.scalars(select(Transcript).where(Transcript.record_id == rec.id).order_by(Transcript.id)).all()
         extracted = db.scalars(select(ExtractedAnswer).where(ExtractedAnswer.record_id == rec.id)
                                .order_by(ExtractedAnswer.id)).all()
     last_extracted = {e.field_id: {"value": e.value, "confidence": e.confidence, "method": e.method} for e in extracted}
     items = []
-    for f in applicable_fields(answers):
+    for f in applicable_fields(answers, form):
         meta = (rec.field_meta or {}).get(f["id"], {})
         items.append({"field_id": f["id"], "section": f["section"], "label": f["label"][lang], "type": f["type"],
                       "value": answers.get(f["id"]), "display": display_value(f, answers.get(f["id"]), lang),
@@ -969,12 +967,12 @@ def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
                       "status": meta.get("status", "pending"), "method": meta.get("method"),
                       "extracted": last_extracted.get(f["id"]), "sensitive": bool(f.get("sensitive")),
                       "options": [{"value": o["value"], "label": o["label"][lang]} for o in f.get("options", [])]})
-    issues = validate_record(answers)
-    reasons = {o["field_id"]: o["reason"] for o in review.open_items(answers, rec.field_meta or {})}
+    issues = validate_record(answers, form=form)
+    reasons = {o["field_id"]: o["reason"] for o in review.open_items(answers, rec.field_meta or {}, form)}
     for it in items:
         it["needs_look"] = reasons.get(it["field_id"])
         it["reviewed_by"] = (rec.field_meta or {}).get(it["field_id"], {}).get("reviewed_by")
-    form_meta = load_form()
+    form_meta = form
     return {"id": rec.id, "status": rec.status, "locked": rec.locked, "language": rec.language, "answers": answers,
             "consent": rec.consent,
             "form": {"form_id": form_meta.get("form_id"), "version": form_meta.get("library_version", 1),
@@ -982,7 +980,7 @@ def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
             "sections": [{"id": s["id"], "title": s["title"]} for s in form_meta.get("sections", [])],
             "items": items, "issues": [i.model_dump() for i in issues], "flags": rec.flags or [],
             "warnings": [{**w.model_dump(), "message": phrase(lang, w.phrase) if w.phrase else w.message}
-                         for w in warnings_for(answers)], "score": scoring.compute(answers),
+                         for w in warnings_for(answers, form=form)], "score": scoring.compute(answers, form),
             "created_at": rec.created_at.isoformat() if rec.created_at else None,
             "submitted_at": rec.submitted_at.isoformat() if rec.submitted_at else None,
             "transcripts": [{"text": t.text, "speaker": t.speaker, "field_id": t.field_id, "confidence": t.confidence}
@@ -1028,8 +1026,7 @@ def list_records(flagged: bool = False, view: Literal["review", "all", "drafts"]
         for r in recs:  # one form file read per form version on the page, not per record
             key = (r.form_id, r.form_version)
             if key not in forms:
-                with form_scope(registry.record_dir(db, r)):
-                    meta = load_form()
+                meta = form_at(registry.record_dir(db, r))
                 forms[key] = (meta.get("form_id"), meta.get("short_title") or meta.get("title", {}))
     now = datetime.now(timezone.utc)
     return [{"id": r.id, "status": r.status, "flags": list(r.flags or []), "name": r.summary_name,
@@ -1052,7 +1049,7 @@ def record_counts(user: User = Depends(current_user)) -> dict[str, int]:
 
 @app.get("/api/records/{record_id}")
 def get_record(record_id: str, lang: str | None = None, user: User = Depends(current_user)) -> dict[str, Any]:
-    return record_view(_load_record(record_id, user), lang)
+    return record_view(*_load_record(record_id, user), lang)
 
 
 class PatchIn(BaseModel):
@@ -1096,18 +1093,18 @@ async def _edit_record(record_id: str, rec: Record, edit: Any, user_id: int, act
 
 @app.patch("/api/records/{record_id}")
 async def patch_record(record_id: str, body: PatchIn, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
-    rec = _load_record(record_id, user)
+    rec, form = _load_record(record_id, user)
     if rec.locked:
         raise HTTPException(status_code=409, detail="Record is submitted and locked")
-    form = load_form()["by_id"]
+    by_id = form["by_id"]
     errors: list[dict[str, Any]] = []
 
     def edit(answers: dict[str, Any], meta: dict[str, Any]) -> list[tuple[str, Any, Any]]:
         changes = []
         for fid, value in body.answers.items():
-            if fid not in form or form[fid]["type"] in COMPUTED:
+            if fid not in by_id or by_id[fid]["type"] in COMPUTED:
                 continue
-            coerced, issues = validate_field(fid, value, {**answers})
+            coerced, issues = validate_field(fid, value, {**answers}, form=form)
             if issues and not (issues[0].code == "missing" and value in (None, "")):
                 errors.extend(i.model_dump() for i in issues)
                 continue
@@ -1116,13 +1113,13 @@ async def patch_record(record_id: str, body: PatchIn, user: User = Depends(requi
                 answers[fid] = coerced
                 meta.setdefault(fid, {})
                 meta[fid].update(status="edited", confidence=1.0, method="manual", value=coerced)
-        apply_rules(answers, meta)  # derived scores + drop answers whose condition no longer holds
+        apply_rules(answers, meta, form)  # derived scores + drop answers whose condition no longer holds
         return changes
 
     if not await _edit_record(record_id, rec, edit, user.id, "edit",
                               lambda: {"fields": list(body.answers.keys()), "rejected": len(errors)}):
         raise HTTPException(status_code=409, detail="Record is submitted and locked")
-    view = record_view(_load_record(record_id, user), body.lang)
+    view = record_view(*_load_record(record_id, user), body.lang)
     view["patch_errors"] = errors
     return view
 
@@ -1137,8 +1134,8 @@ class ReviewIn(BaseModel):
 @app.post("/api/records/{record_id}/review")
 async def review_answer(record_id: str, body: ReviewIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
     """Supervisor confirms an answer as heard, or corrects it. Allowed on submitted records; audited."""
-    rec = _load_record(record_id, user)  # the record's own form version
-    f = review.field(body.field_id)
+    rec, form = _load_record(record_id, user)  # the record's own form version
+    f = review.field(body.field_id, form)
     if not f or body.action not in ("confirm", "correct"):
         raise HTTPException(status_code=422, detail="Unknown question or action")
 
@@ -1148,18 +1145,18 @@ async def review_answer(record_id: str, body: ReviewIn, user: User = Depends(req
                 raise HTTPException(status_code=422, detail="Nothing to confirm: enter the answer instead")
             review.mark_reviewed(meta, body.field_id, user.id, "confirm", answers.get(body.field_id))
             return []
-        coerced, issues = validate_field(body.field_id, body.value, dict(answers))
+        coerced, issues = validate_field(body.field_id, body.value, dict(answers), form=form)
         if issues:
             raise HTTPException(status_code=422, detail={"issues": [i.model_dump() for i in issues]})
         changes = [(body.field_id, answers.get(body.field_id), coerced)] if answers.get(body.field_id) != coerced else []
         answers[body.field_id] = coerced
-        apply_rules(answers, meta)
+        apply_rules(answers, meta, form)
         review.mark_reviewed(meta, body.field_id, user.id, "correct", coerced)
         return changes
 
     if not await _edit_record(record_id, rec, edit, user.id, f"review_{body.action}", lambda: {"field": body.field_id}):
         raise HTTPException(status_code=404, detail="Record not found")
-    return record_view(_load_record(record_id, user), body.lang)
+    return record_view(*_load_record(record_id, user), body.lang)
 
 
 @app.delete("/api/records/{record_id}", status_code=204)
@@ -1189,7 +1186,7 @@ def record_consent(record_id: str, body: ConsentIn, user: User = Depends(current
     """Record (or change) the family's consent. Before submitting, the worker who owns the record may record it
     (e.g. on an interview resumed from before consent was asked). Sharing can be withdrawn at any time, by the worker
     or a supervisor; once submitted, sharing can no longer be granted afterwards."""
-    rec = _load_record(record_id, user)
+    _load_record(record_id, user)
     with get_db() as db:
         rec = db.get(Record, record_id)
         before = rec.consent or {}
@@ -1225,11 +1222,12 @@ def export_record(record_id: str, format: Literal["json", "csv", "fhir", "abdm"]
     from .export import service
     from .export.canonical import check_exportable
 
-    rec = _load_record(record_id, user)
+    rec, form = _load_record(record_id, user)
     with get_db() as db:
         collector = db.get(User, rec.created_by)
     _export_or_error(lambda: check_exportable(rec))
-    data, media, name = _export_or_error(lambda: service.one(rec, format, collector))
+    with form_scope(form):  # the export builders read the record's form version
+        data, media, name = _export_or_error(lambda: service.one(rec, format, collector))
     with get_db() as db:
         audit(db, "export", user.id, rec.id, format=format, records=1, form_id=rec.form_id, version=rec.form_version)
     return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"',
@@ -1294,10 +1292,10 @@ def export_log(user: User = Depends(require_role("supervisor"))) -> list[dict[st
 
 @app.post("/api/records/{record_id}/submit")
 def submit_record(record_id: str, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
-    rec = _load_record(record_id, user)
+    rec, form = _load_record(record_id, user)
     if rec.locked:
         raise HTTPException(status_code=409, detail="Already submitted")
-    issues = validate_record(rec.answers or {})
+    issues = validate_record(rec.answers or {}, form=form)
     if issues:
         raise HTTPException(status_code=422, detail={"message": "Fix these before submitting",
                                                      "issues": [i.model_dump() for i in issues]})
@@ -1309,9 +1307,9 @@ def submit_record(record_id: str, user: User = Depends(require_role("asha"))) ->
         rec.status = "submitted"
         rec.submitted_at = datetime.now(timezone.utc)
         db.commit()
-        audit(db, "submit", user.id, rec.id, score=scoring.compute(rec.answers)["total"])
+        audit(db, "submit", user.id, rec.id, score=scoring.compute(rec.answers, form)["total"])
     SESSIONS.pop(record_id, None)
-    return record_view(_load_record(record_id, user))
+    return record_view(*_load_record(record_id, user))
 
 
 @app.get("/api/records/{record_id}/pdf")
@@ -1322,10 +1320,10 @@ def record_pdf(record_id: str, request: Request, token: str | None = Query(defau
     user = user_from_token(token or auth)
     if not user:
         raise HTTPException(status_code=401, detail="Not logged in")
-    rec = _load_record(record_id, user)
-    pdf = _filled_pdf(rec, lang)
+    rec, form = _load_record(record_id, user)
+    pdf = _filled_pdf(rec, form, lang)
     return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{load_form().get('form_id', 'form')}-{rec.id[:8]}.pdf"', "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": f'inline; filename="{form.get('form_id', 'form')}-{rec.id[:8]}.pdf"', "Cache-Control": "no-store"})
 
 
 @app.post("/api/records/{record_id}/audio")
@@ -1353,9 +1351,10 @@ async def tts(text: str, lang: str = "mr", record_id: str | None = None, if_none
     form decides which sentences are fixed (another form's questions are cached as well)."""
     if providers.tts_status()["active"] != "sarvam":
         raise HTTPException(status_code=404, detail="Server TTS not enabled; use browser speechSynthesis")
-    if record_id:
-        _load_record(record_id, user)
-    key = ttscache.cache_key(text, lang) if ttscache.enabled() and ttscache.is_fixed(text, lang) else None
+    form = _load_record(record_id, user)[1] if record_id else default_form()
+    with form_scope(form):  # which sentences are fixed follows the interview's own form
+        fixed = ttscache.enabled() and ttscache.is_fixed(text, lang)
+    key = ttscache.cache_key(text, lang) if fixed else None
     if key and if_none_match and if_none_match.strip('W/"') == key:
         return Response(status_code=304, headers={"ETag": f'"{key}"', "Cache-Control": "private, no-cache"})
     try:
@@ -1397,8 +1396,7 @@ def record_pages(record_id: str, token: str | None = Query(default=None),
     user = user_from_token(token or (authorization or "").removeprefix("Bearer ").strip())
     if not user:
         raise HTTPException(status_code=401, detail="Not logged in")
-    _load_record(record_id, user)
-    return {"pages": form_pages()}
+    return {"pages": form_pages(_load_record(record_id, user)[1])}
 
 
 @app.get("/api/records/{record_id}/pages/{page}.png")
@@ -1408,28 +1406,29 @@ def record_page_png(record_id: str, page: int, token: str | None = Query(default
     user = user_from_token(token or (authorization or "").removeprefix("Bearer ").strip())
     if not user:
         raise HTTPException(status_code=401, detail="Not logged in")
-    rec = _load_record(record_id, user)
-    if page not in form_pages():
+    rec, form = _load_record(record_id, user)
+    if page not in form_pages(form):
         raise HTTPException(status_code=404, detail="No such form page")
     import pymupdf
 
-    pdf = _filled_pdf(rec, lang)
+    pdf = _filled_pdf(rec, form, lang)
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         png = doc[page].get_pixmap(dpi=int(os.environ.get("FORM_PAGE_DPI", "110"))).tobytes("png")
     return Response(png, media_type="image/png", headers={"Cache-Control": "private, no-store"})
 
 
-def _filled_pdf(rec: Record, lang: str | None) -> bytes:
+def _filled_pdf(rec: Record, form: FormSpec, lang: str | None) -> bytes:
     with get_db() as db:
         creator = db.get(User, rec.created_by)
     meta = {"record_id": rec.id[:8], "confirmed_by": creator.full_name if rec.locked and creator else "(not yet submitted)",
             "submitted_at": rec.submitted_at.strftime("%Y-%m-%d %H:%M UTC") if rec.submitted_at else ""}
-    return render_record(rec.answers or {}, meta, lang or rec.language)
+    with form_scope(form):  # the PDF filler reads the record's form version
+        return render_record(rec.answers or {}, meta, lang or rec.language)
 
 
-def form_pages() -> list[int]:
+def form_pages(form: FormSpec) -> list[int]:
     """Zero-based page numbers of the official PDF that hold answer boxes (the covering letter is left out)."""
-    return sorted({v["page"] for v in load_layout().values() if isinstance(v, dict) and isinstance(v.get("page"), int)})
+    return sorted({v["page"] for v in load_layout(form).values() if isinstance(v, dict) and isinstance(v.get("page"), int)})
 
 
 @app.post("/api/csp-report", status_code=204)
@@ -1502,7 +1501,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
         await ws.close(code=4401)
         return
     try:
-        rec = _load_record(record_id, user)
+        rec, form = await run_in_threadpool(_load_record, record_id, user)
     except HTTPException as e:
         await ws.send_json({"type": "error", "message": e.detail})
         await ws.close(code=4403)
@@ -1524,7 +1523,8 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
     status = providers.stt_status()
     stt = providers.make_stt(status["active"])
     # The constructor reads the record: in a worker thread (it keeps this task's form scope)
-    sess = await run_in_threadpool(InterviewSession, record_id, user, emit, stt, providers.make_llm(), lang, conv, mode)
+    sess = await run_in_threadpool(InterviewSession, record_id, user, emit, stt, providers.make_llm(), lang, conv, mode,
+                                   form)
     SESSIONS[record_id] = sess
     LIVE[record_id] = LIVE.get(record_id, 0) + 1
     await emit({"type": "session", "record_id": record_id, "stt": status, "llm": providers.llm_status(),

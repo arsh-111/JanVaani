@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .forms import COMPUTED, applicable_fields, load_form
+from .forms import COMPUTED, FormSpec, applicable_fields, current_form
 from .validation import validate_record
 
 LOW_CONFIDENCE = 0.80  # below: amber ("needs a look"), same line as the interview's green badge
@@ -23,11 +23,12 @@ def _empty(v: Any) -> bool:
     return v is None or v == "" or v == []
 
 
-def open_items(answers: dict[str, Any], meta: dict[str, Any]) -> list[dict[str, str]]:
+def open_items(answers: dict[str, Any], meta: dict[str, Any], form: FormSpec | None = None) -> list[dict[str, str]]:
     """[{field_id, reason}] for every answer that still needs a human look, in form order."""
-    issues = {i.field_id: i.code for i in validate_record(answers)}
+    form = current_form(form)
+    issues = {i.field_id: i.code for i in validate_record(answers, form=form)}
     out = []
-    for f in applicable_fields(answers):
+    for f in applicable_fields(answers, form):
         if f["type"] in COMPUTED:
             continue
         fid = f["id"]
@@ -64,6 +65,6 @@ def mark_reviewed(meta: dict[str, Any], fid: str, user_id: int, how: str, value:
         m.update(confidence=1.0, method="supervisor")
 
 
-def field(fid: str) -> dict[str, Any] | None:
-    f = load_form()["by_id"].get(fid)
+def field(fid: str, form: FormSpec | None = None) -> dict[str, Any] | None:
+    f = current_form(form)["by_id"].get(fid)
     return f if f and f["type"] not in COMPUTED else None

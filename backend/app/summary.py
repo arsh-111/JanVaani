@@ -18,23 +18,23 @@ log = logging.getLogger("JanVaani.summary")
 _WATCHED = ("answers", "field_meta", "status", "form_id", "form_version")
 
 
-def compute(answers: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
-    """The list values for one record, from the form in scope (see forms.form_scope)."""
+def compute(form: Any, answers: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
+    """The list values for one record on its form version."""
     from . import review, scoring
-    from .forms import display_name, load_form
+    from .forms import display_name
 
-    scored = load_form().get("scoring", {}).get("enabled", False)
-    return {"summary_name": (display_name(answers) or None),
-            "summary_score": scoring.compute(answers)["total"] if scored else None,
-            "to_review": len(review.open_items(answers, meta))}
+    scored = form.get("scoring", {}).get("enabled", False)
+    return {"summary_name": (display_name(answers, form) or None),
+            "summary_score": scoring.compute(answers, form)["total"] if scored else None,
+            "to_review": len(review.open_items(answers, meta, form))}
 
 
 def refresh(db: Session, rec: Record) -> None:
-    from .forms import form_scope, registry
+    from .forms import get_form, registry
 
-    with db.no_autoflush, form_scope(registry.record_dir(db, rec)):
+    with db.no_autoflush:
         try:
-            values = compute(dict(rec.answers or {}), dict(rec.field_meta or {}))
+            values = compute(get_form(registry.record_dir(db, rec)), dict(rec.answers or {}), dict(rec.field_meta or {}))
         except Exception as e:  # noqa: BLE001  a broken form file must never block saving answers
             log.warning("record summary not updated: %s", type(e).__name__)
             return
