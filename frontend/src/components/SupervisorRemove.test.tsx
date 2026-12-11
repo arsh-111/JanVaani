@@ -3,7 +3,7 @@ import { Supervisor } from "./Supervisor";
 import { SupervisorReview } from "./SupervisorReview";
 
 const rec = (id: string, name: string | null, to_review = 0) =>
-  ({ id, status: "submitted", flags: [], name, asha: "Sunita Demo (ASHA)", score: 2, created_at: "2026-11-28T10:00:00Z", locked: true, to_review, draft: false });
+  ({ id, status: "submitted", flags: [], name, asha: "Sunita Demo (User)", score: 2, created_at: "2026-11-28T10:00:00Z", locked: true, to_review, draft: false });
 
 function mockFetch(handler: (url: string, method: string) => [number, unknown]) {
   const calls: { url: string; method: string }[] = [];
@@ -41,7 +41,7 @@ describe("supervisor: remove an interview", () => {
     expect(screen.getAllByTestId("record-row")).toHaveLength(1);
   });
 
-  it("explains when the interview is still open on an ASHA's phone", async () => {
+  it("explains when the interview is still open on another user's phone", async () => {
     mockFetch((url, method) => {
       if (method === "DELETE") return [409, { detail: { code: "record_in_use" } }];
       if (url.startsWith("/api/records?")) return [200, [rec("aaaa1111", "Kavita Pawar")]];
@@ -50,7 +50,7 @@ describe("supervisor: remove an interview", () => {
     render(<Supervisor lang="mr" />);
     fireEvent.click(await screen.findByTestId("remove-record"));
     fireEvent.click(screen.getByTestId("confirm-remove"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("आशाच्या फोनवर उघडी आहे");
+    expect(await screen.findByRole("alert")).toHaveTextContent("दुसऱ्या वापरकर्त्याच्या फोनवर उघडी आहे");
   });
 
   it("the review panel has no 'Show all answers' toggle", async () => {

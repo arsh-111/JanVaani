@@ -1366,6 +1366,23 @@ async def csp_report(request: Request) -> Response:
     return Response(status_code=204)
 
 
+LOGIN_METHODS = {"login": "password", "google_login": "google"}
+
+
+def _utc(d: datetime) -> str:
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).isoformat()  # SQLite drops the zone; stored as UTC
+
+
+@app.get("/api/audit/logins")
+def audit_logins(user: User = Depends(require_role("supervisor"))) -> list[dict[str, Any]]:
+    """Who signed in, how (Google or login ID + password) and when: the supervisor's Activity screen, newest first."""
+    with get_db() as db:
+        rows = db.execute(select(AuditLog, User).join(User, AuditLog.user_id == User.id)
+                          .where(AuditLog.action.in_(tuple(LOGIN_METHODS))).order_by(AuditLog.id.desc()).limit(200)).all()
+        return [{"id": a.id, "name": u.full_name or u.username, "login_id": u.username, "role": u.role,
+                 "method": LOGIN_METHODS[a.action], "at": _utc(a.created_at)} for a, u in rows]
+
+
 @app.get("/api/audit")
 def audit_list(user: User = Depends(require_role("supervisor"))) -> list[dict[str, Any]]:
     with get_db() as db:

@@ -86,7 +86,7 @@ Answered fields are kept: a plain answer never overwrites them. Only a clear spo
 
 `test/harness.html` loads the real `dist/content.js` on a synthetic hiring form and stubs only the mic, speech
 recognition (`?say=...` heard at the end, or `window.harnessLive = [...]` for one phrase every 1.5 s while
-recording) and the extension runtime (it calls the real API as the demo ASHA):
+recording) and the extension runtime (it calls the real API as the demo user):
 
 ```bash
 python -m http.server 5599 --bind 127.0.0.1    # from extensions/browser

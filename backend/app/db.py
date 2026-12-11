@@ -251,7 +251,7 @@ def verify_password(pw: str, stored: str) -> bool:
 SEED_USERS = [
     # Synthetic demo users only.
     {"username": "asha", "password": os.environ.get("DEMO_ASHA_PASSWORD", "asha123"), "role": "asha",
-     "full_name": "Sunita Demo (ASHA)",
+     "full_name": "Sunita Demo (User)",
      "profile": {"name": "Sunita Demo", "village": "Shivapur (demo)", "phc": "Wadgaon PHC (demo)",
                  "sub_centre": "Shivapur SC (demo)", "mpw_anm_name": "Rekha Demo (ANM)"}},
     {"username": "supervisor", "password": os.environ.get("DEMO_SUPERVISOR_PASSWORD", "super123"), "role": "supervisor",
@@ -261,9 +261,12 @@ SEED_USERS = [
 
 def seed(db: Session) -> None:
     for u in SEED_USERS:
-        if db.scalar(select(User).where(User.username == u["username"])) is None:
+        existing = db.scalar(select(User).where(User.username == u["username"]))
+        if existing is None:
             db.add(User(username=u["username"], password_hash=hash_password(u["password"]), role=u["role"],
                         full_name=u["full_name"], profile=u["profile"]))
+        elif existing.full_name == "Sunita Demo (ASHA)":  # databases seeded before the neutral wording
+            existing.full_name = u["full_name"]
     db.commit()
 
 

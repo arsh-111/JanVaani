@@ -1,3 +1,4 @@
+import { Icon } from "./components/icons";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { authError } from "./lib/password";
 import { extension } from "./lib/extension";
@@ -449,8 +450,8 @@ export default function App() {
           {[s.banners.error, s.banners.noise, silenceMsg].filter(Boolean).map((b) => (
             <div key={b} className="jw-fade rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink" role="alert">{b}</div>
           ))}
-          {switchMsg && <div className="jw-fade rounded-2xl bg-soft px-4 py-2.5 text-sm font-semibold text-ink" role="status" data-testid="switch-banner">🔄 {switchMsg}</div>}
-          {s.banners.warning && <div className="rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink">⚠ {s.banners.warning}</div>}
+          {switchMsg && <div className="jw-fade rounded-2xl bg-soft px-4 py-2.5 text-sm font-semibold text-ink" role="status" data-testid="switch-banner">{switchMsg}</div>}
+          {s.banners.warning && <div className="flex items-start gap-2 rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />{s.banners.warning}</div>}
 
           {s.phase === "idle" && (
             <section className="jw-fade flex min-h-[60vh] flex-col items-center justify-center gap-5 py-6 text-center">
@@ -482,7 +483,7 @@ export default function App() {
           {s.question && interviewing && (
             <div className="jw-card jw-fade p-5 sm:p-6" data-testid="current-question">
               <div className="jw-label text-center" data-testid="question-source">
-                {s.question.source === "JanVaani" ? "🗣 " + t(lang, "JanVaaniAsks") : s.question.source === "asha" ? "👂 " + t(lang, "ashaAsked") : t(lang, "currentQuestion")}
+                {s.question.source === "JanVaani" ? t(lang, "JanVaaniAsks") : s.question.source === "asha" ? t(lang, "ashaAsked") : t(lang, "currentQuestion")}
                 {" · "}{s.question.labels?.[lang] ?? s.question.label} · {sectionTitles[s.question.section]?.[lang] ?? s.question.section}
               </div>
               <div className="mt-1 text-center text-xs font-semibold text-primary-dark" data-testid="ask-in">
@@ -493,13 +494,13 @@ export default function App() {
                 <div className="mt-1 text-center text-sm text-muted" data-testid="question-translation">↳ {s.question.texts[lang]}</div>
               )}
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                {s.mode === "auto" && <button onClick={() => void say(s.question!.texts?.[activeLang] ?? s.question!.text, activeLang)} aria-label="speak" className="jw-btn jw-ghost min-h-11 text-sm">🔊</button>}
+                {s.mode === "auto" && <button onClick={() => void say(s.question!.texts?.[activeLang] ?? s.question!.text, activeLang)} aria-label="speak" className="jw-btn jw-ghost min-h-11 text-sm text-primary-dark"><Icon name="speaker" /></button>}
                 <button onClick={() => setTyping((v) => !v)} aria-expanded={typing} className="jw-btn jw-ghost min-h-11 text-sm">⌨ {t(lang, "typeInstead")}</button>
                 <button onClick={() => skip(s.question!.field_id)} className="jw-btn jw-ghost min-h-11 text-sm">{t(lang, "skip")} ›</button>
               </div>
               {s.hint && s.hint.field_id === s.question.field_id && (
                 <div className="mt-4 rounded-2xl bg-rv p-4 text-rv-ink" data-testid="hint" role="status">
-                  <div className="text-sm font-bold">⚠ {t(lang, "hintTitle")}</div>
+                  <div className="flex items-center gap-1.5 text-sm font-bold"><Icon name="alert" className="h-4 w-4" />{t(lang, "hintTitle")}</div>
                   <div className="text-sm">{s.hint.texts?.[lang] ?? s.hint.text}</div>
                   {s.hint.type === "reask" && s.hint.kind === "clarify" && (
                     <div className="mt-2"><AnswerInput fieldType="choice" options={s.hint.options} lang={lang}
@@ -524,7 +525,7 @@ export default function App() {
           {s.hint && interviewing && s.hint.field_id !== s.question?.field_id && (
             // A quiet re-ask (Listen mode) for a question that is not the open one, e.g. a missing answer after Stop.
             <div className="jw-fade rounded-2xl bg-rv p-4 text-rv-ink" data-testid="hint" role="status">
-              <div className="text-sm font-bold">⚠ {t(lang, "hintTitle")}</div>
+              <div className="flex items-center gap-1.5 text-sm font-bold"><Icon name="alert" className="h-4 w-4" />{t(lang, "hintTitle")}</div>
               <div className="text-sm">{s.hint.texts?.[lang] ?? s.hint.text}</div>
               {(s.hint.type === "manual_entry" ? s.hint.question?.options : s.hint.options)?.length ? (
                 <div className="mt-2"><AnswerInput fieldType="choice" options={(s.hint.type === "manual_entry" ? s.hint.question?.options : s.hint.options) ?? []} lang={lang}
@@ -546,7 +547,7 @@ export default function App() {
               </div>
               {s.unrecognised && (
                 <div className="mt-3 rounded-2xl bg-rv p-3 text-rv-ink" data-testid="unrecognised">
-                  <div className="text-sm font-bold">❓ {t(lang, "whichQuestion")}</div>
+                  <div className="text-sm font-bold">{t(lang, "whichQuestion")}</div>
                   <div className="text-xs italic">“{s.unrecognised.text}”</div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {s.unrecognised.candidates.map((c) => (
@@ -570,7 +571,7 @@ export default function App() {
           )}
 
           {s.mock && interviewing && (
-            <Collapsible title={"🎭 " + t(lang, "demoTools")} testId="demo-tools" defaultOpen>
+            <Collapsible title={t(lang, "demoTools")} testId="demo-tools" defaultOpen>
               <MockPanel fixtures={fixtures} fieldId={s.mode === "manual" ? s.question?.field_id ?? null : s.reask?.field_id ?? s.question?.field_id ?? null}
                 lang={lang} convLang={activeLang}
                 ashaLines={s.mode === "manual" ? ashaLines(s.question?.field_id ?? s.awaiting?.suggested?.field_id) : undefined}
