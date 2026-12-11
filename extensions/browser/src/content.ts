@@ -70,6 +70,8 @@ interface Session {
   box?: Target;
   /** The last box dictation wrote into (the person may have moved on to other fields since). */
   wrote?: Target;
+  /** Where the box was before the last switch: the browser's phrase that was cut by the click goes there. */
+  prevBox?: Target;
   error?: string;
 }
 
@@ -136,8 +138,8 @@ class App {
       const box = session.box;
       queue(() => this.segment(session, run, heard, lang, box));
     };
-    rec.onPhrase = (text) => {
-      const box = session.box;
+    rec.onPhrase = (text, beforeSplit) => {
+      const box = beforeSplit ? session.prevBox : session.box;
       if (session.serverStt === undefined) session.held.push(text);
       else if (!session.serverStt) queue(() => this.phrase(session, run, text, lang, box));
     };
@@ -160,6 +162,9 @@ class App {
     const box = dictatable(t) ? t : undefined;
     if (box?.el === s.box?.el) return;
     if (box && !s.expected.has(box.el)) s.expected.set(box.el, stateOf(box));
+    // the words said before this click belong to the old box: cut the speech here, before the box changes
+    s.prevBox = s.box;
+    this.recorder?.split();
     s.box = box;
     this.widget.say(box ? `Now writing into “${clip(box.label)}”. Keep talking.` : "Back to filling the whole form. Keep talking.", 0);
   }

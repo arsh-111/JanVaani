@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 /** A recorder the test drives: each say() is one piece of audio cut at a pause. */
-const rec = vi.hoisted(() => ({ current: undefined as undefined | { onSegment?: (b: Blob) => void } }));
+const rec = vi.hoisted(() => ({ current: undefined as undefined | { onSegment?: (b: Blob) => void }, splits: 0 }));
 vi.mock("../src/recorder", () => ({
   Recorder: class {
     onSegment?: (b: Blob) => void; onPhrase?: (t: string) => void; onLimit?: () => void;
@@ -10,6 +10,7 @@ vi.mock("../src/recorder", () => ({
     async start() {}
     async stop() { return { wav: new Blob(), browserText: "" }; }
     cancel() {} level() { return 0; } stopBrowserSpeech() {} resumeBrowserSpeech() {}
+    split() { rec.splits++; this.onSegment?.(new Blob(["cut"])); } // the words said up to the click
   },
 }));
 
@@ -35,9 +36,15 @@ describe("dictation while recording", () => {
     await settle();
     expect(a.value).toBe("I like the mission");
 
+    // mid-sentence, no pause: "and the team | I built ..." -> the click cuts the speech there
+    heard.unshift("and the team");
     b.focus(); // a real click on the next box (jsdom marks it trusted, as a browser does)
     rec.current!.onSegment!(new Blob(["y"]));
     await settle();
-    expect([a.value, b.value]).toEqual(["I like the mission", "I built a voice form filler"]);
+    expect(rec.splits).toBe(1);
+    expect([a.value, b.value]).toEqual(["I like the mission. and the team", "I built a voice form filler"]);
+
+    b.focus(); // the same box again: nothing to cut
+    expect(rec.splits).toBe(1);
   });
 });

@@ -15,6 +15,15 @@ const quiet = (n: number) => Array(n).fill(0.002);
 const loud = (n: number) => Array(n).fill(0.2);
 
 describe("Segmenter", () => {
+  it("ends the phrase mid-speech when the person switches boxes, and goes on with a new one", () => {
+    const seg = new Segmenter(BLOCK);
+    [...quiet(5), ...loud(3)].forEach((v) => seg.push(v));
+    expect(seg.split()).toEqual([2, 8]); // a few words are enough here; 0.2 s of noise would still be dropped
+    loud(10).forEach((v) => seg.push(v));
+    expect(seg.flush()).toEqual([8, 18]);
+    expect(seg.split()).toBeNull(); // nothing being said: nothing to cut
+  });
+
   it("cuts a phrase at the pause after it, with a short lead-in", () => {
     expect(run([...quiet(10), ...loud(10), ...quiet(10)])).toEqual([[7, 22]]); // 0.2 s of the pause, not all 0.5 s
   });
