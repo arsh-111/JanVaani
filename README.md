@@ -275,8 +275,14 @@ limits: [extensions/browser/README.md](extensions/browser/README.md). The app's 
 extension** offers the zip and the developer-mode steps.
 
 * `POST /api/webform/extract` (any logged-in user): `{fields: [{id, label, type, options, required, min, max,
-  maxlength}], transcript, lang}` → `{results: [{field_id, value, evidence, method}], unresolved, ambiguous}`. The
-  schema lives for that request only and never touches the active PDF form (`app/webform.py`).
+  maxlength, filled}], transcript, lang}` → `{results: [{op, field_id, value, evidence, method}], unresolved,
+  ambiguous}`, in the order spoken. The schema lives for that request only and never touches the active PDF form
+  (`app/webform.py`).
+  * Conversational intents: `op` is `populate`, `correct`, `replace`, `append`, `clear` or `undo`, decided in code from
+    Marathi/Hindi/English cue phrases ("actually", "replace … with", "also mention", "remove the answer", "undo",
+    "नाही नाही", "बदलो", "हटा दो", "मागचा बदल रद्द करा"). A `filled` field changes only on correct / replace /
+    append / clear; within one recording a later answer wins only after a correction cue. Details:
+    [extensions/browser/README.md](extensions/browser/README.md#conversational-corrections).
   * Rules first: the only email / phone field gets the only email / phone said; labelled clauses give numbers,
     dates, options, yes/no and short "my X is Y" text; an option only one choice field offers ("I am female").
   * Then one bounded Groq structured-output call (`extract_webform`) maps the rest semantically and may lightly tidy

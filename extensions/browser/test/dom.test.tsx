@@ -3,7 +3,14 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { discover, schema, signature } from "../src/discover";
-import { apply } from "../src/fill";
+import { apply, stateOf, type Action } from "../src/fill";
+import type { Target } from "../src/discover";
+
+/** Plain answers (op populate) against the state the page has right now. */
+function fillAll(targets: Target[], results: Omit<Action, "op">[]) {
+  const o = apply(targets, results.map((r) => ({ op: "populate" as const, ...r })), [], new Map(targets.map((t) => [t.el, stateOf(t)])));
+  return { filled: o.populated, skipped: o.skipped };
+}
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,18 +50,20 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 describe("standard HTML form", () => {
   beforeEach(() => { document.body.innerHTML = HIRING; });
 
-  it("finds each empty question with its label, and skips sensitive, hidden, disabled, read-only and filled ones", () => {
+  it("finds each question with its label, flags answered ones, and skips sensitive, hidden, disabled and read-only ones", () => {
     const found = discover(document);
     expect(found.map((t) => [t.kind, t.label])).toEqual([
       ["text", "Full name"], ["email", "Email"], ["tel", "Phone number"], ["number", "Years of experience"],
       ["date", "Date of birth"], ["textarea", "Why do you want to work with us?"], ["select", "Highest degree"],
-      ["radio", "Gender"], ["checkbox_group", "Languages you speak"], ["checkbox", "I am willing to relocate"],
+      ["text", "Current city"], ["radio", "Gender"], ["checkbox_group", "Languages you speak"], ["checkbox", "I am willing to relocate"],
     ]);
     const sent = schema(found);
     expect(sent[0]).toEqual({ id: "f0", type: "text", label: "Full name", options: [], required: true });
     expect(sent[3]).toMatchObject({ min: 0, max: 60 });
     expect(sent[5]).toMatchObject({ maxlength: 2000 });
     expect(sent[6].options).toEqual(["Bachelor's", "Master's"]);
+    expect(sent[7]).toEqual({ id: "f7", type: "text", label: "Current city", options: [], required: false, filled: true });
+    expect(sent.filter((f) => "filled" in f)).toHaveLength(1);
     expect(JSON.stringify(sent)).not.toMatch(/Pune|csrf|Password|code|Card|Aadhaar|characters/);
   });
 
@@ -64,15 +73,16 @@ describe("standard HTML form", () => {
     $("form").addEventListener("submit", submit);
     const changes: string[] = [];
     document.addEventListener("change", (e) => changes.push((e.target as HTMLElement).id || (e.target as HTMLInputElement).value));
-    const { filled, skipped } = apply(targets, [
+    const { filled, skipped } = fillAll(targets, [
       { field_id: "f0", value: "Priya Shah" }, { field_id: "f1", value: "priya@example.com" },
       { field_id: "f2", value: "9876543210" }, { field_id: "f3", value: "6" }, { field_id: "f4", value: "1990-03-07" },
       { field_id: "f5", value: "I love building tools for health workers." }, { field_id: "f6", value: "Master's" },
-      { field_id: "f7", value: "Female" }, { field_id: "f8", value: ["Marathi", "English"] }, { field_id: "f9", value: true },
+      { field_id: "f7", value: "Mumbai" }, // answered already: a plain answer never overwrites it
+      { field_id: "f8", value: "Female" }, { field_id: "f9", value: ["Marathi", "English"] }, { field_id: "f10", value: true },
       { field_id: "f99", value: "not a field" },
     ]);
     expect(filled).toBe(10);
-    expect(skipped).toEqual(["f99"]);
+    expect(skipped).toEqual(["f7", "f99"]);
     expect($<HTMLInputElement>("#name").value).toBe("Priya Shah");
     expect($<HTMLInputElement>("#dob").value).toBe("1990-03-07");
     expect($<HTMLTextAreaElement>("#why").value).toBe("I love building tools for health workers.");
@@ -88,12 +98,12 @@ describe("standard HTML form", () => {
   it("leaves a field alone when the person typed in it meanwhile, and rejects answers that are not an option", () => {
     const targets = discover(document);
     $<HTMLInputElement>("#name").value = "Typed by me";
-    const { filled, skipped } = apply(targets, [
-      { field_id: "f0", value: "Priya Shah" }, { field_id: "f6", value: "PhD" }, { field_id: "f7", value: "Other" },
-      { field_id: "f9", value: false },
+    const { filled, skipped } = fillAll(targets, [
+      { field_id: "f0", value: "Priya Shah" }, { field_id: "f6", value: "PhD" }, { field_id: "f8", value: "Other" },
+      { field_id: "f10", value: false },
     ]);
     expect(filled).toBe(0);
-    expect(skipped).toEqual(["f0", "f6", "f7", "f9"]);
+    expect(skipped).toEqual(["f0", "f6", "f8", "f10"]);
     expect($<HTMLInputElement>("#name").value).toBe("Typed by me");
     expect($<HTMLSelectElement>("#deg").value).toBe("");
   });
@@ -141,7 +151,7 @@ describe("Google Forms style ARIA controls", () => {
       ["radio", "Which district do you live in?", ["Pune", "Nashik"]],
       ["checkbox_group", "Which services did you use?", ["ASHA visit", "PHC"]],
     ]);
-    const { filled } = apply(targets, [{ field_id: "f2", value: "Nashik" }, { field_id: "f3", value: ["PHC"] },
+    const { filled } = fillAll(targets, [{ field_id: "f2", value: "Nashik" }, { field_id: "f3", value: ["PHC"] },
       { field_id: "f0", value: "सुनीता पाटील" }]);
     expect(filled).toBe(3);
     expect(document.querySelector("[data-value=Nashik]")!.getAttribute("aria-checked")).toBe("true");
@@ -186,7 +196,7 @@ describe("React-controlled inputs", () => {
     const targets = discover(document);
     let filled = 0;
     act(() => {
-      filled = apply(targets, [{ field_id: "f0", value: "Ravi Kumar" }, { field_id: "f1", value: "I build things." },
+      filled = fillAll(targets, [{ field_id: "f0", value: "Ravi Kumar" }, { field_id: "f1", value: "I build things." },
         { field_id: "f2", value: "Product manager" }]).filled;
     });
     expect(filled).toBe(3);

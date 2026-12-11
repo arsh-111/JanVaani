@@ -1,4 +1,5 @@
-// Find the visible, editable, empty, non-sensitive form controls on a page and the question each one asks.
+// Find the visible, editable, non-sensitive form controls on a page, the question each one asks and whether it is
+// already answered (answered controls only change on a spoken correction; their values never leave the page).
 // Page text is untrusted: it only ever becomes a label string sent as data, never code or HTML.
 
 export type Kind = "text" | "textarea" | "email" | "tel" | "number" | "date" | "url" | "select" | "radio" | "checkbox"
@@ -13,15 +14,17 @@ export interface Target {
   min?: number;
   max?: number;
   maxlength?: number;
+  filled: boolean; // already answered when recording started (the value itself never leaves the page)
   el: HTMLElement; // the control (text-like, select, single checkbox) or the group container
   choices: Map<string, HTMLElement>; // option label -> radio / checkbox element
 }
 
 /** What goes to the server: no element, no attribute, no page URL. */
 export function schema(targets: Target[]) {
-  return targets.map(({ id, kind, label, options, required, min, max, maxlength }) => ({
+  return targets.map(({ id, kind, label, options, required, min, max, maxlength, filled }) => ({
     id, type: kind, label, options, required,
     ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(maxlength ? { maxlength } : {}),
+    ...(filled ? { filled } : {}),
   }));
 }
 
@@ -162,20 +165,19 @@ export function discover(doc: Document = document): Target[] {
     if (kind === "select") {
       const sel = el as HTMLSelectElement;
       const opts = Array.from(sel.options).filter((o) => !o.disabled && o.value !== "" && clean(o.text));
-      if (sel.selectedIndex > 0 && sel.value !== "") continue; // an answer is already chosen: keep it
       if (!opts.length) continue;
-      add({ kind, label: text, options: opts.map((o) => clean(o.text)), required: required(el, text), el, choices: new Map() });
+      add({ kind, label: text, options: opts.map((o) => clean(o.text)), required: required(el, text), el, choices: new Map(),
+        filled: sel.selectedIndex > 0 && sel.value !== "" });
       continue;
     }
-    if (value.trim()) continue; // existing values are kept
     const input = el as HTMLInputElement;
-    add({ kind, label: text, options: [], required: required(el, text), el, choices: new Map(),
+    add({ kind, label: text, options: [], required: required(el, text), el, choices: new Map(), filled: !!value.trim(),
       min: num(el.getAttribute("min")), max: num(el.getAttribute("max")),
       maxlength: input.maxLength > 0 ? input.maxLength : undefined });
   }
 
   for (const [key, els] of groups) {
-    if (els.some(checked)) continue; // already answered
+    const filled = els.some(checked); // answered fields are kept unless the person clearly asks to change them
     const first = els[0];
     const isRadio = (first as HTMLInputElement).type === "radio" || first.getAttribute("role") === "radio";
     const container = typeof key === "string" ? (first.closest("fieldset, [role=radiogroup], [role=group]") as HTMLElement ?? first) : key as HTMLElement;
@@ -184,14 +186,14 @@ export function discover(doc: Document = document): Target[] {
     if (!isRadio && els.length === 1) {
       const text = optionLabel(first) || label(first);
       if (text && !sensitive(first, text)) {
-        add({ kind: "checkbox", label: text, options: [], required: required(first, text), el: first, choices });
+        add({ kind: "checkbox", label: text, options: [], required: required(first, text), el: first, choices, filled });
       }
       continue;
     }
     const text = (container !== first ? containerLabel(els[0], controls) || ownLabel(container) : "") || label(first);
     if (!text || choices.size < 2 || sensitive(first, text)) continue;
     add({ kind: isRadio ? "radio" : "checkbox_group", label: text, options: [...choices.keys()],
-      required: els.some((e) => required(e, text)), el: container, choices });
+      required: els.some((e) => required(e, text)), el: container, choices, filled });
   }
   return out;
 }

@@ -33,13 +33,37 @@ npm test             # DOM discovery / filling tests (jsdom, incl. React-control
 | Fill with native setters + `input`/`change`/`blur` (React/Vue-safe) or real clicks for radios/checkboxes, then read back each control | `src/fill.ts` |
 | Floating mic in a closed Shadow DOM: idle / recording / processing / success / error | `src/widget.ts` |
 
-Only the field schema (opaque ids `f0…`, label, type, options, limits) and the transcript go to the server: no URL,
-no page HTML, no existing values. The login token stays in the service worker's session storage.
+Only the field schema (opaque ids `f0…`, label, type, options, limits, and a `filled` flag) and the transcript go to
+the server: no URL, no page HTML, no existing values. The login token stays in the service worker's session storage.
 
 **Never touched:** passwords, OTP / verification codes, card numbers / CVV / expiry, Aadhaar / PAN / account numbers,
-CAPTCHAs, hidden, disabled and read-only controls, and anything already filled in. Answers that are unsure, not an
-option on the page, out of range, contradicted, or not found in what was said are left blank. If the page or form
-changes while JanVaani is working, nothing is filled.
+CAPTCHAs, hidden, disabled and read-only controls. Answers that are unsure, not an option on the page, out of range,
+contradicted, or not found in what was said are left blank. If the page or form changes while JanVaani is working,
+nothing is filled.
+
+## Conversational corrections
+
+Answered fields are kept: a plain answer never overwrites them. Only a clear spoken command changes one.
+
+| Intent | Example | Effect |
+|---|---|---|
+| Populate | "My current location is Pune." | fills an empty field |
+| Correct | "Actually, my location is Mumbai." / "नाही नाही, चार वर्षे." | overwrites the answer |
+| Replace | "Replace my expected salary with 12 LPA." / "मेरी salary बदलो 15 LPA" | overwrites the answer |
+| Append | "Also mention that I have worked with Docker." / "यह भी लिखो …" | adds to text or ticks more boxes |
+| Clear | "Remove the answer to the notice period question." / "… हटा दो" | empties the field |
+| Undo | "Undo the last change." / "मागचा बदल रद्द करा" | restores everything the last recording changed |
+
+* **Within one recording** the later answer wins only after a correction word: "three years … actually, make that
+  four years" gives 4. "Sorry, 4." corrects the question answered just before. Two answers without one stay blank.
+* **The intent is decided in code** from cue phrases (Marathi, Hindi, English) in the clause holding the answer, or
+  in a cue-only clause just before it ("Actually, …"). The AI only maps answers to fields; it cannot turn an answer
+  into a command. A bare "change" or "also" is not a command ("I want a career change", "I also know Python").
+* **Your own edits win:** each control's value is noted when recording starts. A correction, append, clear or undo
+  only proceeds if the control still holds that value (or what JanVaani itself just wrote). Anything you typed or
+  clicked meanwhile, or after JanVaani's change, is left as it is.
+* **Undo** keeps JanVaani's changes on the current page in memory, one step per recording; saying it again goes a
+  step further back. Leaving or reloading the page forgets them. Undo is spoken only: there is no undo button.
 
 ## Testing without speaking
 

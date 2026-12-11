@@ -1,7 +1,7 @@
 // Injected into the active tab when the toolbar icon is clicked (activeTab: no standing access to any site).
 // Clicking the icon again hides or shows the mic. Speech -> server -> answers go straight into the page's controls.
 import { discover, schema, signature, type Target } from "./discover";
-import { apply, type Result } from "./fill";
+import { apply, stateOf, summary, type Action, type Change } from "./fill";
 import { Recorder } from "./recorder";
 import { Widget } from "./widget";
 
@@ -33,14 +33,16 @@ const MESSAGES: Record<string, string> = {
 class App {
   private widget = new Widget(() => void this.onMic(), () => this.hide());
   private recorder?: Recorder;
-  private snapshot?: { url: string; sig: string; targets: Target[] };
+  private snapshot?: { url: string; sig: string; targets: Target[]; states: Map<HTMLElement, string> };
+  private history: Change[][] = []; // JanVaani's own changes on this page, one entry per recording, for "undo"
   private run = 0; // bumps on every start/hide, so a slow answer from an old run is ignored
 
   constructor() {
     document.documentElement.append(this.widget.host);
     // single-page apps change the URL without reloading: anything in flight belongs to the old page
-    window.addEventListener("popstate", () => this.abandon());
-    window.addEventListener("hashchange", () => this.abandon());
+    const left = () => { this.abandon(); this.history = []; };
+    window.addEventListener("popstate", left);
+    window.addEventListener("hashchange", left);
   }
 
   toggle() {
@@ -64,8 +66,10 @@ class App {
     if (this.widget.state === "recording") return this.finish();
     if (this.widget.state === "processing") return;
     const targets = discover(document);
-    if (!targets.length) return this.widget.set("error", "No empty form fields found on this page.");
-    this.snapshot = { url: location.href, sig: signature(targets), targets };
+    if (!targets.length) return this.widget.set("error", "No form fields found on this page.");
+    // what every control holds now: later, anything that differs from this was edited by the person, not by us
+    this.snapshot = { url: location.href, sig: signature(targets), targets,
+      states: new Map(targets.map((t) => [t.el, stateOf(t)])) };
     const { lang = "auto" } = await chrome.storage.local.get("lang");
     this.recorder = new Recorder();
     this.recorder.onLimit = () => void this.finish();
@@ -94,15 +98,18 @@ class App {
     if (!transcript) transcript = browserText; // no server speech (mock / no key / error): what the browser heard
     if (run !== this.run) return;
     if (!transcript.trim()) return this.fail(run, "", "I didn't catch any speech. Tap the mic and try again.");
-    const out = await send<{ results: Result[] }>({ type: "extract", fields: schema(snap.targets), transcript, lang });
+    const out = await send<{ results: Action[] }>({ type: "extract", fields: schema(snap.targets), transcript, lang });
     if (!out.ok) return this.fail(run, out.error);
     // stale result guard: same page, same form, nothing restarted while we waited
     if (run !== this.run || location.href !== snap.url || signature(discoverSame(snap.targets)) !== snap.sig) {
       return this.fail(run, "", "The page changed, so nothing was filled.", true);
     }
-    const { filled } = apply(snap.targets, out.data.results);
-    if (!filled) return this.widget.set("error", "No answers matched this form. Nothing was changed.");
-    this.widget.set("success", `${filled} field${filled === 1 ? "" : "s"} populated. Please check them before you submit.`);
+    const done = apply(snap.targets, out.data.results, this.history, snap.states);
+    if (done.changes.length) this.history.push(done.changes);
+    const text = summary(done);
+    if (!text) return this.widget.set("error", "No answers matched this form. Nothing was changed.");
+    if (!done.changes.length && !done.undone) return this.widget.set("error", text);
+    this.widget.set("success", `${text} Please check before you submit.`);
   }
 
   private fail(run: number, code: string, text?: string, force = false) {

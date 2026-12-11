@@ -44,7 +44,7 @@ input,select,textarea{width:100%;padding:6px;font:inherit}fieldset{margin-top:12
   window.webkitSpeechRecognition = class {
     start() {}
     abort() {}
-    stop() { setTimeout(() => { const r = [{ transcript: SAY }]; r.isFinal = true;
+    stop() { setTimeout(() => { const r = [{ transcript: window.harnessSay || SAY }]; r.isFinal = true; // harnessSay: next recording
       this.onresult && this.onresult({ resultIndex: 0, results: [r] }); this.onend && this.onend(); }, 50); }
   };
   window.SpeechRecognition = window.webkitSpeechRecognition; // newer Chrome has the unprefixed one too
