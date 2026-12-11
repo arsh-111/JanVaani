@@ -12,7 +12,11 @@ describe("Continue with Google", () => {
     render(<LoginDialog lang="en" onDone={() => {}} onClose={() => {}} />);
     const link = await screen.findByTestId("google-button");
     expect(link.getAttribute("href")).toBe("/api/auth/google/start");
-    expect(screen.getByTestId("google-signin").textContent).toContain("Supervisors sign in with a password");
+    expect(link.textContent).toBe("Continue with Google");
+    expect(link.querySelector("svg")).toBeTruthy(); // the G logo
+    // below the Log in button, and no demo shortcuts or role wording
+    expect(screen.getByTestId("login-submit").compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("login-dialog").textContent).not.toMatch(/ASHA|Demo|asha123|super123/);
     expect(screen.getByTestId("login-password")).toBeTruthy(); // password login stays
   });
 
