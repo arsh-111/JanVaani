@@ -457,6 +457,27 @@ def askable(f: dict[str, Any]) -> bool:
     return f["type"] not in COMPUTED
 
 
+# The interviewer's own details a form can fill from their profile ("prefill": "user.<key>"). Badge number and
+# district are set by a supervisor only; the interviewer edits the rest (Settings > My details).
+PROFILE_KEYS = ("name", "badge_no", "district", "block", "phc", "sub_centre", "village", "mpw_anm_name")
+SUPERVISOR_KEYS = frozenset({"badge_no", "district"})
+PREFILL_SOURCES = frozenset({"today", *(f"user.{k}" for k in PROFILE_KEYS)})
+
+
+def worker_field(f: dict[str, Any]) -> bool:
+    """Answered by the interviewer (name, badge, district, date...), never by the family."""
+    return f.get("answered_by") == "worker" or bool(f.get("prefill"))
+
+
+def spoken(f: dict[str, Any]) -> bool:
+    """Asked aloud and matched against what the family says: neither computed nor the interviewer's own detail."""
+    return askable(f) and not worker_field(f)
+
+
+def worker_fields(form: FormSpec | None = None) -> list[dict[str, Any]]:
+    return [f for f in current_form(form)["fields"] if askable(f) and worker_field(f)]
+
+
 def applicable_fields(answers: dict[str, Any], form: FormSpec | None = None) -> list[dict[str, Any]]:
     """Questions that count for progress: asked (non-derived) and applicable (their applies_if holds)."""
     return [f for f in current_form(form)["fields"] if askable(f) and applies(f, answers)]
@@ -477,8 +498,8 @@ def prefill_values(user: dict[str, Any] | None, form: FormSpec | None = None) ->
 
 
 def display_name(answers: dict[str, Any], form: FormSpec | None = None) -> str | None:
-    """The respondent's name for lists: the first person-name question that is not prefilled from the worker profile."""
-    f = next((f for f in current_form(form)["fields"] if f.get("kind") == "person_name" and not f.get("prefill")
+    """The respondent's name for lists: the first person-name question the interviewer does not answer themselves."""
+    f = next((f for f in current_form(form)["fields"] if f.get("kind") == "person_name" and not worker_field(f)
               and answers.get(f["id"])), None)
     return answers[f["id"]] if f else None
 

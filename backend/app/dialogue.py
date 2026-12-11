@@ -15,7 +15,7 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from .forms import LANGS, FormSpec, askable, current_form, get_form
+from .forms import LANGS, FormSpec, current_form, get_form, spoken
 from .textnorm import NUMBER_WORDS, normalize
 
 # question / request markers (normalised: nukta removed, chandrabindu -> anusvara)
@@ -95,7 +95,7 @@ def _tokens(text: str) -> list[str]:
 def _matchable(f: dict[str, Any]) -> bool:
     """Questions speech is matched against. A household block's questions are the same for every member: only
     member 1's copy is matched; the session then moves the match to the member being interviewed."""
-    return askable(f) and f.get("member", 1) == 1
+    return spoken(f) and f.get("member", 1) == 1
 
 
 def topic_index(form: FormSpec | None = None) -> tuple[dict[str, dict[str, float]], dict[str, float]]:

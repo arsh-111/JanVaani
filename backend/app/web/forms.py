@@ -174,6 +174,8 @@ class DraftFieldIn(BaseModel):
     required: bool | None = None
     include: bool | None = None
     options: list[dict[str, Any]] | None = None
+    answered_by: Literal["respondent", "worker"] | None = None  # the family, or the interviewer themselves
+    prefill: str | None = None  # interviewer questions: "user.<detail>" / "today"; "" = typed at each interview
 
 
 @router.patch("/api/forms/{form_id}/versions/{version}/fields/{field_id}")

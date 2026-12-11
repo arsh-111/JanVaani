@@ -91,7 +91,6 @@ def test_single_field_and_unowned_values_do_not_enter_burst(text, pointer):
     ("Age 52, waist 88 cm, I don't smoke daily", None, {"age": 52, "a4_waist": 88}),
     ("My name is Ravi Kumar, my wife is female, my age 52", None, {"name": "Ravi Kumar", "age": 52}),
     ("age 52, Address: House 12, Shivapur", None, {"age": 52, "address": "House 12 Shivapur"}),
-    ("Village is Shivapur, age 52", "village", {"village": "Shivapur", "age": 52}),
     ("Nameplate details, female, age 52", "name", {"sex": "F", "age": 52}),
 ])
 def test_evidence_belongs_to_its_field(text, pointer, expected):

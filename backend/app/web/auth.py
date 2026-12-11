@@ -16,6 +16,7 @@ from .common import utc_iso
 from .. import accounts, google_auth
 from ..auth import current_user, make_token, require_role, user_public
 from ..db import AshaEmail, AuditLog, User, audit, get_db, verify_password
+from ..services.worker import clean_profile
 
 router = APIRouter()
 
@@ -180,6 +181,9 @@ class AshaEmailIn(BaseModel):
     village: str | None = None
     phc: str | None = None
     sub_centre: str | None = None
+    block: str | None = None
+    district: str | None = None
+    badge_no: str | None = None
 
 
 def _email_row(e: AshaEmail, users: dict[int, str], google: set[int] | None = None) -> dict[str, Any]:
@@ -204,8 +208,8 @@ def add_asha_email(body: AshaEmailIn, user: User = Depends(require_role("supervi
     name = body.full_name.strip()
     if not 2 <= len(name) <= 120:
         raise accounts.AccountError("name_invalid")
-    profile = {k: v.strip() for k, v in {"village": body.village, "phc": body.phc, "sub_centre": body.sub_centre}.items()
-               if v and v.strip()}
+    profile = {k: v for k, v in clean_profile(body.model_dump(include={"village", "phc", "sub_centre", "block", "district",
+                                                                       "badge_no"}), supervisor=True).items() if v}
     with get_db() as db:
         if db.scalar(select(AshaEmail).where(AshaEmail.email == email)):
             raise accounts.AccountError("email_exists", 409)
@@ -233,6 +237,42 @@ def remove_asha_email(entry_id: int, user: User = Depends(require_role("supervis
 @router.get("/api/auth/me")
 def me(user: User = Depends(current_user)) -> dict[str, Any]:
     return user_public(user)
+
+
+def _merge(profile: dict[str, Any] | None, changes: dict[str, str]) -> dict[str, Any]:
+    out = {**(profile or {}), **changes}
+    return {k: v for k, v in out.items() if v != ""}  # an emptied detail is removed, not stored blank
+
+
+@router.patch("/api/auth/me/profile")
+def edit_my_profile(body: dict[str, Any], user: User = Depends(current_user)) -> dict[str, Any]:
+    """My details (Settings). Badge number and district are set by a supervisor (403 here)."""
+    changes = clean_profile(body, supervisor=user.role == "supervisor")
+    with get_db() as db:
+        u = db.get(User, user.id)
+        u.profile = _merge(u.profile, changes)
+        db.commit()
+        audit(db, "profile_edited", user.id, keys=sorted(changes))  # which details, never their values
+        return user_public(u)
+
+
+@router.patch("/api/asha-emails/{entry_id}/profile")
+def edit_worker_profile(entry_id: int, body: dict[str, Any],
+                        user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """A supervisor sets a team member's details, badge number and district included. Reaches their account
+    too once they have signed up."""
+    changes = clean_profile(body, supervisor=True)
+    with get_db() as db:
+        e = db.get(AshaEmail, entry_id)
+        if not e:
+            raise HTTPException(status_code=404, detail="Not found")
+        e.profile = _merge(e.profile, changes)
+        if e.user_id and (u := db.get(User, e.user_id)):
+            u.profile = _merge(u.profile, changes)
+        db.commit()
+        audit(db, "profile_edited", user.id, keys=sorted(changes), entry=e.id)
+        everyone = db.scalars(select(User)).all()
+        return _email_row(e, {u.id: u.username for u in everyone})
 
 
 LOGIN_METHODS = {"login": "password", "google_login": "google"}

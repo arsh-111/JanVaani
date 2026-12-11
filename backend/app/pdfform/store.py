@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from ..forms import BUNDLED_DIR, reload_form
+from ..forms import BUNDLED_DIR, PREFILL_SOURCES, reload_form, worker_field
 
 MAX_BYTES = 25 * 1024 * 1024
 
@@ -137,9 +137,41 @@ def edit_draft_field(d: Path, field_id: str, patch: dict[str, Any]) -> dict[str,
         if len(new) < 2 or len({o["value"] for o in new}) != len(new):
             raise FormPdfError("A choice needs at least two different options.")
         f["options"] = new
+    _who_answers(f, patch, fixed)
     (d / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
     reload_form()
     return f
+
+
+def _who_answers(f: dict[str, Any], patch: dict[str, Any], fixed: bool) -> None:
+    """Answered by the family or by the interviewer, and for the interviewer which profile detail fills it in.
+    Any choice here confirms the upload's suggestion."""
+    if "answered_by" in patch:
+        who = patch["answered_by"]
+        if who not in ("worker", "respondent"):
+            raise FormPdfError("A question is answered by the family (respondent) or the interviewer (worker).")
+        if who == "worker" and fixed:
+            raise FormPdfError("A scored question is answered by the family.")
+        if who == "worker":
+            f["answered_by"] = "worker"
+        else:
+            f.pop("answered_by", None)
+            f.pop("prefill", None)
+        f.pop("worker_suggested", None)
+    if "prefill" in patch:
+        src = patch["prefill"] or None
+        if src and not worker_field(f) and patch.get("answered_by") != "worker":
+            raise FormPdfError("Only the interviewer's own questions are filled from their profile.")
+        if src and src not in PREFILL_SOURCES:
+            raise FormPdfError("Unknown profile detail.")
+        if src:
+            f["answered_by"], f["prefill"] = "worker", src
+        else:
+            f.pop("prefill", None)
+        f.pop("worker_suggested", None)
+    src = f.get("prefill")
+    if src and (f["type"] != "date" if src == "today" else f["type"] != "text"):
+        raise FormPdfError("Today's date fills a date question; a profile detail fills a text question.")
 
 
 ADDED_SECTION = {"id": "added", "title": {"en": "Additional questions", "hi": "अतिरिक्त प्रश्न", "mr": "अतिरिक्त प्रश्न"}}

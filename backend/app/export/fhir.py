@@ -86,8 +86,14 @@ def questionnaire_response(doc: dict[str, Any], patient_ref: str | None = None) 
                           "identifier": {"system": f"{base_url()}/record", "value": doc["record"]["id"]},
                           "questionnaire": doc["form"]["questionnaire"], "status": "completed",
                           "authored": doc["record"]["submitted_at"], "item": items}
-    if doc["collector"].get("name"):
-        qr["author"] = {"display": doc["collector"]["name"]}
+    who = doc["collector"]
+    if who.get("badge_no"):  # the interviewer as a Practitioner, identified by their badge number
+        qr["contained"] = [{"resourceType": "Practitioner", "id": "collector",
+                            "identifier": [{"system": f"{base_url()}/badge", "value": str(who["badge_no"])}],
+                            **({"name": [{"text": who["name"]}]} if who.get("name") else {})}]
+        qr["author"] = {"reference": "#collector", **({"display": who["name"]} if who.get("name") else {})}
+    elif who.get("name"):
+        qr["author"] = {"display": who["name"]}
     if patient_ref:
         qr["subject"] = {"reference": patient_ref}
     return qr

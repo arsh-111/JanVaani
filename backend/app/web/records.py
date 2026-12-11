@@ -17,10 +17,12 @@ from .. import bodylimit, providers, review, scoring
 from ..auth import current_user, require_role, user_from_token
 from ..config import settings
 from ..db import ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db
-from ..forms import COMPUTED, FormSpec, LANGS, applicable_fields, apply_rules, get_form as form_at, phrase, registry
+from ..forms import (COMPUTED, FormSpec, LANGS, applicable_fields, apply_rules, get_form as form_at, phrase, registry,
+    worker_field)
 from ..services.live import LIVE, SESSIONS
 from ..services.records import (AUDIO_DIR, RECORDS_PAGE, RECORDS_PAGE_MAX, edit_record, filled_pdf, form_pages,
     load_record, owned, view_filter)
+from ..services import worker
 from ..session import display_value
 from ..validation import validate_field, validate_record, warnings_for
 
@@ -39,6 +41,9 @@ class SessionIn(BaseModel):
     lang: str = "mr"
     form_id: str | None = None  # which form to interview on (default: the default form, CBAC)
     consent: ConsentIn | None = None  # None: an older client; the record then can never be exported
+    # The interviewer's own details from the "Before you start" card (None: an older client, the profile is used)
+    worker_values: dict[str, Any] | None = None
+    remember: bool = False  # save details the interviewer typed to their profile (not badge number / district)
 
 
 def _consent_doc(c: ConsentIn, user: User) -> dict[str, Any]:
@@ -46,25 +51,44 @@ def _consent_doc(c: ConsentIn, user: User) -> dict[str, Any]:
             "method": "verbal, recorded by the field worker"}
 
 
-@router.post("/api/sessions")
-def create_session(body: SessionIn, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
-    """A new interview on the latest published version of a form; the record stays on that version for good."""
+def _interview_version(db: Any, form_id: str | None) -> Any:
+    """The form version a new interview runs on: the latest published one (404 when there is none)."""
     from ..db import FormDef
 
+    f = db.get(FormDef, form_id or registry.BUILTIN_ID)
+    v = registry.latest_published(db, f.id) if f is not None and f.status == "active" else None
+    if v is None and form_id is None:  # no CBAC: the first published form
+        pub = registry.published(db)
+        v = pub[0][1] if pub else None
+    if v is None:
+        raise HTTPException(status_code=404, detail="That form is not available for interviews")
+    return v
+
+
+@router.get("/api/sessions/worker-details")
+def worker_details(form_id: str | None = None, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
+    """The interviewer's own questions on this form, with the values their profile gives (the start card)."""
+    with get_db() as db:
+        v = _interview_version(db, form_id)
+    return {"form_id": v.form_id, "form_version": v.version,
+            "fields": worker.details(form_at(registry.dir_of(v)), user)}
+
+
+@router.post("/api/sessions")
+def create_session(body: SessionIn, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
+    """A new interview on the latest published version of a form; the record stays on that version for good.
+    The interviewer's own details are stored first, so the family is never asked them."""
     if body.consent is not None and not body.consent.screening:
         raise HTTPException(status_code=422, detail="The family did not agree: the interview is not started.")
     with get_db() as db:
-        fid = body.form_id or registry.BUILTIN_ID
-        f = db.get(FormDef, fid)
-        v = registry.latest_published(db, fid) if f is not None and f.status == "active" else None
-        if v is None and body.form_id is None:  # no CBAC: the first published form
-            pub = registry.published(db)
-            v = pub[0][1] if pub else None
-        if v is None:
-            raise HTTPException(status_code=404, detail="That form is not available for interviews")
+        v = _interview_version(db, body.form_id)
+        answers, meta, remember = worker.initial_answers(form_at(registry.dir_of(v)), user, body.worker_values)
         rec = Record(created_by=user.id, language=body.lang if body.lang in LANGS else "mr", form_id=v.form_id,
-                     form_version=v.version, consent=_consent_doc(body.consent, user) if body.consent else None)
+                     form_version=v.version, consent=_consent_doc(body.consent, user) if body.consent else None,
+                     answers=answers, field_meta=meta)
         db.add(rec)
+        if body.remember and remember and (u := db.get(User, user.id)):
+            u.profile = {**(u.profile or {}), **remember}
         db.commit()
         if body.consent:
             audit(db, "consent", user.id, rec.id, screening=True, share=body.consent.share,
@@ -91,6 +115,7 @@ def record_view(rec: Record, form: FormSpec, lang: str | None = None) -> dict[st
                       "transcript": meta.get("transcript", ""), "confidence": meta.get("confidence"),
                       "status": meta.get("status", "pending"), "method": meta.get("method"),
                       "extracted": last_extracted.get(f["id"]), "sensitive": bool(f.get("sensitive")),
+                      "worker": worker_field(f),  # the interviewer's own detail
                       "options": [{"value": o["value"], "label": o["label"][lang]} for o in f.get("options", [])]})
     issues = validate_record(answers, form=form)
     reasons = {o["field_id"]: o["reason"] for o in review.open_items(answers, rec.field_meta or {}, form)}

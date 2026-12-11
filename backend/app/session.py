@@ -31,8 +31,8 @@ from .dialogue import classify, split_turns, topic_scores
 from .extraction import CONF_AI, CONF_REJECT
 from .langdetect import detect, label as lang_label
 from .forms.groups import current_member, resolve_member
-from .forms import (COMPUTED, DONE_STATUSES, LANGS, FormSpec, applicable_fields, applies, apply_rules, askable, current_form,
-                    get_form, phrase, prefill_values)
+from .forms import (COMPUTED, DONE_STATUSES, LANGS, FormSpec, applicable_fields, applies, apply_rules, current_form,
+                    get_form, phrase, prefill_values, spoken)
 from .config import settings
 from .providers.base import LLMProvider, STTProvider
 from .providers.mock import MockLLM
@@ -69,7 +69,7 @@ def match_question(text: str, form: FormSpec | None = None) -> tuple[str | None,
         return None, 0.0
     best, best_r = None, 0.0
     for f in current_form(form)["fields"]:
-        if not askable(f):
+        if not spoken(f):
             continue
         for lang in LANGS:
             r = difflib.SequenceMatcher(None, norm, normalize(f["prompts"][lang])).ratio()
@@ -217,7 +217,7 @@ class InterviewSession:
                 "percent": round(100 * answered / total) if total else 0}
 
     def next_field(self, after: str | None = None) -> str | None:
-        app = [f["id"] for f in applicable_fields(self.answers, self.form)]
+        app = [f["id"] for f in applicable_fields(self.answers, self.form) if spoken(f)]  # never the interviewer's own
         start = app.index(after) + 1 if after in app else 0
         for fid in app[start:] + app[:start]:
             if self.m(fid)["status"] not in DONE_STATUSES | {"needs_review", "manual_pending", "skipped_by_worker"}:
@@ -376,7 +376,7 @@ class InterviewSession:
 
     async def goto(self, fid: str, source: str = "worker") -> None:
         f = self.form["by_id"].get(fid)
-        if not f or not askable(f) or not applies(f, self.answers):
+        if not f or not spoken(f) or not applies(f, self.answers):
             return
         self._turn_revision += 1
         self.pointer = fid
@@ -921,7 +921,7 @@ class InterviewSession:
         for issue in issues:
             meta = self.m(issue.field_id)
             if meta["status"] not in ("needs_review", "manual_pending") and meta["attempts"] < MAX_REASKS \
-                    and askable(self.form["by_id"][issue.field_id]) and self.phase != "review" and not force:
+                    and spoken(self.form["by_id"][issue.field_id]) and self.phase != "review" and not force:
                 self.pointer = issue.field_id
                 await self.reask(issue.field_id, issue.code, issue)
                 return
