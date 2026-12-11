@@ -1,6 +1,8 @@
 // Injected into the active tab when the toolbar icon is clicked (activeTab: no standing access to any site).
 // Clicking the icon again hides or shows the mic. Speech -> server -> answers go straight into the page's controls,
 // phrase by phrase while the person is still talking (live), or all at once at the end when live speech is unavailable.
+// Live speech: each pause-cut piece of audio goes to JanVaani's server (Sarvam); if the server has no speech provider,
+// the browser's own recognition is used instead.
 import { discover, schema, signature, type Target } from "./discover";
 import { add, apply, EMPTY, stateOf, summary, type Action, type Change, type Outcome } from "./fill";
 import { Recorder } from "./recorder";
@@ -46,6 +48,12 @@ interface Session {
   /** Live mode: work for each finished phrase runs in order, one at a time. */
   chain: Promise<void>;
   phrases: number;
+  /** Does the server turn speech into text? Unknown until the first piece comes back. */
+  serverStt?: boolean;
+  /** Browser phrases held while that is still unknown, used only if the server can't. */
+  held: string[];
+  /** Pieces the server transcribed: live work happened, so stopping needs no second pass over the whole recording. */
+  segments: number;
   previous: string;
   totals: Outcome;
   error?: string;
@@ -90,23 +98,48 @@ class App {
     if (!targets.length) return this.widget.set("error", "No form fields found on this page.");
     const run = ++this.run;
     const session: Session = { url: location.href, sig: signature(targets), targets,
-      expected: new Map(targets.map((t) => [t.el, stateOf(t)])), chain: Promise.resolve(), phrases: 0, previous: "",
-      totals: EMPTY };
+      expected: new Map(targets.map((t) => [t.el, stateOf(t)])), chain: Promise.resolve(), phrases: 0, held: [],
+      segments: 0, previous: "", totals: EMPTY };
     this.session = session;
     const { lang = "auto" } = await chrome.storage.local.get("lang");
     const rec = (this.recorder = new Recorder());
     rec.onLimit = () => void this.finish();
-    rec.onPhrase = (text) => { session.chain = session.chain.then(() => this.phrase(session, run, text, lang)); };
+    const queue = (work: () => Promise<void>) => { session.chain = session.chain.then(work); };
+    rec.onSegment = (wav) => queue(() => this.segment(session, run, wav, lang));
+    rec.onPhrase = (text) => {
+      if (session.serverStt === undefined) session.held.push(text);
+      else if (!session.serverStt) queue(() => this.phrase(session, run, text, lang));
+    };
     try {
       await rec.start(lang);
     } catch {
       this.recorder = undefined;
       return this.widget.set("error", MESSAGES.mic);
     }
-    this.widget.set("recording", rec.liveSpeech
-      ? `Listening… ${targets.length} questions found. Answers appear as you speak. Tap again to stop.`
-      : `Listening… ${targets.length} questions found. Answer in any order, then tap again.`);
+    this.widget.set("recording", `Listening… ${targets.length} questions found. Answers appear as you speak. Tap again to stop.`);
     this.widget.listen(() => rec.level());
+  }
+
+  /** Live, server speech: one piece of audio (cut at a pause) -> text -> answers. */
+  private async segment(s: Session, run: number, wav: Blob, lang: string) {
+    if (run !== this.run || s.serverStt === false) return;
+    const heard = await send<{ transcript: string }>({ type: "transcribe", wav: await base64(wav), lang });
+    if (run !== this.run) return;
+    if (!heard.ok) {
+      if (heard.error === "login") { this.abandon(); this.widget.set("error", MESSAGES.login); return; }
+      if (heard.error !== "unavailable" || s.serverStt) return; // a passing failure: that piece is lost, keep going
+      s.serverStt = false; // no server speech (mock / no key): the browser's phrases take over
+      for (const text of s.held.splice(0)) await this.phrase(s, run, text, lang);
+      return;
+    }
+    if (!s.serverStt) {
+      s.serverStt = true;
+      s.held = [];
+      this.recorder?.stopBrowserSpeech();
+    }
+    s.segments++;
+    const text = heard.data.transcript.trim();
+    if (text) await this.phrase(s, run, text, lang);
   }
 
   /** Live: one finished phrase -> its answers written into the page right away, as one undo step. */
@@ -141,11 +174,11 @@ class App {
     const { wav, browserText } = await rec.stop(); // the last phrase is queued before this resolves
     await s.chain;
     if (run !== this.run) return;
-    if (s.phrases) return this.report(run, s.totals, s.error);
+    if (s.phrases || s.segments) return this.report(run, s.totals, s.error);
     return this.batch(run, s, wav, browserText);
   }
 
-  /** No live phrases (browser speech unavailable): send the whole recording once, as before. */
+  /** No live phrases (no speech heard live, or every piece failed): send the whole recording once, as before. */
   private async batch(run: number, s: Session, wav: Blob, browserText: string) {
     this.widget.set("processing", "Understanding your answers…");
     const { lang = "auto" } = await chrome.storage.local.get("lang");
