@@ -72,4 +72,4 @@ def require_role(*roles: str):
 
 def user_public(user: User) -> dict[str, Any]:
     return {"id": user.id, "username": user.username, "role": user.role, "full_name": user.full_name,
-            "profile": user.profile}
+            "profile": {k: v for k, v in (user.profile or {}).items() if k != "google_sub"}}  # Google's ID stays here

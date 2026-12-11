@@ -51,3 +51,13 @@ export async function download(path: string): Promise<void> {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** After "Continue with Google" the server sends the person back to /#google_code=... or /#google_error=...
+ *  Reads that once and removes it from the address bar (the code is single use and expires in a minute). */
+export function googleReturn(): { code?: string; error?: string } | null {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const code = h.get("google_code") ?? undefined, error = h.get("google_error") ?? undefined;
+  if (!code && !error) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  return { code, error };
+}

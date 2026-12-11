@@ -8,8 +8,9 @@
   "action": { "default_title": "JanVaani: fill this form by voice", "default_icon": { "16": "icons/icon.png", "32": "icons/icon.png" } },
   "background": { "service_worker": "background.js" },
   "options_page": "options.html",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": ["activeTab", "scripting", "storage", "identity"],
   "host_permissions": ["http://localhost:8080/*", "http://127.0.0.1:8080/*", "http://localhost:8000/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
-  "minimum_chrome_version": "116"
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjEzkKPg/NBHzZJblON4Kga+7a/xh05Xu7zejCrI7F1EvcZXGiyK6UpkY4ykfDk8w6eEIenwZuqk/Awz1cCsJHGhFUZ1PnM8nRKsV9xxB21vnqXulrt+ImXIBw7OrhT5bSLROoOIuTX9aIzY+qtj27N8k/zEtHZ51m2zZpk8uCUYnw3JoaXS9uXCQE0XcLp4bC8TUVvvpYKIapUIl+lku/JzBwCmCDLKjNRa0W7OzhCLizYbwa0BsKp4wb01GVQN+E9JV85uVpn1wRAYg2P078+79+F1sm3TYU9jeeHnan5vyNx1bdiTnuyCt2k2t9ObyAUZG2x10YR62hEouNZTFTQIDAQAB"
 }

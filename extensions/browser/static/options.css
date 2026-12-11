@@ -11,5 +11,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 input, select { font: inherit; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; font-weight: 400; }
 input:focus, select:focus, button:focus-visible { outline: 3px solid #f2b134; outline-offset: 1px; }
 button { font: inherit; font-weight: 600; min-height: 44px; border: 0; border-radius: 10px; background: var(--primary); color: #fff; cursor: pointer; }
-#logout { background: #fff; color: var(--primary); border: 1.5px solid var(--primary); }
+#logout, .google { background: #fff; color: var(--primary); border: 1.5px solid var(--primary); }
+.fine, .or { margin: 0; }
+.or { font-weight: 600; padding-top: 4px; border-top: 1.5px solid var(--line); }
 #status { min-height: 1.5em; font-weight: 600; }

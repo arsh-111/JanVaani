@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, auth, type User } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
 import { authError } from "../lib/password";
@@ -8,13 +8,17 @@ import { Panel } from "./Panel";
 export type LoginMode = "login" | "signup" | "reset";
 
 /** Log in with login ID + password; or create an account / reset a password with a mobile OTP. */
-export function LoginDialog({ lang, onDone, onClose, initialMode = "login" }: {
-  lang: Lang; onDone: (u: User) => void; onClose: () => void; initialMode?: LoginMode;
+export function LoginDialog({ lang, onDone, onClose, initialMode = "login", initialError = null }: {
+  lang: Lang; onDone: (u: User) => void; onClose: () => void; initialMode?: LoginMode; initialError?: string | null;
 }) {
   const [mode, setMode] = useState<LoginMode>(initialMode);
   const [username, setU] = useState("");
   const [password, setP] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
+  const [google, setGoogle] = useState(false); // shown only when the server has Google sign-in set up
+  useEffect(() => {
+    api<{ google: boolean }>("/api/auth/providers").then((r) => setGoogle(!!r.google), () => setGoogle(false));
+  }, []);
   const [notice, setNotice] = useState<string | null>(null);
   const login = async (u: string, p: string) => {
     setError(null);
@@ -40,6 +44,16 @@ export function LoginDialog({ lang, onDone, onClose, initialMode = "login" }: {
           <h2 className="jw-serif text-2xl font-medium">{t(lang, "login")}</h2>
           {notice ? <p className="rounded-xl bg-ok px-3 py-2 text-sm text-ok-ink" role="status" data-testid="auth-notice">✓ {notice}</p>
             : <p className="text-sm text-muted">{t(lang, "loginNeeded")}</p>}
+          {google && (
+            <div className="flex flex-col gap-1.5 border-b-[1.5px] border-line pb-3" data-testid="google-signin">
+              {/* a plain link: the server runs the whole Google flow, so no Google script ever loads in this page */}
+              <a href="/api/auth/google/start" className="jw-btn jw-outline min-h-12 w-full" data-testid="google-button">
+                {t(lang, "googleSignIn")}
+              </a>
+              <p className="text-xs text-muted">{t(lang, "googleAshaOnly")}</p>
+              <p className="pt-1 text-sm font-semibold text-ink">{t(lang, "orPassword")}</p>
+            </div>
+          )}
           <input className="jw-input" data-autofocus placeholder={t(lang, "loginId")} aria-label={t(lang, "loginId")} value={username}
             onChange={(e) => setU(e.target.value)} autoComplete="username" autoCapitalize="none" data-testid="login-id" />
           <input className="jw-input" placeholder={t(lang, "password")} aria-label={t(lang, "password")} type="password" value={password}

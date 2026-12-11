@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { api, ApiError, auth, pdfUrl, wsUrl, type User } from "./lib/api";
+import { authError } from "./lib/password";
+import { api, ApiError, auth, googleReturn, pdfUrl, wsUrl, type User } from "./lib/api";
 import { LevelMonitor, startMic, type MicHandle } from "./lib/audio";
 import { SpeechGate, type GateOptions } from "./lib/vad";
 import { langName, t, type Lang } from "./lib/i18n";
@@ -38,6 +39,7 @@ export default function App() {
   const [fixtures, setFixtures] = useState<Fixtures | null>(null);
   const [showLogin, setShowLogin] = useState(false);
   const [loginMode, setLoginMode] = useState<LoginMode>("login");
+  const [loginError, setLoginError] = useState<string | null>(null); // e.g. a Google sign-in that was refused
   const [showReview, setShowReview] = useState(false);
   const [asking, setAsking] = useState(false); // consent notice before a new interview
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -262,6 +264,14 @@ export default function App() {
   };
 
   useEffect(() => () => { stopAudio(); ws.current?.close(); }, []);
+  useEffect(() => { // back from "Continue with Google": swap the one-time code for the usual login
+    const g = googleReturn();
+    if (!g) return;
+    const failed = (e: unknown) => { setLoginError(authError(lang, e)); setLoginMode("login"); setShowLogin(true); };
+    if (!g.code) return failed(new ApiError(401, { code: g.error }));
+    api<{ token: string; user: User }>("/api/auth/google/exchange", { method: "POST", json: { code: g.code } })
+      .then((r) => { auth.save(r.token, r.user); setUser(r.user); }, failed);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Respondent switched language (auto mode) or ASHA changed it: restart browser recognition in the new language.
   useEffect(() => {
@@ -396,7 +406,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-bg text-ink">
         <Welcome lang={lang} setLang={setLang} onLogin={(m = "login") => { setLoginMode(m); setShowLogin(true); }} />
-        {showLogin && <LoginDialog lang={lang} initialMode={loginMode} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
+        {showLogin && <LoginDialog lang={lang} initialMode={loginMode} initialError={loginError} onClose={() => { setShowLogin(false); setLoginError(null); }} onDone={(u) => { setUser(u); setShowLogin(false); setLoginError(null); }} />}
       </div>
     );
   }
@@ -651,7 +661,7 @@ export default function App() {
           onSubmitted={() => { dispatch({ type: "submitted" }); stopAudio(); ws.current?.close(); }}
           onDownloaded={() => { setShowReview(false); setPanel(null); dispatch({ type: "reset" }); }} />
       )}
-      {showLogin && <LoginDialog lang={lang} initialMode={loginMode} onClose={() => setShowLogin(false)} onDone={(u) => { setUser(u); setShowLogin(false); }} />}
+      {showLogin && <LoginDialog lang={lang} initialMode={loginMode} initialError={loginError} onClose={() => { setShowLogin(false); setLoginError(null); }} onDone={(u) => { setUser(u); setShowLogin(false); setLoginError(null); }} />}
     </div>
   );
 }

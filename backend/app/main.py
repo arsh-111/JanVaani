@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -10,16 +11,16 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import accounts, audiogate, providers, review, scoring, speechstatus, ttscache, webform
+from . import accounts, audiogate, google_auth, providers, review, scoring, speechstatus, ttscache, webform
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
 from .db import (AshaEmail, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
@@ -684,6 +685,79 @@ def auth_password_reset(body: ResetIn) -> dict[str, Any]:
         return {"ok": True}
 
 
+# ------------------------------------------------------------------ sign in with Google (ASHAs only; google_auth.py)
+@app.get("/api/auth/providers")
+def auth_providers() -> dict[str, Any]:
+    return {"google": google_auth.enabled()}
+
+
+def _google_back(ret: str, **fragment: str) -> RedirectResponse:
+    """Back to the app ("/") or the extension, with the outcome in the #fragment (never sent to any server)."""
+    r = RedirectResponse((ret or "/") + "#" + urlencode({f"google_{k}": v for k, v in fragment.items()}), status_code=302)
+    r.delete_cookie(google_auth.COOKIE, path=google_auth.COOKIE_PATH)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.get("/api/auth/google/start")
+def google_start(ext: str | None = Query(default=None, max_length=32)) -> Response:
+    try:
+        url, flow = google_auth.start(ext)
+    except google_auth.GoogleError as e:
+        try:
+            ret = google_auth.return_to(ext)
+        except google_auth.GoogleError:
+            ret = ""  # an unknown extension never gets anything back
+        return _google_back(ret, error=e.code)
+    r = RedirectResponse(url, status_code=302)
+    r.set_cookie(google_auth.COOKIE, flow, max_age=google_auth.FLOW_TTL_S, path=google_auth.COOKIE_PATH, httponly=True,
+                 secure=google_auth.redirect_uri().startswith("https://"), samesite="lax")
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.get("/api/auth/google/callback")
+def google_callback(request: Request, code: str | None = Query(default=None, max_length=2048),
+                    state: str | None = Query(default=None, max_length=256),
+                    error: str | None = Query(default=None, max_length=256)) -> Response:
+    flow = google_auth.flow_from_cookie(request.cookies.get(google_auth.COOKIE))
+    if not flow:
+        return _google_back("", error="google_expired")
+    ret = flow["ret"]
+    if error:
+        return _google_back(ret, error="google_cancelled")
+    if not code or not state or not hmac.compare_digest(state, flow["state"]):
+        return _google_back(ret, error="google_expired")
+    try:
+        who = google_auth.identity(code, flow)
+        with get_db() as db:
+            try:
+                user, created = google_auth.user_for(db, who)
+            except google_auth.GoogleError:
+                audit(db, "google_login_denied", None, email=accounts.masked(who["email"]))
+                raise
+            if created:
+                audit(db, "google_signup", user.id)
+            return _google_back(ret, code=google_auth.issue_code(user.id))
+    except google_auth.GoogleError as e:
+        return _google_back(ret, error=e.code)
+
+
+class GoogleCodeIn(BaseModel):
+    code: str = Field(max_length=128)
+
+
+@app.post("/api/auth/google/exchange")
+def google_exchange(body: GoogleCodeIn) -> dict[str, Any]:
+    uid = google_auth.redeem_code(body.code)
+    with get_db() as db:
+        user = db.get(User, uid) if uid else None
+        if not user or user.role != "asha":
+            raise HTTPException(status_code=401, detail={"code": "google_expired"})
+        audit(db, "google_login", user.id)
+        return {"token": make_token(user), "user": user_public(user)}
+
+
 # ------------------------------------------------------------------ supervisor: ASHA email addresses
 class AshaEmailIn(BaseModel):
     email: str
@@ -693,17 +767,20 @@ class AshaEmailIn(BaseModel):
     sub_centre: str | None = None
 
 
-def _email_row(e: AshaEmail, users: dict[int, str]) -> dict[str, Any]:
+def _email_row(e: AshaEmail, users: dict[int, str], google: set[int] | None = None) -> dict[str, Any]:
     return {"id": e.id, "email": e.email, "full_name": e.full_name, "profile": e.profile or {},
             "login_id": users.get(e.user_id) if e.user_id else None, "registered": bool(e.user_id),
+            "google": bool(e.user_id and e.user_id in (google or set())),
             "created_at": e.created_at.isoformat() if e.created_at else None}
 
 
 @app.get("/api/asha-emails")
 def list_asha_emails(user: User = Depends(require_role("supervisor"))) -> list[dict[str, Any]]:
     with get_db() as db:
-        users = {u.id: u.username for u in db.scalars(select(User)).all()}
-        return [_email_row(e, users) for e in db.scalars(select(AshaEmail).order_by(AshaEmail.id.desc())).all()]
+        everyone = db.scalars(select(User)).all()
+        users = {u.id: u.username for u in everyone}
+        google = {u.id for u in everyone if (u.profile or {}).get("google_sub")}
+        return [_email_row(e, users, google) for e in db.scalars(select(AshaEmail).order_by(AshaEmail.id.desc())).all()]
 
 
 @app.post("/api/asha-emails", status_code=201)

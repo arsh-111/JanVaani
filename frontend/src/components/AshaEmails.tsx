@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
 import { authError } from "../lib/password";
 
-interface Entry { id: number; email: string; full_name: string; profile: Record<string, string>; login_id: string | null; registered: boolean }
+interface Entry { id: number; email: string; full_name: string; profile: Record<string, string>; login_id: string | null; registered: boolean; google?: boolean }
 
 /** Supervisor: the ASHA email addresses allowed to sign up. Only these addresses can create an account; the
  *  one-time code is emailed to them. */
@@ -56,6 +56,7 @@ export function AshaEmails({ lang }: { lang: Lang }) {
                 <span className={`jw-tag ${r.registered ? "bg-ok text-ok-ink" : "bg-rv text-rv-ink"}`} data-testid="email-status">
                   {r.registered ? t(lang, "statusRegistered", { id: r.login_id ?? "" }) : t(lang, "statusWaiting")}
                 </span>
+                {r.google && <span className="jw-tag bg-surface text-muted" data-testid="email-google">{t(lang, "statusGoogle")}</span>}
                 {!r.registered && (
                   <button onClick={() => void remove(r.id)} className="jw-btn jw-ghost min-h-10 px-3 text-xs" aria-label={`${t(lang, "remove")} ${r.full_name}`}>{t(lang, "remove")}</button>
                 )}

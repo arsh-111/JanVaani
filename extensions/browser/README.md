@@ -18,7 +18,10 @@ npm test             # DOM discovery / filling tests (jsdom, incl. React-control
 2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 3. Click **Load unpacked** and choose `extensions/browser/dist` (or the unzipped download).
 4. Click the JanVaani toolbar icon. The first time, the sign-in page opens: server `http://localhost:8080`,
-   login `asha / asha123` (demo). Sign-in lasts until the browser closes.
+   login `asha / asha123` (demo), or **Continue with Google** (ASHAs whose email a supervisor added; the server
+   needs `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`). Sign-in lasts until the browser closes.
+   The manifest's public `key` gives the extension the same ID everywhere (`admccjkmockfdflocgggjfgdacdodkdf`): the
+   server only sends a Google sign-in back to IDs in `GOOGLE_EXTENSION_IDS` (default: this one).
 5. Open a form and click the icon: a mic appears bottom-right. Tap it, allow the microphone and speak. Each answer
    is written into the page a moment after you pause, while you keep talking; the field glows briefly. Tap again to
    stop: the status line shows e.g. "5 fields populated". Clicking the icon again hides the mic.
