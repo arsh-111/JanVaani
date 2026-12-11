@@ -3,6 +3,8 @@ import asyncio
 import io
 import wave
 
+import pytest
+
 from app import webform
 from app.providers.base import LLMProvider
 from app.providers.mock import MockLLM
@@ -213,3 +215,14 @@ def test_extension_clips_use_saaras_v4(monkeypatch):
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(b"\0\0" * 16000)
     assert asyncio.run(sarvam.transcribe_wav("key", buf.getvalue(), "mr")) == "नमस्कार"
     assert b'name="model"\r\n\r\nsaaras:v4' in sent[0] and b'name="mode"\r\n\r\ncodemix' in sent[0]
+
+
+def test_long_dropdowns_are_accepted():
+    """A country (~250) or district (~780) list must not make the whole request fail (the extension used to say
+    "Can't reach the JanVaani server")."""
+    countries = [f"Country {i}" for i in range(250)]
+    form = webform.WebFormIn(fields=[{"id": "f0", "label": "Country", "type": "select", "options": countries}],
+                             transcript="I live in Country 7")
+    assert len(form.fields[0].options) == 250
+    with pytest.raises(ValueError):
+        webform.WebFormIn(fields=[{"id": "f0", "label": "C", "type": "select", "options": ["x"] * 1001}], transcript="x")

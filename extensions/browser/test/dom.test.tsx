@@ -225,3 +225,14 @@ describe("dictation into an essay box", () => {
     expect((box.el as HTMLTextAreaElement).value).toBe("My mesh was too coarse. I checked it twice. Refining it fixed the error");
   });
 });
+
+describe("what is sent to the server", () => {
+  it("cuts a very long dropdown to the server's limits instead of having the request refused", async () => {
+    const { MAX_OPTIONS, MAX_OPTION_CHARS } = await import("../src/discover");
+    const opts = Array.from({ length: MAX_OPTIONS + 50 }, (_, i) => `<option>${"x".repeat(MAX_OPTION_CHARS + 10)}${i}</option>`).join("");
+    document.body.innerHTML = `<label for="c">Country</label><select id="c"><option value="">Select…</option>${opts}</select>`;
+    const [field] = schema(discover(document));
+    expect(field.options).toHaveLength(MAX_OPTIONS);
+    expect(Math.max(...field.options.map((o) => o.length))).toBe(MAX_OPTION_CHARS);
+  });
+});

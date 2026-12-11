@@ -19,10 +19,13 @@ export interface Target {
   choices: Map<string, HTMLElement>; // option label -> radio / checkbox element
 }
 
+/** The server's limits for one field's choices (webform.WebField): a longer list is cut, never refused. */
+export const MAX_OPTIONS = 1000, MAX_OPTION_CHARS = 200;
+
 /** What goes to the server: no element, no attribute, no page URL. */
 export function schema(targets: Target[]) {
   return targets.map(({ id, kind, label, options, required, min, max, maxlength, filled }) => ({
-    id, type: kind, label, options, required,
+    id, type: kind, label, options: options.slice(0, MAX_OPTIONS).map((o) => o.slice(0, MAX_OPTION_CHARS)), required,
     ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(maxlength ? { maxlength } : {}),
     ...(filled ? { filled } : {}),
   }));
