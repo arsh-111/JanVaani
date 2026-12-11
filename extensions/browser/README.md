@@ -52,7 +52,7 @@ nothing is filled.
 ## Live filling
 
 While the mic is on, the recording is cut into phrases at pauses (about 0.7 s of quiet after speech; sounds shorter
-than 0.4 s, like a cough or a click, are ignored). Each phrase goes to `POST /api/webform/transcribe` (Sarvam, on
+than 0.5 s, like a cough or a click, are ignored). Each phrase goes to `POST /api/webform/transcribe` (Sarvam, on
 JanVaani's own server) and its text to `POST /api/webform/extract` straight away, with the phrase before it as `context`
 (so "actually, 4" knows which question it corrects; answers already taken from the context are not repeated), and
 its answers are written into the page in about a second. Fields are looked up again before every phrase, so a
@@ -62,6 +62,10 @@ If the server has no speech provider (503, e.g. local mock mode), the browser's 
 Edge) gives the phrases instead. Once the server has transcribed a phrase, browser recognition is switched off, so
 the voice goes only to JanVaani's server. Tapping stop sends just the last phrase. If nothing was heard live, the
 whole recording is sent once, as before.
+
+**Sarvam usage.** Sarvam bills per second of audio, so only speech is sent: no silence between answers, and just
+0.2 s of each pause. Each user may send `WEBFORM_STT_DAILY_SECONDS` (default 1800, i.e. 30 min) a day, counted in
+India time; after that the server answers 503 `stt_quota` and the browser's recognition takes over.
 
 ## Conversational corrections
 

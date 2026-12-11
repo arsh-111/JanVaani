@@ -127,8 +127,9 @@ class App {
     if (run !== this.run) return;
     if (!heard.ok) {
       if (heard.error === "login") { this.abandon(); this.widget.set("error", MESSAGES.login); return; }
-      if (heard.error !== "unavailable" || s.serverStt) return; // a passing failure: that piece is lost, keep going
-      s.serverStt = false; // no server speech (mock / no key): the browser's phrases take over
+      if (heard.error !== "unavailable") return; // a passing failure: that piece is lost, keep going
+      if (s.serverStt) this.recorder?.resumeBrowserSpeech(); // daily limit reached mid-recording
+      s.serverStt = false; // no server speech (mock / no key / limit): the browser's phrases take over
       for (const text of s.held.splice(0)) await this.phrase(s, run, text, lang);
       return;
     }

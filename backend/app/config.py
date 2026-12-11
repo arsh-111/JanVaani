@@ -20,6 +20,8 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "mock").lower())
     sarvam_api_key: str = field(default_factory=lambda: _env("SARVAM_API_KEY"))
     sarvam_stt_model: str = field(default_factory=lambda: _env("SARVAM_STT_MODEL", "saaras:v4"))
+    # Browser extension: seconds of speech each user may send to Sarvam per day (India time); then browser speech.
+    webform_stt_daily_seconds: int = field(default_factory=lambda: int(_env("WEBFORM_STT_DAILY_SECONDS", "1800") or 1800))
     wispr_api_key: str = field(default_factory=lambda: _env("WISPR_API_KEY"))
     llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY") or _env("ANTHROPIC_API_KEY"))
     llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "claude-opus-5-5"))

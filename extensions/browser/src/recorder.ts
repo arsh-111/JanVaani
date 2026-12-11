@@ -68,6 +68,13 @@ export class Recorder {
     try { this.speech?.abort(); } catch { /* already stopped */ }
   }
 
+  /** The server stopped transcribing (e.g. the daily limit): the browser listens again. */
+  resumeBrowserSpeech() {
+    if (!this.speech || !this.live) return;
+    this.speechDead = false;
+    try { this.speech.start(); } catch { /* already running */ }
+  }
+
   /** How loud the mic is right now: 0 (silence / room noise) to 1 (loud speech). Drives the widget's waveform. */
   level(): number {
     if (!this.analyser) return 0;
@@ -127,7 +134,8 @@ export class Recorder {
 }
 
 /** Finds phrases in the mic's loudness, one RMS value per audio block: speech, then a pause of `pause` seconds,
- *  gives the block range of that phrase (with a little lead-in so the first syllable is not clipped). Bursts with
+ *  gives the block range of that phrase (with a little lead-in so the first syllable is not clipped, and only `tail`
+ *  seconds of the pause, since Sarvam bills every second sent). Bursts with
  *  less than `minSpeech` seconds of voice (a cough, a click) are dropped; a phrase never runs past `maxLen`. */
 export class Segmenter {
   private noise = 0.01;
@@ -135,9 +143,11 @@ export class Segmenter {
   private start = 0;
   private voiced = 0;
   private silent = 0;
+  private last = 0; // last loud block
   private n = 0;
 
-  constructor(private block: number, private pause = 0.7, private minSpeech = 0.4, private maxLen = 20, private lead = 0.3) {}
+  constructor(private block: number, private pause = 0.7, private minSpeech = 0.5, private maxLen = 20, private lead = 0.3,
+    private tail = 0.2) {}
 
   push(rms: number): [number, number] | null {
     const i = this.n++;
@@ -147,6 +157,7 @@ export class Segmenter {
       if (!this.active) { this.active = true; this.start = Math.max(0, i - Math.round(this.lead / this.block)); }
       this.voiced += this.block;
       this.silent = 0;
+      this.last = i;
     } else if (this.active) {
       this.silent += this.block;
     }
@@ -161,6 +172,7 @@ export class Segmenter {
   }
 
   private cut(end: number): [number, number] | null {
+    end = Math.min(end, this.last + 1 + Math.round(this.tail / this.block));
     const seg: [number, number] | null = this.voiced >= this.minSpeech ? [this.start, end] : null;
     this.active = false;
     this.voiced = 0;

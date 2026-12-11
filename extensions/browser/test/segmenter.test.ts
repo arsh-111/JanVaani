@@ -16,7 +16,7 @@ const loud = (n: number) => Array(n).fill(0.2);
 
 describe("Segmenter", () => {
   it("cuts a phrase at the pause after it, with a short lead-in", () => {
-    expect(run([...quiet(10), ...loud(10), ...quiet(10)])).toEqual([[7, 27]]);
+    expect(run([...quiet(10), ...loud(10), ...quiet(10)])).toEqual([[7, 22]]); // 0.2 s of the pause, not all 0.7 s
   });
 
   it("splits two phrases separated by a pause, but not by a short breath", () => {
@@ -25,7 +25,7 @@ describe("Segmenter", () => {
   });
 
   it("drops a click or cough shorter than the minimum speech", () => {
-    expect(run([...quiet(10), ...loud(2), ...quiet(10)])).toEqual([]);
+    expect(run([...quiet(10), ...loud(4), ...quiet(10)])).toEqual([]);
   });
 
   it("hands over the phrase still being spoken when recording stops", () => {
