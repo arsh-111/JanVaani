@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import accounts, audiogate, providers, review, scoring, speechstatus, ttscache
+from . import accounts, audiogate, providers, review, scoring, speechstatus, ttscache, webform
 from .auth import current_user, make_token, require_role, user_from_token, user_public
 from .config import settings
 from .db import (AshaEmail, AuditLog, ConfirmedAnswer, Correction, ExtractedAnswer, Record, Transcript, User, audit, get_db,
@@ -741,6 +741,42 @@ def remove_asha_email(entry_id: int, user: User = Depends(require_role("supervis
 @app.get("/api/auth/me")
 def me(user: User = Depends(current_user)) -> dict[str, Any]:
     return user_public(user)
+
+
+# ------------------------------------------------------------------ browser extension: any web form
+MAX_CLIP_BYTES = 12 * 1024 * 1024  # ~6 min of 16 kHz 16-bit mono WAV
+
+
+@app.post("/api/webform/transcribe")
+async def webform_transcribe(request: Request, lang: str = Query(default="auto", pattern="^(auto|mr|hi|en)$"),
+                             user: User = Depends(current_user)) -> dict[str, Any]:
+    """A recorded clip (audio/wav) -> text with the server's speech provider. 503 stt_unavailable: no server STT
+    configured (mock mode, no key), so the extension uses what browser speech recognition heard instead."""
+    if providers.stt_status()["active"] != "sarvam":
+        raise HTTPException(status_code=503, detail={"code": "stt_unavailable"})
+    wav = await request.body()
+    if not wav or len(wav) > MAX_CLIP_BYTES or not wav.startswith(b"RIFF"):
+        raise HTTPException(status_code=400, detail={"code": "bad_audio"})
+    from .providers.sarvam import transcribe_wav
+
+    text = await transcribe_wav(settings.sarvam_api_key, wav, lang)
+    if text is None:
+        raise HTTPException(status_code=503, detail={"code": "stt_unavailable"})
+    log.info("webform stt: %d bytes audio -> %d chars", len(wav), len(text))  # never the words themselves
+    return {"transcript": text}
+
+
+@app.post("/api/webform/extract")
+async def webform_extract(body: webform.WebFormIn, user: User = Depends(current_user)) -> dict[str, Any]:
+    """Map one spoken transcript onto a form discovered on a web page. Nothing is stored except an audit line with
+    counts; the page schema lives for this request only."""
+    try:
+        out = await asyncio.wait_for(webform.extract_form(body, providers.make_llm()), timeout=20)
+    except asyncio.TimeoutError:
+        out = await webform.extract_form(body, providers.mock.MockLLM())  # AI too slow: rules only
+    with get_db() as db:
+        audit(db, "webform_extract", user.id, fields=len(body.fields), filled=len(out["results"]), ai=out["ai"])
+    return out
 
 
 # ------------------------------------------------------------------ sessions / records
