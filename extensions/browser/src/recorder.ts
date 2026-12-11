@@ -23,11 +23,13 @@ export class Recorder {
   private levelBuf?: Float32Array<ArrayBuffer>;
   onLimit?: () => void;
   /** Live filling, browser speech: called with each finished phrase (after a short pause) while recording. */
-  onPhrase?: (text: string) => void;
+  onPhrase?: (text: string, beforeSplit: boolean) => void;
   /** Live filling, server speech: each spoken phrase as a 16 kHz WAV, cut at the pause after it. */
   onSegment?: (wav: Blob) => void;
   private segmenter?: Segmenter;
   private speechDead = false;
+  private splitting = false; // the browser was asked to finish its phrase now: what it returns was said before
+  private rate = RATE;
 
   /** True when the browser's live speech recognition is running (else only the recorded clip can be used). */
 
@@ -39,7 +41,7 @@ export class Recorder {
     // shortcut: ScriptProcessor is deprecated but needs no worklet file the page CSP could block; move to AudioWorklet if Chrome drops it
     this.node = this.ctx.createScriptProcessor(4096, 1, 1);
     let total = 0;
-    const rate = this.ctx.sampleRate;
+    const rate = (this.rate = this.ctx.sampleRate);
     this.segmenter = new Segmenter(4096 / rate);
     this.node.onaudioprocess = (e) => {
       const data = new Float32Array(e.inputBuffer.getChannelData(0));
@@ -60,6 +62,16 @@ export class Recorder {
 
   private emit(seg: [number, number] | null, rate: number) {
     if (seg && this.onSegment) this.onSegment(toWav(this.chunks.slice(seg[0], seg[1]), rate));
+  }
+
+  /** The person moved to another box mid-sentence: what was said so far is finished now, as its own piece, so the
+   *  words before the click and the words after it can go to different boxes. Recording goes on. */
+  split() {
+    this.emit(this.segmenter?.split() ?? null, this.rate);
+    if (this.speech && !this.speechDead) {
+      this.splitting = true;
+      try { this.speech.stop(); } catch { this.splitting = false; } // onend restarts it for the words after the click
+    }
   }
 
   /** The server does the listening: stop the browser's recognition (it also sends the voice to Google / Microsoft). */
@@ -97,12 +109,12 @@ export class Recorder {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         if (!e.results[i].isFinal) continue;
         const text = e.results[i][0].transcript.trim();
-        if (text) { this.heard.push(text); this.onPhrase?.(text); }
+        if (text) { this.heard.push(text); this.onPhrase?.(text, this.splitting); }
       }
     };
     // no permission / no service: stop retrying; the recorded clip still goes to the server at the end
     rec.onerror = (e) => { if (["not-allowed", "service-not-allowed", "audio-capture", "network", "language-not-supported"].includes(e.error)) this.speechDead = true; };
-    rec.onend = () => { if (this.live && !this.speechDead) try { rec.start(); } catch { /* already restarting */ } }; // Chrome stops after a pause
+    rec.onend = () => { this.splitting = false; if (this.live && !this.speechDead) try { rec.start(); } catch { /* already restarting */ } }; // Chrome stops after a pause
     try { rec.start(); this.speech = rec; } catch { /* not allowed here: server speech only */ }
   }
 
@@ -144,6 +156,7 @@ export class Segmenter {
   private voiced = 0;
   private silent = 0;
   private last = 0; // last loud block
+  private floor = 0; // end of the last piece: the next one never repeats its audio (a cut mid-sentence has no pause)
   private n = 0;
 
   constructor(private block: number, private pause = 0.5, private minSpeech = 0.5, private maxLen = 10, private lead = 0.3,
@@ -154,7 +167,7 @@ export class Segmenter {
     const loud = rms > Math.max(0.015, this.noise * 3);
     if (!loud && !this.active) this.noise = this.noise * 0.95 + rms * 0.05; // follow the room's background level
     if (loud) {
-      if (!this.active) { this.active = true; this.start = Math.max(0, i - Math.round(this.lead / this.block)); }
+      if (!this.active) { this.active = true; this.start = Math.max(this.floor, i - Math.round(this.lead / this.block)); }
       this.voiced += this.block;
       this.silent = 0;
       this.last = i;
@@ -166,14 +179,21 @@ export class Segmenter {
     return null;
   }
 
+  /** The person switched boxes: the phrase in progress ends here, even a few words (a cough-length burst is still
+   *  dropped). */
+  split(): [number, number] | null {
+    return this.active ? this.cut(this.n, 0.15) : null;
+  }
+
   /** Recording stopped: the phrase in progress, if it had enough voice. */
   flush(): [number, number] | null {
     return this.active ? this.cut(this.n) : null;
   }
 
-  private cut(end: number): [number, number] | null {
+  private cut(end: number, minSpeech = this.minSpeech): [number, number] | null {
     end = Math.min(end, this.last + 1 + Math.round(this.tail / this.block));
-    const seg: [number, number] | null = this.voiced >= this.minSpeech ? [this.start, end] : null;
+    const seg: [number, number] | null = this.voiced >= minSpeech ? [this.start, end] : null;
+    if (seg) this.floor = end;
     this.active = false;
     this.voiced = 0;
     this.silent = 0;
