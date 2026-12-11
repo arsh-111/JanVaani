@@ -226,3 +226,11 @@ def test_long_dropdowns_are_accepted():
     assert len(form.fields[0].options) == 250
     with pytest.raises(ValueError):
         webform.WebFormIn(fields=[{"id": "f0", "label": "C", "type": "select", "options": ["x"] * 1001}], transcript="x")
+
+
+def test_lever_style_text_fields():
+    """Lever's Phone box is type=text: "number is ..." must not be typed into it. Location keeps the place only."""
+    fields = [{"id": "f0", "label": "Phone", "type": "text"}, {"id": "f1", "label": "Current location", "type": "text"},
+              {"id": "f2", "label": "Website", "type": "url"}]
+    out = values(run("my phone number is 8208291518. my current location is Pune.", [], fields))
+    assert out == {"f0": "8208291518", "f1": "Pune"}

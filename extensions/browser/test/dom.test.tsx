@@ -236,3 +236,51 @@ describe("what is sent to the server", () => {
     expect(Math.max(...field.options.map((o) => o.length))).toBe(MAX_OPTION_CHARS);
   });
 });
+
+describe("Lever style markup", () => {
+  const LEVER = `
+    <ul>
+      <li class="application-question"><label><div class="application-label">Current location <span class="required">✱</span></div>
+        <div class="application-field"><input class="location-input" id="loc" type="text" name="location" required>
+          <input id="selected-location" type="hidden" name="selectedLocation">
+          <div class="dropdown-container" style="display:none"><div class="dropdown-results"></div></div></div></label></li>
+      <li class="application-question custom-question"><div><div class="application-label full-width text">
+        <div class="text">Will you now or in the future require visa sponsorship?<span class="required">✱</span></div></div>
+        <div class="application-field full-width"><input class="card-field-input" type="text" placeholder="Type your response" name="cards[x][field0]"></div></div></li>
+    </ul>`;
+
+  it("reads custom questions that have no <label>, next to their box", () => {
+    document.body.innerHTML = LEVER;
+    expect(discover(document).map((t) => [t.label, t.required])).toEqual([
+      ["Current location", true], ["Will you now or in the future require visa sponsorship?", false]]);
+  });
+
+  it("types into the location box without a blur, then picks the suggestion the page offers", async () => {
+    const { pickSuggestion } = await import("../src/fill");
+    document.body.innerHTML = LEVER;
+    const input = document.getElementById("loc") as HTMLInputElement;
+    const box = input.parentElement!.querySelector(".dropdown-container") as HTMLElement;
+    // Lever: a blur with the list open wipes the box; a key press searches; mousedown on a result picks it
+    input.addEventListener("input", () => { box.style.display = "block"; });
+    input.addEventListener("blur", () => { if (box.style.display === "block") input.value = ""; });
+    input.addEventListener("keydown", () => setTimeout(() => {
+      box.firstElementChild!.innerHTML = `<div class="dropdown-location">Punel, Somewhere</div><div class="dropdown-location">Pune, Maharashtra, India</div>`;
+      box.querySelectorAll(".dropdown-location").forEach((o) => o.addEventListener("mousedown", () => {
+        input.value = o.textContent!; box.style.display = "none"; (document.getElementById("selected-location") as HTMLInputElement).value = "{}";
+      }));
+    }, 50));
+    const [loc] = discover(document);
+    expect(fillAll([loc], [{ field_id: loc.id, value: "Pune" }]).filled).toBe(1);
+    expect(input.value).toBe("Pune");
+    expect(await pickSuggestion(loc, "Pune", 1000)).toBe(true);
+    expect(input.value).toBe("Pune, Maharashtra, India");
+    expect((document.getElementById("selected-location") as HTMLInputElement).value).toBe("{}");
+  });
+
+  it("picks nothing when no suggestion holds what was said", async () => {
+    const { pickSuggestion } = await import("../src/fill");
+    document.body.innerHTML = LEVER;
+    const [loc] = discover(document);
+    expect(await pickSuggestion(loc, "Pune", 300)).toBe(false);
+  });
+});

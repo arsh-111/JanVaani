@@ -43,7 +43,7 @@ const SENSITIVE_AUTOCOMPLETE = /^(cc-|one-time-code|current-password|new-passwor
 const MAX_FIELDS = 80;
 
 const clean = (s: string | null | undefined) =>
-  (s ?? "").replace(/\s+/g, " ").replace(/\s*\(required\)\s*$/i, "").replace(/\s*\*+\s*$/, "").trim().slice(0, 300);
+  (s ?? "").replace(/\s+/g, " ").replace(/\s*\(required\)\s*$/i, "").replace(/\s*[*✱]+\s*$/, "").trim().slice(0, 300);
 
 function textOf(el: Element | null): string {
   if (!el) return "";
@@ -85,7 +85,8 @@ function ownLabel(el: HTMLElement): string {
   return "";
 }
 
-const HEADING = "legend, [role=heading], label, h1, h2, h3, h4, h5, h6, [data-automation-id=formLabel], .label, .question";
+const HEADING = "legend, [role=heading], label, h1, h2, h3, h4, h5, h6, [data-automation-id=formLabel], .label, .question, " +
+  "[class*=application-label], [class*=question-title], [class*=questionTitle], [class*=field-label], [class*=fieldLabel]";
 
 /** The question around a control or group: the nearest heading / legend / label above it in a small container. */
 function containerLabel(el: HTMLElement, controls: Set<Element>): string {

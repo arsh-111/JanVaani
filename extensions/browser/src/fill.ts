@@ -3,7 +3,7 @@
 //
 // Every control's state is compared as a string. A change is only made if the control still holds what it held when
 // recording started (or what JanVaani itself last wrote): an edit the person made meanwhile is never overwritten.
-import type { Target } from "./discover";
+import { visible, type Target } from "./discover";
 
 export type Op = "populate" | "correct" | "replace" | "append" | "clear" | "undo";
 export interface Action { op: Op; field_id: string | null; value: string | boolean | string[] | null }
@@ -41,11 +41,49 @@ export function stateOf(t: Target): string {
 
 const blank = (t: Target, state: string) => (t.kind === "checkbox" ? state === "false" : state.trim() === "");
 
+/** A "type, then pick from the list" box (Lever's location, many city / college fields). These pages wipe typed text
+ *  that was not picked from their list when the box loses focus, so no blur is sent and a suggestion is picked. */
+export function isAutocomplete(el: HTMLElement): boolean {
+  if (!(el instanceof HTMLInputElement)) return false;
+  if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.list) return true;
+  return !!el.parentElement?.querySelector("[class*=dropdown], [role=listbox]");
+}
+
 function setText(el: HTMLElement, value: string) {
   fire(el, "focus", "focusin");
   if (isTextbox(el)) { el.textContent = value; fire(el, "input"); }
   else { setNative(el as HTMLInputElement, value); fire(el, "input", "change"); }
-  fire(el, "blur", "focusout");
+  if (!isAutocomplete(el)) fire(el, "blur", "focusout");
+}
+
+function suggestions(el: HTMLElement): HTMLElement[] {
+  const ids = (el.getAttribute("aria-controls") || el.getAttribute("aria-owns") || "").split(/\s+/).filter(Boolean);
+  const roots = [...ids.map((id) => el.ownerDocument.getElementById(id)), el.parentElement].filter((r): r is HTMLElement => !!r);
+  return roots.flatMap((r) => Array.from(r.querySelectorAll<HTMLElement>(
+    "[role=option], [class*=dropdown-location], [class*=suggestion], [class*=option]")))
+    .filter((o) => o !== el && !!o.textContent?.trim() && visible(o));
+}
+
+/** After typing into an autocomplete box: let the page search (it may only search on a key press), then pick the
+ *  suggestion that holds what was said ("Pune" -> "Pune, Maharashtra, India"). Nothing that does not hold it is picked. */
+export async function pickSuggestion(t: Target, said: string, waitMs = 4000): Promise<boolean> {
+  const el = t.el;
+  const key = said.slice(-1) || "a";
+  el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  el.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+  const want = norm(said).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const first = new RegExp(`^${want}(?![\\p{L}\\p{M}\\p{N}])`, "u"); // "Pune" -> "Pune, Maharashtra", never "Punel"
+  const inside = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${want}(?![\\p{L}\\p{M}\\p{N}])`, "u");
+  for (let waited = 0; waited <= waitMs; waited += 150) {
+    const opts = suggestions(el).map((o) => [o, norm(o.textContent ?? "")] as const);
+    const hit = (opts.find(([, t]) => first.test(t)) ?? opts.find(([, t]) => inside.test(t)))?.[0];
+    if (hit) {
+      for (const type of ["mousedown", "mouseup", "click"]) hit.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return false;
 }
 
 function toggle(el: HTMLElement, on: boolean) {
