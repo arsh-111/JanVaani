@@ -5,7 +5,7 @@ import re
 import unicodedata
 
 DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
-_PUNCT = re.compile(r"[\s,.;:!?।॥\"'()\[\]{}<>/\\|_*~`+=]+")
+_PUNCT = re.compile(r"[\s,.;:!?।॥\"'‘’“”()\[\]{}<>/\\|_*~`+=]+")  # curly quotes too: "don’t" -> "don t"
 
 
 def normalize(text: str) -> str:

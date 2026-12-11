@@ -146,7 +146,8 @@ COOKING_FUEL = _phrases("firewood|lpg|kerosene|crop residue|cow dung cake|सर
 WORK = _phrases("work|at work|occupation|occupational|काम|कामावर|कारखान्यात|कामाच्या|काम पर|कार्यस्थल")
 EXPOSURE = _phrases("exposed|exposure|smoke|gas|dust|धूर|धूळ|धुआं|धूल|संपर्क")
 NEGATIVE = _phrases(
-    "no|not|never|none|don't|doesn't|didn't|cannot|can't|नाही|नाय|नको|नहीं|नही|nahi|nahin|nope"
+    "no|not|never|none|don't|doesn't|didn't|cannot|can't|नाही|नाय|नको|नहीं|नही|nahi|nahin|nope|"
+    + "|".join(extraction.NEGATION)
 )
 AFFIRMATIVE = _phrases("yes|yeah|yep|हो|होय|हाँ|हां|haan|have|has|आहे|आहेत|होता|है|हैं|आला|होतो|येते|येतो")
 EXPLICIT_YES = _phrases("yes|yeah|yep|हो|होय|हाँ|हां|haan")
