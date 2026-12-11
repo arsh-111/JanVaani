@@ -46,6 +46,15 @@ describe("Settings", () => {
     expect(screen.queryByTestId("conv-lang")).toBeNull();
     expect(screen.queryByTestId("mode-select")).toBeNull();
   });
+
+  it("offers the browser extension download with developer-mode steps", () => {
+    render(<Settings lang="en" convMode="auto" mode="manual" running={false} activeLang="mr" setLang={vi.fn()} onConvMode={vi.fn()}
+      onMode={vi.fn()} onLogout={vi.fn()} onClose={vi.fn()} user={null} />);
+    fireEvent.click(screen.getByTestId("install-extension-toggle"));
+    expect(screen.getByTestId("install-extension-download")).toHaveAttribute("href", "/janvaani-extension.zip");
+    expect(screen.getByText(/chrome:\/\/extensions/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Server: ${window.location.origin}`))).toBeInTheDocument();
+  });
 });
 
 describe("Welcome", () => {

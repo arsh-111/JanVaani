@@ -2,6 +2,7 @@ import type { User } from "../lib/api";
 import { LANGS, langName, t, type Lang } from "../lib/i18n";
 import type { ConvMode, InterviewMode } from "../lib/sessionMachine";
 import { useInstallable } from "../lib/device";
+import { Collapsible } from "./Collapsible";
 import { Panel, PanelHeader } from "./Panel";
 
 /** Screen / conversation language, interview mode, disclaimer and Log out. Drives the same handlers the header used to. */
@@ -55,6 +56,18 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
         {canInstall && (
           <button type="button" onClick={() => void install()} data-testid="install-app" className="jw-btn jw-outline min-h-12">⬇ {t(lang, "installApp")}</button>
         )}
+        <Collapsible title={t(lang, "installExt")} testId="install-extension">
+          <p className="text-sm text-muted">{t(lang, "installExtHelp")}</p>
+          <a href="/janvaani-extension.zip" download data-testid="install-extension-download" className="jw-btn jw-outline mt-3 min-h-12 w-full">
+            ⬇ {t(lang, "installExtDownload")}
+          </a>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-ink">
+            <li>{t(lang, "installExtStep1")}</li>
+            <li>{t(lang, "installExtStep2")}</li>
+            <li>{t(lang, "installExtStep3")}</li>
+            <li>{t(lang, "installExtStep4", { server: window.location.origin })}</li>
+          </ol>
+        </Collapsible>
         <p className="text-center text-xs text-muted">{t(lang, "disclaimer")}</p>
       </div>
     </Panel>
