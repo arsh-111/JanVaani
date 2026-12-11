@@ -35,7 +35,10 @@ input,select,textarea{width:100%;padding:6px;font:inherit}fieldset{margin-top:12
     "I have 6 years of experience. My highest degree is Master's. My phone number is 98765 43210. My city is Mumbai.");
   navigator.mediaDevices.getUserMedia = async () => {
     const ac = new AudioContext(), osc = ac.createOscillator(), gain = ac.createGain(), out = ac.createMediaStreamDestination();
-    gain.gain.value = 0; osc.connect(gain).connect(out); osc.start();
+    // ?tone=0.2 plays a wobbling tone so the listening waveform moves; default silence keeps it flat
+    gain.gain.value = Number(params.get("tone") || 0); osc.connect(gain).connect(out); osc.start();
+    const wob = ac.createOscillator(), depth = ac.createGain();
+    wob.frequency.value = 2; depth.gain.value = gain.gain.value; wob.connect(depth).connect(gain.gain); wob.start();
     return out.stream;
   };
   window.webkitSpeechRecognition = class {

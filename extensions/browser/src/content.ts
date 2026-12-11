@@ -76,6 +76,8 @@ class App {
       return this.widget.set("error", MESSAGES.mic);
     }
     this.widget.set("recording", `Listening… ${targets.length} questions found. Answer in any order, then tap again.`);
+    const rec = this.recorder;
+    this.widget.listen(() => rec.level());
   }
 
   private async finish() {

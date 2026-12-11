@@ -18,6 +18,8 @@ export class Recorder {
   private speech?: SR;
   private heard: string[] = [];
   private live = false;
+  private analyser?: AnalyserNode;
+  private levelBuf?: Float32Array<ArrayBuffer>;
   onLimit?: () => void;
 
   async start(lang: string): Promise<void> {
@@ -36,7 +38,20 @@ export class Recorder {
     };
     src.connect(this.node);
     this.node.connect(this.ctx.destination);
+    this.analyser = this.ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    src.connect(this.analyser);
     this.startSpeech(lang);
+  }
+
+  /** How loud the mic is right now: 0 (silence / room noise) to 1 (loud speech). Drives the widget's waveform. */
+  level(): number {
+    if (!this.analyser) return 0;
+    const buf = (this.levelBuf ??= new Float32Array(this.analyser.fftSize));
+    this.analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    return loudness(Math.sqrt(sum / buf.length));
   }
 
   private startSpeech(lang: string) {
@@ -79,6 +94,11 @@ export class Recorder {
     this.stream?.getTracks().forEach((t) => t.stop());
     void this.ctx?.close();
   }
+}
+
+/** RMS amplitude -> 0..1. Below ~0.01 is room noise (flat line); normal speech (0.03-0.15) fills most of the range. */
+export function loudness(rms: number): number {
+  return Math.min(1, Math.max(0, (rms - 0.01) * 7));
 }
 
 /** Mono float chunks at `rate` -> 16 kHz 16-bit PCM WAV. */
