@@ -10,6 +10,7 @@ in the site's own controls, then submit yourself.
 cd extensions/browser
 npm install
 npm run build        # -> dist/ (load unpacked) + janvaani-extension.zip (also copied to frontend/public)
+# commit frontend/public/janvaani-extension.zip after changing the extension: the hosted app serves that file
 npm test             # DOM discovery / filling tests (jsdom, incl. React-controlled inputs)
 ```
 
@@ -18,11 +19,12 @@ npm test             # DOM discovery / filling tests (jsdom, incl. React-control
 2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 3. Click **Load unpacked** and choose `extensions/browser/dist` (or the unzipped download).
 4. Sign in on the JanVaani website (Google or login ID): the site hands its login to the extension, so there is no
-   separate extension sign-in. If you are not signed in, clicking the toolbar icon opens the website for you.
+   separate extension sign-in. If you are not signed in, clicking the toolbar icon on a form opens the website; once
+   you are signed in there, that tab closes and the mic appears on your form.
    The extension talks to the hosted app (`https://frontend-production-25a39ee5.up.railway.app`) by default; for local
    work, sign in at `http://localhost:8080` (the extension follows the site you signed in on) or use **Change server**
    on the extension's options page. The manifest's public `key` gives the extension the same ID everywhere
-   (`admccjkmockfdflocgggjfgdacdodkdf`); the website sends its login only to that ID (`VITE_EXTENSION_ID` overrides),
+   (`apkmpfpmjmajiafdaidbjiloddjmbmhg`); the website sends its login only to that ID (`VITE_EXTENSION_ID` overrides),
    and the extension accepts it only from the sites in `externally_connectable`, after checking it with the server.
 5. Open a form and click the icon: a mic appears bottom-right. Tap it, allow the microphone and speak. Each answer
    is written into the page a moment after you pause, while you keep talking; the field glows briefly. Tap again to

@@ -9,8 +9,8 @@ describe("hand the login to the browser extension", () => {
     auth.save("tok-1", { id: 1, username: "kavita", role: "asha", full_name: "Kavita", profile: {} });
     auth.clear();
     expect(sendMessage.mock.calls.map((c) => [c[0], c[1]])).toEqual([
-      ["admccjkmockfdflocgggjfgdacdodkdf", { type: "session", token: "tok-1" }],
-      ["admccjkmockfdflocgggjfgdacdodkdf", { type: "logout" }],
+      ["apkmpfpmjmajiafdaidbjiloddjmbmhg", { type: "session", token: "tok-1" }],
+      ["apkmpfpmjmajiafdaidbjiloddjmbmhg", { type: "logout" }],
     ]);
   });
 
