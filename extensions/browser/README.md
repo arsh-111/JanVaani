@@ -19,8 +19,9 @@ npm test             # DOM discovery / filling tests (jsdom, incl. React-control
 3. Click **Load unpacked** and choose `extensions/browser/dist` (or the unzipped download).
 4. Click the JanVaani toolbar icon. The first time, the sign-in page opens: server `http://localhost:8080`,
    login `asha / asha123` (demo). Sign-in lasts until the browser closes.
-5. Open a form and click the icon: a mic appears bottom-right. Tap it, allow the microphone, speak, then tap again.
-   The status line shows e.g. "5 fields populated". Clicking the icon again hides the mic.
+5. Open a form and click the icon: a mic appears bottom-right. Tap it, allow the microphone and speak. Each answer
+   is written into the page a moment after you pause, while you keep talking; the field glows briefly. Tap again to
+   stop: the status line shows e.g. "5 fields populated". Clicking the icon again hides the mic.
 
 ## How it works
 
@@ -41,6 +42,17 @@ CAPTCHAs, hidden, disabled and read-only controls. Answers that are unsure, not 
 contradicted, or not found in what was said are left blank. If the page or form changes while JanVaani is working,
 nothing is filled.
 
+## Live filling
+
+While the mic is on, the browser's own speech recognition (Chrome / Edge, no key) marks the end of each phrase at a
+short pause. That phrase goes to `POST /api/webform/extract` straight away, with the phrase before it as `context`
+(so "actually, 4" knows which question it corrects; answers already taken from the context are not repeated), and
+its answers are written into the page in about a second. Fields are looked up again before every phrase, so a
+question that has just been answered, by you or by JanVaani, counts as answered. Each phrase is one undo step.
+
+If the browser has no live speech recognition (or it is blocked), the whole recording is sent once when you tap
+stop, as before: server speech (Sarvam) first, then whatever the browser heard.
+
 ## Conversational corrections
 
 Answered fields are kept: a plain answer never overwrites them. Only a clear spoken command changes one.
@@ -52,7 +64,7 @@ Answered fields are kept: a plain answer never overwrites them. Only a clear spo
 | Replace | "Replace my expected salary with 12 LPA." / "मेरी salary बदलो 15 LPA" | overwrites the answer |
 | Append | "Also mention that I have worked with Docker." / "यह भी लिखो …" | adds to text or ticks more boxes |
 | Clear | "Remove the answer to the notice period question." / "… हटा दो" | empties the field |
-| Undo | "Undo the last change." / "मागचा बदल रद्द करा" | restores everything the last recording changed |
+| Undo | "Undo the last change." / "मागचा बदल रद्द करा" | restores everything the last phrase (or recording) changed |
 
 * **Within one recording** the later answer wins only after a correction word: "three years … actually, make that
   four years" gives 4. "Sorry, 4." corrects the question answered just before. Two answers without one stay blank.
@@ -62,13 +74,14 @@ Answered fields are kept: a plain answer never overwrites them. Only a clear spo
 * **Your own edits win:** each control's value is noted when recording starts. A correction, append, clear or undo
   only proceeds if the control still holds that value (or what JanVaani itself just wrote). Anything you typed or
   clicked meanwhile, or after JanVaani's change, is left as it is.
-* **Undo** keeps JanVaani's changes on the current page in memory, one step per recording; saying it again goes a
+* **Undo** keeps JanVaani's changes on the current page in memory, one step per phrase (live) or recording; saying it again goes a
   step further back. Leaving or reloading the page forgets them. Undo is spoken only: there is no undo button.
 
 ## Testing without speaking
 
 `test/harness.html` loads the real `dist/content.js` on a synthetic hiring form and stubs only the mic, speech
-recognition (`?say=...`) and the extension runtime (it calls the real API as the demo ASHA):
+recognition (`?say=...` heard at the end, or `window.harnessLive = [...]` for one phrase every 1.5 s while
+recording) and the extension runtime (it calls the real API as the demo ASHA):
 
 ```bash
 python -m http.server 5599 --bind 127.0.0.1    # from extensions/browser

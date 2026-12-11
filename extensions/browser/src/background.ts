@@ -13,7 +13,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 });
 
-type Msg = { type: "transcribe"; wav: string; lang: string } | { type: "extract"; fields: unknown[]; transcript: string; lang: string };
+type Msg = { type: "transcribe"; wav: string; lang: string } | { type: "extract"; fields: unknown[]; transcript: string; context?: string; lang: string };
 
 chrome.runtime.onMessage.addListener((msg: Msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.tab) return false; // only our own content script
@@ -33,7 +33,7 @@ async function handle(msg: Msg) {
       { method: "POST", headers: { ...auth, "Content-Type": "audio/wav" }, body: bytes });
   } else if (msg.type === "extract") {
     r = await fetch(`${server}/api/webform/extract`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ fields: msg.fields, transcript: msg.transcript, lang: msg.lang }) });
+      body: JSON.stringify({ fields: msg.fields, transcript: msg.transcript, context: String(msg.context ?? "").slice(-2000), lang: msg.lang }) });
   } else {
     return { ok: false, error: "unknown" };
   }

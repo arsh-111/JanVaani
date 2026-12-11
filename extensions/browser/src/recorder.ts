@@ -21,6 +21,12 @@ export class Recorder {
   private analyser?: AnalyserNode;
   private levelBuf?: Float32Array<ArrayBuffer>;
   onLimit?: () => void;
+  /** Live filling: called with each finished phrase (after a short pause) while recording. */
+  onPhrase?: (text: string) => void;
+  private speechDead = false;
+
+  /** True when the browser's live speech recognition is running (else only the recorded clip can be used). */
+  get liveSpeech(): boolean { return !!this.speech && !this.speechDead; }
 
   async start(lang: string): Promise<void> {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -63,10 +69,15 @@ export class Recorder {
     rec.continuous = true;
     rec.interimResults = false;
     rec.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) this.heard.push(e.results[i][0].transcript);
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (!e.results[i].isFinal) continue;
+        const text = e.results[i][0].transcript.trim();
+        if (text) { this.heard.push(text); this.onPhrase?.(text); }
+      }
     };
-    rec.onerror = () => undefined; // audio still goes to the server; browser speech is only the fallback
-    rec.onend = () => { if (this.live) try { rec.start(); } catch { /* already restarting */ } }; // Chrome stops after a pause
+    // no permission / no service: stop retrying; the recorded clip still goes to the server at the end
+    rec.onerror = (e) => { if (["not-allowed", "service-not-allowed", "audio-capture", "network", "language-not-supported"].includes(e.error)) this.speechDead = true; };
+    rec.onend = () => { if (this.live && !this.speechDead) try { rec.start(); } catch { /* already restarting */ } }; // Chrome stops after a pause
     try { rec.start(); this.speech = rec; } catch { /* not allowed here: server speech only */ }
   }
 

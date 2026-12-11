@@ -109,11 +109,12 @@ function wanted(t: Target, a: Action, now: string): string | null {
 
 /**
  * Apply actions in order. `history` holds earlier recordings' changes on this page (most recent last); "undo" pops one
- * and restores it, except where the person has edited a control since.
+ * and restores it, except where the person has edited a control since. `expected` (what each control should hold if
+ * nobody else touched it: its value when recording started, or what JanVaani last wrote) is updated in place, so it
+ * carries over from one live phrase to the next.
  */
-export function apply(targets: Target[], actions: Action[], history: Change[][], snapshot: Map<HTMLElement, string>): Outcome {
+export function apply(targets: Target[], actions: Action[], history: Change[][], expected: Map<HTMLElement, string>): Outcome {
   const byId = new Map(targets.map((t) => [t.id, t]));
-  const expected = new Map(snapshot); // what each control should hold if nobody else touched it
   const out: Outcome = { populated: 0, corrected: 0, appended: 0, cleared: 0, undone: 0, nothingToUndo: false, skipped: [], changes: [] };
 
   for (const a of actions) {
@@ -169,3 +170,13 @@ export function summary(o: Outcome): string | null {
   if (!parts.length) return o.nothingToUndo ? "Nothing to undo yet." : null;
   return parts.join(", ") + ".";
 }
+
+/** Totals over a live session (one Outcome per phrase). */
+export function add(a: Outcome, b: Outcome): Outcome {
+  return { populated: a.populated + b.populated, corrected: a.corrected + b.corrected, appended: a.appended + b.appended,
+    cleared: a.cleared + b.cleared, undone: a.undone + b.undone, nothingToUndo: a.nothingToUndo || b.nothingToUndo,
+    skipped: [...a.skipped, ...b.skipped], changes: [...a.changes, ...b.changes] };
+}
+
+export const EMPTY: Outcome = { populated: 0, corrected: 0, appended: 0, cleared: 0, undone: 0, nothingToUndo: false,
+  skipped: [], changes: [] };

@@ -269,13 +269,15 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 ## Browser extension: fill any web form by voice (`extensions/browser/`)
 
 A Chrome/Edge Manifest V3 extension. Click its toolbar icon on any form (Google Forms, Greenhouse, Workday, plain HTML),
-tap the floating mic, speak the answers in any order and language, and tap again: the answers go straight into the
-page's own controls ("5 fields populated"). No preview or confirm step, and it never submits. Build, install and
+tap the floating mic and speak the answers in any order and language: each answer goes straight into the page's own
+controls a moment after you pause, while you keep talking (browser live speech; without it, all at once when you tap
+again). No preview or confirm step, and it never submits. Build, install and
 limits: [extensions/browser/README.md](extensions/browser/README.md). The app's **Settings → Install browser
 extension** offers the zip and the developer-mode steps.
 
 * `POST /api/webform/extract` (any logged-in user): `{fields: [{id, label, type, options, required, min, max,
-  maxlength, filled}], transcript, lang}` → `{results: [{op, field_id, value, evidence, method}], unresolved,
+  maxlength, filled}], transcript, context, lang}` (`context`: the previous live phrase, used only to understand
+  this one; answers found only in it are dropped) → `{results: [{op, field_id, value, evidence, method}], unresolved,
   ambiguous}`, in the order spoken. The schema lives for that request only and never touches the active PDF form
   (`app/webform.py`).
   * Conversational intents: `op` is `populate`, `correct`, `replace`, `append`, `clear` or `undo`, decided in code from
