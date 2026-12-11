@@ -7,8 +7,12 @@ import { Widget } from "./widget";
 
 type Reply<T> = { ok: true; data: T } | { ok: false; error: string };
 
-function send<T>(msg: object): Promise<Reply<T>> {
-  return chrome.runtime.sendMessage(msg) as Promise<Reply<T>>;
+async function send<T>(msg: object): Promise<Reply<T>> {
+  try {
+    return (await chrome.runtime.sendMessage(msg)) ?? { ok: false, error: "server" };
+  } catch {
+    return { ok: false, error: "server" }; // extension reloaded or worker gone: never leave the mic stuck
+  }
 }
 
 function base64(blob: Blob): Promise<string> {

@@ -266,6 +266,30 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
   dev machine (with `java` on the PATH; `FHIR_IG` defaults to `ndhm.in#6.5.0`). Run it before connecting to a real
   ABDM / HIE-CM environment.
 
+## Browser extension: fill any web form by voice (`extensions/browser/`)
+
+A Chrome/Edge Manifest V3 extension. Click its toolbar icon on any form (Google Forms, Greenhouse, Workday, plain HTML),
+tap the floating mic, speak the answers in any order and language, and tap again: the answers go straight into the
+page's own controls ("5 fields populated"). No preview or confirm step, and it never submits. Build, install and
+limits: [extensions/browser/README.md](extensions/browser/README.md). The app's **Settings → Install browser
+extension** offers the zip and the developer-mode steps.
+
+* `POST /api/webform/extract` (any logged-in user): `{fields: [{id, label, type, options, required, min, max,
+  maxlength}], transcript, lang}` → `{results: [{field_id, value, evidence, method}], unresolved, ambiguous}`. The
+  schema lives for that request only and never touches the active PDF form (`app/webform.py`).
+  * Rules first: the only email / phone field gets the only email / phone said; labelled clauses give numbers,
+    dates, options, yes/no and short "my X is Y" text; an option only one choice field offers ("I am female").
+  * Then one bounded Groq structured-output call (`extract_webform`) maps the rest semantically and may lightly tidy
+    narrative answers. Page text is sent as data only.
+  * Every value, rule or AI, is checked in code: its evidence must be copied from the transcript (`verify_span`);
+    choices must be a page option; numbers, dates, emails and phones must be in the evidence; min/max/maxlength
+    hold; tidied text may only use the speaker's own words (no translation, no new facts). Conflicting answers, or
+    rules and AI disagreeing on a structured answer, stay unresolved.
+* `POST /api/webform/transcribe?lang=` (raw `audio/wav`, ≤ 12 MB): Sarvam batch STT (`SARVAM_BATCH_STT_URL`,
+  `SARVAM_BATCH_STT_MODEL`, default `saarika:v2.5`, 25 s pieces). `503 stt_unavailable` (mock mode, no key, error)
+  → the extension uses the browser's speech recognition.
+* Audit: one `webform_extract` line per call with counts only; transcripts are never logged or stored.
+
 ## API
 
 | Method | Path | |
@@ -292,6 +316,7 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 | GET | `/api/exports?format=&form_id=&from=&to=` | Supervisor: bulk export (skipped records are counted in the manifest); audited |
 | GET | `/api/exports/log` | Supervisor: who exported what, when |
 | GET/PUT | `/api/forms/{id}/versions/{v}/standards` | Supervisor: a form's mapping to standards (roles, LOINC / SNOMED CT codes); drafts only for PUT |
+| POST | `/api/webform/extract`, `/api/webform/transcribe` | Browser extension: map a transcript onto a web form's fields / transcribe a WAV clip (login required) |
 | GET | `/api/form`, `/api/health`, `/api/i18n/{lang}`, `/api/mock/fixtures`, `/api/tts` (login required; cached question audio with `ETag`), `/api/audit`, `/api/records?flagged=1` | |
 
 **WebSocket events:** `session`, `state`, `question`, `partial_transcript`, `final_transcript`, `answer_extracted`, `validation_failed`, `reask`, `manual_entry`, `noise`, `progress`, `pdf_updated`, `done`, `stt_error`, `provider_warning`.
