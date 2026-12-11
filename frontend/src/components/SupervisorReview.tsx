@@ -10,7 +10,7 @@ import { Editor, mask } from "./ReviewModal";
 export interface ReviewItem {
   field_id: string; section: string; label: string; type: string; value: unknown; display: string; transcript: string;
   confidence: number | null; status: string; sensitive: boolean; options: { value: string; label: string }[];
-  needs_look: string | null; reviewed_by: number | null;
+  needs_look: string | null; reviewed_by: number | null; worker?: boolean;
 }
 interface RecordView { id: string; status: string; locked: boolean; items: ReviewItem[] }
 
@@ -71,6 +71,7 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-semibold">{it.label}</div>
+                    {it.worker && <span className="jw-tag mt-0.5 bg-soft text-ink" data-testid="by-interviewer">{t(lang, "byInterviewer")}</span>}
                     {it.transcript && <div className="mt-0.5 text-sm italic text-muted">{t(lang, "heard")}: “{it.transcript}”</div>}
                   </div>
                   <div className="flex flex-wrap items-center gap-1">

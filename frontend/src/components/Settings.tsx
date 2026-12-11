@@ -4,6 +4,7 @@ import type { ConvMode, InterviewMode } from "../lib/sessionMachine";
 import { useInstallable } from "../lib/device";
 import { Collapsible } from "./Collapsible";
 import { Icon } from "./icons";
+import { MyDetails } from "./MyDetails";
 import { Panel, PanelHeader } from "./Panel";
 
 /** Screen / conversation language, interview mode, disclaimer and Log out. Drives the same handlers the header used to. */
@@ -47,6 +48,11 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
               <p className="text-center text-[13px] text-muted">{t(lang, mode === "manual" ? "modeManualHelp" : "modeAutoHelp")}</p>
             </div>
           </>
+        )}
+        {user && !isSupervisor && (
+          <Collapsible title={t(lang, "myDetails")} testId="my-details-section">
+            <MyDetails lang={lang} />
+          </Collapsible>
         )}
         {user && (
           <div className="flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-line px-4 py-2">

@@ -13,7 +13,7 @@ from .meta import health
 from .. import bodylimit, ttscache
 from ..auth import current_user, require_role, user_from_token
 from ..db import User, audit, get_db
-from ..forms import LANGS, form_scope, get_form as form_at, registry
+from ..forms import LANGS, form_scope, get_form as form_at, registry, worker_field
 
 router = APIRouter()
 
@@ -47,6 +47,7 @@ def _form_view(form: dict[str, Any], report: dict[str, Any], uploaded: bool,
                   "fillable": layout.get(f["id"], {}).get("kind") == "widget",
                   "page": f.get("pdf", {}).get("page", -1) + 1, "generated": bool(f.get("generated")),
                   "added": bool(f.get("added")),
+                  "worker": worker_field(f), "prefill": f.get("prefill"), "worker_suggested": bool(f.get("worker_suggested")),
                   "untranslated": sorted(set(untranslated(f["label"]) + untranslated(f.get("prompts")))),
                   "options": [{"value": o["value"], "label": o["label"]["en"], "labels": o["label"],
                                "score": o.get("score"), "on_pdf": o.get("on_pdf", True), "code": o.get("code")}

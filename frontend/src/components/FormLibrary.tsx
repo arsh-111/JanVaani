@@ -13,6 +13,7 @@ export interface Question {
   labels?: Texts; kind?: string | null; required?: boolean; excluded?: boolean; scored?: boolean; fillable?: boolean;
   group?: string | null; needs_review?: boolean; confidence?: number | null; untranslated?: string[]; machine?: string[];
   added?: boolean;
+  worker?: boolean; prefill?: string | null; worker_suggested?: boolean; // answered by the interviewer themselves
 }
 export interface FormInfo {
   version: string; title: Texts; uploaded: boolean; draft?: boolean;

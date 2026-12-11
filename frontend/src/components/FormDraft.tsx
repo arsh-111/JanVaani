@@ -14,6 +14,8 @@ const LANG_KEY: Record<Lang, Key> = { en: "langEn", mr: "langMr", hi: "langHi" }
 const FREE_TYPES = ["text", "int", "number", "date", "phone", "pincode", "email", "identifier", "abha_number", "abha_address", "lgd_code", "hfr_id"];
 const ADD_TYPES = [...FREE_TYPES, "yesno", "choice", "multi"];
 const KINDS = ["person_name", "place", "facility", "address", "text"];
+/** The interviewer's profile details a question can be filled from (backend forms.PROFILE_KEYS). */
+export const PROFILE_KEYS = ["name", "badge_no", "district", "block", "phc", "sub_centre", "village", "mpw_anm_name"] as const;
 const STEPS: { id: Step; label: Key }[] = [
   { id: "review", label: "stepReview" }, { id: "translate", label: "stepTranslate" },
   { id: "standards", label: "stepStandards" }, { id: "publish", label: "stepPublish" },
@@ -61,6 +63,7 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
   const added = kept.filter((q) => q.added).length;
   const out = draft.questions.length - kept.length;
   const machine = kept.filter((q) => (q.machine?.length ?? 0) > 0).length;
+  const suggested = kept.filter((q) => q.worker_suggested).length;
   const source = draft.source_lang ?? "en";
   const targets = LANG_ORDER.filter((l) => l !== source);
   const badge: Record<Step, number> = { review: toCheck, translate: draft.untranslated ?? 0, standards: 0, publish: 0 };
@@ -191,6 +194,7 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
             <p className="font-semibold" data-testid="publish-summary">{t(lang, "publishSummary", { n: kept.length, added, out })}</p>
             {(draft.untranslated ?? 0) > 0 && <p className="rounded-lg bg-rv px-3 py-2 text-rv-ink">{t(lang, "publishWarnUntranslated", { n: draft.untranslated ?? 0 })}</p>}
             {machine > 0 && <p className="rounded-lg bg-rv px-3 py-2 text-rv-ink">{t(lang, "publishWarnMachine", { n: machine })}</p>}
+            {suggested > 0 && <p className="rounded-lg bg-rv px-3 py-2 text-rv-ink" data-testid="publish-warn-suggested">{t(lang, "suggestedLeft", { n: suggested })}</p>}
             {!(draft.untranslated ?? 0) && !machine && <p className="text-muted">{t(lang, "publishReady")}</p>}
             <p className="text-xs text-muted">{t(lang, "draftHelp")}</p>
           </div>
@@ -221,6 +225,8 @@ function QuestionRow({ q, lang, busy, editing, onEdit, onCancel, onSave }: {
           <span className="font-semibold">{q.labels?.[lang] ?? q.label}</span>{" "}
           <span className="text-xs text-muted">{q.type}{q.kind ? ` · ${q.kind}` : ""}{q.required ? " · *" : ""}</span>{" "}
           {q.added && <span className="jw-tag bg-soft text-ink" data-testid="added-tag">{t(lang, "addedTag")}</span>}{" "}
+          {q.worker && <span className="jw-tag bg-soft text-ink" data-testid="worker-tag">{t(lang, "byWorker")}</span>}{" "}
+          {q.worker_suggested && <span className="jw-tag bg-rv text-rv-ink" data-testid="suggested-tag">{t(lang, "suggestedTag")}</span>}{" "}
           {q.excluded && <span className="jw-tag bg-line text-ink">{t(lang, "excludedTag")}</span>}{" "}
           {q.fillable && <span className="jw-tag bg-soft text-ink">{t(lang, "fillableTag")}</span>}{" "}
           {q.scored && <span className="jw-tag bg-soft text-ink">{t(lang, "fixedTag")}</span>}{" "}
@@ -311,6 +317,8 @@ function QuestionEditor({ q, lang, busy, onSave, onCancel }: {
   const [kind, setKind] = useState(q.kind ?? "text");
   const [required, setRequired] = useState(q.required ?? false);
   const [include, setInclude] = useState(!q.excluded);
+  const [worker, setWorker] = useState(Boolean(q.worker));
+  const [prefill, setPrefill] = useState(q.prefill ?? "");
   const [options, setOptions] = useState(q.options.map((o) => ({ value: o.value, label: { ...(o.labels ?? { en: o.label }) } as Texts })));
   const typeEditable = !q.scored && FREE_TYPES.includes(q.type);
   const optionsEditable = !q.scored && (q.type === "choice" || q.type === "multi");
@@ -320,6 +328,8 @@ function QuestionEditor({ q, lang, busy, onSave, onCancel }: {
     if (typeEditable && type !== q.type) patch.type = type;
     if (type === "text" && kind !== (q.kind ?? "text")) patch.kind = kind;
     if (optionsEditable) patch.options = options.filter((o) => (o.label.en ?? "").trim());
+    if (!q.scored && (worker !== Boolean(q.worker) || q.worker_suggested)) patch.answered_by = worker ? "worker" : "respondent";
+    if (worker && (prefill !== (q.prefill ?? "") || q.worker_suggested)) patch.prefill = prefill;
     onSave(patch);
   };
   const field = "jw-input mt-1 min-h-11 text-sm";
@@ -364,6 +374,29 @@ function QuestionEditor({ q, lang, busy, onSave, onCancel }: {
           <button type="button" className="jw-btn jw-ghost mt-1 min-h-11 text-sm" data-testid="add-option"
             onClick={() => setOptions([...options, { value: "", label: { en: "" } }])}>+ {t(lang, "addOption")}</button>
         </fieldset>
+      )}
+      {!q.scored && (
+        <fieldset className="text-xs font-semibold" data-testid="answered-by">
+          <legend>{t(lang, "answeredBy")}</legend>
+          <div className="mt-1 flex gap-2">
+            {([false, true] as const).map((w) => (
+              <label key={String(w)} className={`jw-btn min-h-11 flex-1 text-sm ${worker === w ? "jw-primary" : "jw-ghost"}`}>
+                <input type="radio" className="sr-only" name={`by-${q.id}`} checked={worker === w} onChange={() => setWorker(w)}
+                  data-testid={w ? "by-worker" : "by-family"} />
+                {t(lang, w ? "byWorker" : "byFamily")}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {worker && (
+        <label className="text-xs font-semibold">{t(lang, "fillFrom")}
+          <select className={field} value={prefill} onChange={(e) => setPrefill(e.target.value)} data-testid="prefill-select">
+            <option value="">{t(lang, "typedEach")}</option>
+            {type === "date" && <option value="today">{t(lang, "todayDate")}</option>}
+            {type === "text" && PROFILE_KEYS.map((k) => <option key={k} value={`user.${k}`}>{t(lang, `prof_${k}`)}</option>)}
+          </select>
+        </label>
       )}
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" className="h-5 w-5 accent-primary" checked={required} onChange={(e) => setRequired(e.target.checked)} data-testid="required-check" />

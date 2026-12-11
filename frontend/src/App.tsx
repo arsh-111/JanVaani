@@ -26,6 +26,7 @@ import { ReviewModal } from "./components/ReviewModal";
 import { Settings } from "./components/Settings";
 import { StopDialog } from "./components/StopDialog";
 import { ConsentDialog, type Consent } from "./components/ConsentDialog";
+import { WorkerDetails, type WorkerValues } from "./components/WorkerDetails";
 import { Supervisor } from "./components/Supervisor";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Mark, Welcome } from "./components/Welcome";
@@ -44,6 +45,8 @@ export default function App() {
   const [loginError, setLoginError] = useState<string | null>(null); // e.g. a Google sign-in that was refused
   const [showReview, setShowReview] = useState(false);
   const [asking, setAsking] = useState(false); // consent notice before a new interview
+  const [detailing, setDetailing] = useState(false); // the interviewer's own details, before the consent notice
+  const worker = useRef<WorkerValues | null>(null);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [micDenied, setMicDenied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -248,12 +251,16 @@ export default function App() {
 
   const start = () => {
     if (!auth.token || !user) { setShowLogin(true); return; }
-    setAsking(true);
+    worker.current = null;
+    setDetailing(true);
   };
   const begin = async (consent: Consent) => {
     setAsking(false);
     try {
-      const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: { lang: convMode === "auto" ? "mr" : convMode, form_id: formId, consent } });
+      const r = await api<{ record_id: string }>("/api/sessions", { method: "POST", json: {
+        lang: convMode === "auto" ? "mr" : convMode, form_id: formId, consent,
+        ...(worker.current ? { worker_values: worker.current.values, remember: worker.current.remember } : {}),
+      } });
       scriptPos.current = {};
       pausedRef.current = false;
       dispatch({ type: "start", recordId: r.record_id });
@@ -647,6 +654,11 @@ export default function App() {
 
       {showStop && running && s.phase !== "review" && (
         <StopDialog lang={lang} remaining={s.progress.remaining} onReviewNow={reviewNow} onContinue={unpause} />
+      )}
+
+      {detailing && (
+        <WorkerDetails lang={lang} formId={formId} onCancel={() => setDetailing(false)}
+          onDone={(v) => { worker.current = v; setDetailing(false); setAsking(true); }} />
       )}
 
       {asking && (
