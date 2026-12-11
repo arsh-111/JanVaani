@@ -39,7 +39,7 @@ def run(transcript, items=None, fields=FIELDS):
 
 
 def values(out):
-    return {r["field_id"]: r["value"] for r in out["results"]}
+    return {r["field_id"]: r["value"] for r in out["results"] if r["field_id"]}
 
 
 SPOKEN = ("My email is priya dot shah at the rate gmail dot com. I have 6 years of experience. "
@@ -100,7 +100,7 @@ def test_hindi_code_mixed_number_and_email():
 
 def test_conflicting_answers_are_left_unresolved():
     fields = [{"id": "f0", "label": "Age", "type": "number"}]
-    out = run("My age is 30. Sorry, my age is 32.", fields=fields)
+    out = run("My age is 30. My age is 32.", fields=fields)  # no correction cue: which one is meant?
     assert out["results"] == [] and out["ambiguous"] == ["f0"]
     out = run("My age is 30.", [{"field_id": "f0", "value": "31", "evidence": "My age is 30"}], fields=fields)
     assert values(out) == {"f0": "30"}  # the AI's 31 is not in the evidence: the rule value stands

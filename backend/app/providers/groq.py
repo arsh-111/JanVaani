@@ -75,7 +75,10 @@ WEBFORM_SYSTEM = (
     "exactly; for checkbox_group, options joined by |; for checkbox, yes or no; for date, YYYY-MM-DD; for number, digits; "
     "for email/tel/url, the normalised address or number; for text/textarea, the answer in the speaker's own words, only "
     "lightly cleaned (drop fillers, false starts and repeats, fix punctuation) with no new facts, no translation and no "
-    "change of meaning. Omit fields not answered or unclear. Include each field at most once."
+    "change of meaning. Omit fields not answered or unclear. Include each field at most once. A field with "
+    "filled=true already has an answer: include it only if the speaker explicitly corrects, replaces, adds to or "
+    "removes that answer (value = the new answer; for an addition only the new words; for a removal an empty value). "
+    "If the speaker corrects themselves, give only the final answer, with the correcting words as evidence."
 )
 
 
