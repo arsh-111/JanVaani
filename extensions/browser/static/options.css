@@ -1,5 +1,6 @@
 :root { color-scheme: light; --ink: #102a43; --muted: #52606d; --line: #d9e2ec; --primary: #1f5f8b; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; font: 15px/1.5 "Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif; color: var(--ink); background: #f5f7fa; }
 main { max-width: 520px; margin: 40px auto; padding: 28px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
 header { display: flex; align-items: center; gap: 12px; }
@@ -13,5 +14,7 @@ input:focus, select:focus, button:focus-visible { outline: 3px solid #f2b134; ou
 button { font: inherit; font-weight: 600; min-height: 44px; border: 0; border-radius: 10px; background: var(--primary); color: #fff; cursor: pointer; }
 #logout, .google { background: #fff; color: var(--primary); border: 1.5px solid var(--primary); }
 .fine, .or { margin: 0; }
-.or { font-weight: 600; padding-top: 4px; border-top: 1.5px solid var(--line); }
+.or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1.5px; background: var(--line); }
+.google { display: flex; align-items: center; justify-content: center; gap: 12px; }
 #status { min-height: 1.5em; font-weight: 600; }
