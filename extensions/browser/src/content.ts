@@ -29,7 +29,8 @@ function base64(blob: Blob): Promise<string> {
 
 const MESSAGES: Record<string, string> = {
   login: "Please sign in to JanVaani in the tab that just opened.",
-  server: "Can't reach the JanVaani server.",
+  server: "Can't reach the JanVaani server. Check your internet connection and try again.",
+  rejected: "The JanVaani server couldn't read this page's form. Nothing was changed.",
   mic: "Microphone is blocked for this site.",
 };
 

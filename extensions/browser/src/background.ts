@@ -74,7 +74,7 @@ type Msg = { type: "transcribe"; wav: string; lang: string } | { type: "extract"
 
 chrome.runtime.onMessage.addListener((msg: Msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.tab) return false; // only our own content script
-  handle(msg).then(reply, () => reply({ ok: false, error: "server" }));
+  handle(msg).then(reply, () => reply({ ok: false, error: "server" })); // fetch threw: no connection to the server
   return true;
 });
 
@@ -99,7 +99,8 @@ async function handle(msg: Msg) {
     void openSignIn();
     return { ok: false, error: "login" };
   }
-  if (!r.ok) return { ok: false, error: r.status === 503 ? "unavailable" : "server" };
+  // the server answered but refused (4xx) is not "can't reach it": say what really happened
+  if (!r.ok) return { ok: false, error: r.status === 503 ? "unavailable" : r.status < 500 ? "rejected" : "server" };
   return { ok: true, data: await r.json() };
 }
 

@@ -41,7 +41,7 @@ class WebField(BaseModel):
     id: str = Field(pattern=r"^f\d{1,3}$")  # opaque id from the extension; the DOM element never leaves the page
     label: str = Field(min_length=1, max_length=300)
     type: FieldType
-    options: list[str] = Field(default_factory=list, max_length=60)
+    options: list[str] = Field(default_factory=list, max_length=1000)  # country (~250) and district (~780) lists
     required: bool = False
     min: float | None = None
     max: float | None = None
