@@ -57,7 +57,7 @@ const en = {
   score: "Part A score",
   riskHigh: "Score above 4: prioritise for weekly NCD day",
   actions: "Checklist actions",
-  disclaimer: "JanVaani assists: captures your converstaions, You confirm truth.",
+  disclaimer: "JanVaani assists: it captures your conversations, and you confirm every answer.",
   newInterview: "New interview",
   readQuestions: "Read questions aloud",
   supervisor: "Supervisor: interviews",
