@@ -1,3 +1,5 @@
+import { extension } from "./extension";
+
 export interface User { id: number; username: string; role: "asha" | "supervisor"; full_name: string; profile: Record<string, string> }
 
 const TOKEN_KEY = "JanVaani.token";
@@ -8,8 +10,8 @@ export const auth = {
   get user(): User | null {
     try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; }
   },
-  save(token: string, user: User) { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); },
-  clear() { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); },
+  save(token: string, user: User) { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); extension.signIn(token); },
+  clear() { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); extension.signOut(); },
 };
 
 export class ApiError extends Error {
@@ -50,4 +52,14 @@ export async function download(path: string): Promise<void> {
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** After "Continue with Google" the server sends the person back to /#google_code=... or /#google_error=...
+ *  Reads that once and removes it from the address bar (the code is single use and expires in a minute). */
+export function googleReturn(): { code?: string; error?: string } | null {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const code = h.get("google_code") ?? undefined, error = h.get("google_error") ?? undefined;
+  if (!code && !error) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  return { code, error };
 }

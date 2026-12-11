@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import logging
 import os
+import wave
 from typing import Any
 from urllib.parse import urlencode
 
@@ -173,6 +175,43 @@ class SarvamSTT(STTProvider):
                 pass
         if self.reader and self.reader is not asyncio.current_task():
             self.reader.cancel()
+
+
+def _wav_chunks(wav: bytes, seconds: int) -> list[bytes]:
+    """Split a mono PCM WAV into pieces Sarvam's REST endpoint accepts (it takes about 30 s per request)."""
+    with wave.open(io.BytesIO(wav)) as src:
+        params, step = src.getparams(), src.getframerate() * seconds
+        out = []
+        while (frames := src.readframes(step)):
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as dst:
+                dst.setparams(params)
+                dst.writeframes(frames)
+            out.append(buf.getvalue())
+    return out
+
+
+async def transcribe_wav(api_key: str, wav: bytes, lang: str) -> str | None:
+    """One recorded clip -> text (browser extension). None on any failure: the caller falls back to browser speech.
+    shortcut: fixed 25 s pieces can cut a word in two; split on silence if that shows up in practice."""
+    url = os.environ.get("SARVAM_BATCH_STT_URL", "https://api.sarvam.ai/speech-to-text")
+    data = {"model": os.environ.get("SARVAM_BATCH_STT_MODEL", "saarika:v2.5"),
+            "language_code": BCP47.get(lang, "unknown")}  # unknown = Sarvam detects the language
+    parts = []
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            for chunk in _wav_chunks(wav, 25):
+                r = await client.post(url, headers={"api-subscription-key": api_key}, data=data,
+                                      files={"file": ("clip.wav", chunk, "audio/wav")})
+                if r.status_code >= 400:
+                    speechstatus.failed("stt", f"{r.status_code} {r.text[:200]}")
+                r.raise_for_status()
+                parts.append((r.json().get("transcript") or "").strip())
+    except (httpx.HTTPError, ValueError, EOFError, wave.Error) as e:
+        log.warning("sarvam batch stt failed: %s", type(e).__name__)
+        return None
+    speechstatus.ok("stt")
+    return " ".join(p for p in parts if p) or None
 
 
 # Sarvam's default bulbul:v3 voice, as originally used. A voice can still be chosen per language without code

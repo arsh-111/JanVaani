@@ -1,0 +1,74 @@
+<!doctype html>
+<!--
+  Manual end-to-end check without a person speaking: loads the REAL built content script (dist/content.js) on a hiring
+  form and stubs only what needs a human or the extension runtime: the mic (silent stream), speech recognition (says
+  the ?say= text) and chrome.runtime (logs in as the demo ASHA and calls the real JanVaani API like background.js).
+  Serve extensions/browser over http (python -m http.server 5599) and open
+  http://localhost:5599/test/harness.html?server=http://localhost:8080
+  Test page only: it is not part of the extension build.
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>JanVaani harness: hiring form</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0 4px;font-weight:600}
+input,select,textarea{width:100%;padding:6px;font:inherit}fieldset{margin-top:12px}fieldset label{display:inline;font-weight:400}</style>
+</head>
+<body>
+<h1>Software Engineer application (synthetic)</h1>
+<form id="apply" onsubmit="document.title='SUBMITTED'; return false">
+  <label for="name">Full name *</label><input id="name" required>
+  <label for="email">Email</label><input id="email" type="email">
+  <label for="phone">Phone</label><input id="phone" type="tel">
+  <label for="exp">Years of experience</label><input id="exp" type="number" min="0" max="60">
+  <label for="city">Current city</label><input id="city" value="Already typed">
+  <label for="deg">Highest degree</label>
+  <select id="deg"><option value="">Select…</option><option>Bachelor's</option><option>Master's</option><option>PhD</option></select>
+  <fieldset><legend>Are you authorised to work in India?</legend>
+    <label><input type="radio" name="auth" value="y"> Yes</label> <label><input type="radio" name="auth" value="n"> No</label></fieldset>
+  <label for="why">Why do you want to work with us?</label><textarea id="why" rows="4"></textarea>
+  <label for="pw">Create a password</label><input id="pw" type="password">
+  <p><button type="submit">Submit application</button></p>
+</form>
+<script>
+  const params = new URLSearchParams(location.search);
+  const SERVER = params.get("server") || "http://localhost:8080";
+  const SAY = params.get("say") || ("My full name is Priya Shah. My email is priya dot shah at the rate example dot com. " +
+    "I have 6 years of experience. My highest degree is Master's. My phone number is 98765 43210. My city is Mumbai.");
+  navigator.mediaDevices.getUserMedia = async () => {
+    const ac = new AudioContext(), osc = ac.createOscillator(), gain = ac.createGain(), out = ac.createMediaStreamDestination();
+    // ?tone=0.2 plays a wobbling tone so the listening waveform moves; default silence keeps it flat
+    gain.gain.value = Number(params.get("tone") || 0); osc.connect(gain).connect(out); osc.start();
+    const wob = ac.createOscillator(), depth = ac.createGain();
+    wob.frequency.value = 2; depth.gain.value = gain.gain.value; wob.connect(depth).connect(gain.gain); wob.start();
+    return out.stream;
+  };
+  window.webkitSpeechRecognition = class {
+    // window.harnessLive = ["phrase", ...]: say one finished phrase every 1.5 s while recording (live filling);
+    // otherwise everything (harnessSay or SAY) is heard at the end, as one phrase
+    start() { const say = (t) => { const r = [{ transcript: t }]; r.isFinal = true; this.onresult && this.onresult({ resultIndex: 0, results: [r] }); };
+      this.say = say; this.timers = (window.harnessLive || []).map((t, i) => setTimeout(() => say(t), 700 + i * 1500)); }
+    abort() { (this.timers || []).forEach(clearTimeout); }
+    stop() { setTimeout(() => { if (!window.harnessLive) this.say(window.harnessSay || SAY); this.onend && this.onend(); }, 50); }
+  };
+  window.SpeechRecognition = window.webkitSpeechRecognition; // newer Chrome has the unprefixed one too
+  let token;
+  const api = async (path, init) => {
+    token = token || (await (await fetch(SERVER + "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "asha", password: "asha123" }) })).json()).token;
+    return fetch(SERVER + path, { ...init, headers: { ...init.headers, Authorization: "Bearer " + token } });
+  };
+  window.harnessLog = [];
+  window.chrome = { runtime: { id: "harness", sendMessage: async (msg) => {
+    harnessLog.push(msg.type === "extract" ? { type: "extract", fields: msg.fields } : { type: msg.type });
+    const r = msg.type === "transcribe"
+      ? await api("/api/webform/transcribe?lang=" + msg.lang, { method: "POST", headers: { "Content-Type": "audio/wav" },
+          body: Uint8Array.from(atob(msg.wav), (c) => c.charCodeAt(0)) })
+      : await api("/api/webform/extract", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fields: msg.fields, transcript: msg.transcript, lang: msg.lang }) });
+    const data = await r.json();
+    harnessLog.push({ status: r.status, data });
+    return r.ok ? { ok: true, data } : { ok: false, error: r.status === 503 ? "unavailable" : "server" };
+  } }, storage: { local: { get: async () => ({ lang: "auto" }) } } };
+</script>
+<script src="../dist/content.js"></script>
+</body>
+</html>

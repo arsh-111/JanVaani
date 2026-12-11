@@ -266,6 +266,38 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
   dev machine (with `java` on the PATH; `FHIR_IG` defaults to `ndhm.in#6.5.0`). Run it before connecting to a real
   ABDM / HIE-CM environment.
 
+## Browser extension: fill any web form by voice (`extensions/browser/`)
+
+A Chrome/Edge Manifest V3 extension. Click its toolbar icon on any form (Google Forms, Greenhouse, Workday, plain HTML),
+tap the floating mic and speak the answers in any order and language: each answer goes straight into the page's own
+controls a moment after you pause, while you keep talking (browser live speech; without it, all at once when you tap
+again). No preview or confirm step, and it never submits. Build, install and
+limits: [extensions/browser/README.md](extensions/browser/README.md). The app's **Settings → Install browser
+extension** offers the zip and the developer-mode steps.
+
+* `POST /api/webform/extract` (any logged-in user): `{fields: [{id, label, type, options, required, min, max,
+  maxlength, filled}], transcript, context, lang}` (`context`: the previous live phrase, used only to understand
+  this one; answers found only in it are dropped) → `{results: [{op, field_id, value, evidence, method}], unresolved,
+  ambiguous}`, in the order spoken. The schema lives for that request only and never touches the active PDF form
+  (`app/webform.py`).
+  * Conversational intents: `op` is `populate`, `correct`, `replace`, `append`, `clear` or `undo`, decided in code from
+    Marathi/Hindi/English cue phrases ("actually", "replace … with", "also mention", "remove the answer", "undo",
+    "नाही नाही", "बदलो", "हटा दो", "मागचा बदल रद्द करा"). A `filled` field changes only on correct / replace /
+    append / clear; within one recording a later answer wins only after a correction cue. Details:
+    [extensions/browser/README.md](extensions/browser/README.md#conversational-corrections).
+  * Rules first: the only email / phone field gets the only email / phone said; labelled clauses give numbers,
+    dates, options, yes/no and short "my X is Y" text; an option only one choice field offers ("I am female").
+  * Then one bounded Groq structured-output call (`extract_webform`) maps the rest semantically and may lightly tidy
+    narrative answers. Page text is sent as data only.
+  * Every value, rule or AI, is checked in code: its evidence must be copied from the transcript (`verify_span`);
+    choices must be a page option; numbers, dates, emails and phones must be in the evidence; min/max/maxlength
+    hold; tidied text may only use the speaker's own words (no translation, no new facts). Conflicting answers, or
+    rules and AI disagreeing on a structured answer, stay unresolved.
+* `POST /api/webform/transcribe?lang=` (raw `audio/wav`, ≤ 12 MB): Sarvam batch STT (`SARVAM_BATCH_STT_URL`,
+  `SARVAM_BATCH_STT_MODEL`, default `saarika:v2.5`, 25 s pieces). `503 stt_unavailable` (mock mode, no key, error)
+  → the extension uses the browser's speech recognition.
+* Audit: one `webform_extract` line per call with counts only; transcripts are never logged or stored.
+
 ## API
 
 | Method | Path | |
@@ -292,6 +324,7 @@ The output is **the official PDF itself**: all 4 pages, with the covering letter
 | GET | `/api/exports?format=&form_id=&from=&to=` | Supervisor: bulk export (skipped records are counted in the manifest); audited |
 | GET | `/api/exports/log` | Supervisor: who exported what, when |
 | GET/PUT | `/api/forms/{id}/versions/{v}/standards` | Supervisor: a form's mapping to standards (roles, LOINC / SNOMED CT codes); drafts only for PUT |
+| POST | `/api/webform/extract`, `/api/webform/transcribe` | Browser extension: map a transcript onto a web form's fields / transcribe a WAV clip (login required) |
 | GET | `/api/form`, `/api/health`, `/api/i18n/{lang}`, `/api/mock/fixtures`, `/api/tts` (login required; cached question audio with `ETag`), `/api/audit`, `/api/records?flagged=1` | |
 
 **WebSocket events:** `session`, `state`, `question`, `partial_transcript`, `final_transcript`, `answer_extracted`, `validation_failed`, `reask`, `manual_entry`, `noise`, `progress`, `pdf_updated`, `done`, `stt_error`, `provider_warning`.
@@ -359,6 +392,7 @@ The LLM call sends the `server-side-fallback` beta header with `fallbacks: "defa
 * **Codes:** 6 digits, valid 5 min, 5 tries, 45 s before resending, 5 per hour per address, per-IP limit; a new code cancels the old one; only an HMAC of the code is stored. Emails are in English, Hindi and Marathi.
 * **Email:** free through Gmail SMTP (about 500 emails a day). Put `SMTP_USER` (the Gmail address) and `SMTP_PASSWORD` (a Gmail *App Password*: 2-Step Verification on → Google Account → Security → App passwords) in `.env`; recreate the backend (`docker compose up -d --force-recreate backend`). Without them, `EMAIL_PROVIDER` falls back to `mock` (server log only, development) which is refused when `APP_ENV=production`. Codes can land in spam at first: ask ASHAs to mark them "not spam".
 * API: `POST /api/auth/otp {email, purpose: signup|reset}`, `POST /api/auth/otp/verify` → `{ticket}`, `POST /api/auth/signup {ticket, login_id, password, confirm}`, `POST /api/auth/password-reset {ticket, password, confirm}`; supervisor: `GET/POST /api/asha-emails`, `DELETE /api/asha-emails/{id}` (only addresses without an account).
+* **Sign in with Google (ASHAs only):** `GET /api/auth/providers` → `{google}`; `GET /api/auth/google/start` → Google (OpenID Connect code flow with PKCE, state and nonce in a signed HttpOnly cookie; scopes `openid email profile`); `GET /api/auth/google/callback` → back to `/#google_code=…`; `POST /api/auth/google/exchange {code}` → `{token, user}` (code: single use, 60 s). Only supervisor-registered addresses with a Google-verified email; the first sign-in creates the ASHA account from the supervisor's entry and binds it to that Google account; supervisors never. Settings: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` ([DEPLOY.md](DEPLOY.md)). The browser extension signs in through the website: the site hands its login to the extension (`externally_connectable`, `frontend/src/lib/extension.ts`).
 
 ## In the field
 

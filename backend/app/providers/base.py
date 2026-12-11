@@ -56,6 +56,11 @@ class LLMProvider(ABC):
         """Return copied answer spans for the supplied fields when supported."""
         return None
 
+    async def extract_webform(self, fields: list[dict[str, Any]], text: str, lang: str) -> list[dict[str, Any]] | None:
+        """Browser-extension forms: [{"field_id", "value", "evidence"}] for the fields answered, or None when this
+        provider cannot do it (then only the rules fill the page). The caller verifies every item."""
+        return None
+
 
 class TTSProvider(ABC):
     name = "base"

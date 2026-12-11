@@ -49,7 +49,16 @@ Every setting below has a default that reproduces `docker compose`, so the same 
    GROQ_API_KEY=<from your .env>
    SMTP_USER=<from your .env>
    SMTP_PASSWORD=<from your .env>
+   GOOGLE_CLIENT_ID=<from your .env>
+   GOOGLE_CLIENT_SECRET=<from your .env>
+   GOOGLE_REDIRECT_URI=https://<frontend domain>/api/auth/google/callback
    ```
+
+   **Sign in with Google (optional, ASHAs only).** Google Cloud Console → Credentials → OAuth client ID →
+   *Web application*. Authorised JavaScript origin: `https://<frontend domain>`; authorised redirect URI: the
+   `GOOGLE_REDIRECT_URI` above (the frontend domain: its nginx passes `/api` to the backend privately). While the
+   consent screen is in *Testing*, add each ASHA's Gmail as a test user. Only addresses a supervisor added under
+   ASHA emails can sign in; supervisors always use their password. Without these variables the button is hidden.
 
    Copy any other lines you use from your `.env` too (Sarvam model / voice settings, `EMAIL_PROVIDER`, ...).
    `SECRET_KEY` signs every login token: make a new one, never reuse the development value:

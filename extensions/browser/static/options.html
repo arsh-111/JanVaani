@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JanVaani Voice Fill: sign in</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <header><img src="icons/icon.png" alt="" width="40" height="40"><h1>JanVaani Voice Fill</h1></header>
+    <p class="lead">Open any form, click the JanVaani icon in the toolbar, tap the mic and speak your answers in Marathi,
+      Hindi or English, in any order. JanVaani fills the form; it never submits it.</p>
+    <section id="out">
+      <p>Sign in on the JanVaani website (with Google or your login ID). The extension is signed in at the same time.</p>
+      <button id="signin" type="button">Sign in to JanVaani</button>
+    </section>
+    <section id="signed" hidden>
+      <p>Signed in as <strong id="who"></strong>.</p>
+      <button id="logout" type="button" class="secondary">Sign out of the extension</button>
+    </section>
+    <label class="lang">Language you will speak
+      <select id="lang">
+        <option value="auto">Auto-detect</option>
+        <option value="mr">मराठी</option>
+        <option value="hi">हिन्दी</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+    <p id="status" role="status" aria-live="polite"></p>
+    <details id="dev">
+      <summary>Change server</summary>
+      <form id="login">
+        <label>JanVaani server <input id="server" type="url" required></label>
+        <label>Login ID <input id="username" autocomplete="username"></label>
+        <label>Password <input id="password" type="password" autocomplete="current-password"></label>
+        <button type="submit">Save server and sign in</button>
+        <p class="fine">Leave login ID and password empty to only change the server, then sign in on its website.</p>
+      </form>
+    </details>
+    <p class="fine">Passwords, OTPs, card details and CAPTCHAs are never read or filled. Answers you already typed are kept.
+      Sign-in lasts until you close the browser or sign out on the website.</p>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>
