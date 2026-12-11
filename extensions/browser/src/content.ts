@@ -4,7 +4,7 @@
 // Live speech: each pause-cut piece of audio goes to JanVaani's server (Sarvam); if the server has no speech provider,
 // the browser's own recognition is used instead.
 import { discover, schema, signature, type Target } from "./discover";
-import { add, apply, EMPTY, stateOf, summary, wordLimit, type Action, type Change, type Outcome } from "./fill";
+import { add, apply, EMPTY, isAutocomplete, pickSuggestion, stateOf, summary, wordLimit, type Action, type Change, type Outcome } from "./fill";
 import { Recorder } from "./recorder";
 import { Widget } from "./widget";
 
@@ -35,6 +35,12 @@ const MESSAGES: Record<string, string> = {
 };
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+/** A box the person can put the cursor in and dictate into. */
+const isBox = (el: Element | null): el is HTMLElement => el instanceof HTMLTextAreaElement ||
+  el?.getAttribute("role") === "textbox" || (el instanceof HTMLInputElement && ["text", "search", ""].includes(el.type));
+/** Dictation goes into multi-line boxes and question-like one-line boxes ("Will you require sponsorship...?"), never
+ *  into a short field like "Full name", where a whole answer such as "my name is X, my email is Y" is meant to be split. */
+const dictatable = (t: Target) => t.kind === "textarea" || (t.kind === "text" && (t.label.includes("?") || words(t.label) >= 8));
 const clip = (text: string) => (text.length > 90 ? `…${text.slice(-90)}` : text);
 
 /** A short glow on a control JanVaani just changed, so the person sees where their words went. */
@@ -79,10 +85,12 @@ class App {
     const left = () => { this.abandon(); this.history = []; };
     window.addEventListener("popstate", left);
     window.addEventListener("hashchange", left);
+    // the box may already have the cursor when the toolbar icon is clicked (before this script was on the page)
+    if (isBox(document.activeElement)) this.lastBox = document.activeElement;
     document.addEventListener("focusin", (e) => {
       const el = e.target as HTMLElement;
       if (el === this.widget.host) return; // tapping the mic keeps the box the person was writing in
-      this.lastBox = el instanceof HTMLTextAreaElement || el.getAttribute?.("role") === "textbox" ? el : undefined;
+      this.lastBox = isBox(el) ? el : undefined;
     }, true);
   }
 
@@ -112,7 +120,7 @@ class App {
     const session: Session = { url: location.href, sig: signature(targets), targets,
       expected: new Map(targets.map((t) => [t.el, stateOf(t)])), chain: Promise.resolve(), phrases: 0, held: [],
       segments: 0, previous: "", totals: EMPTY,
-      box: targets.find((t) => t.kind === "textarea" && t.el === this.lastBox) };
+      box: targets.find((t) => t.el === this.lastBox && dictatable(t)) };
     this.session = session;
     const { lang = "auto" } = await chrome.storage.local.get("lang");
     const rec = (this.recorder = new Recorder());
@@ -181,10 +189,20 @@ class App {
     }
     const done = apply(targets.filter((t) => t.el.isConnected), out.data.results, this.history, s.expected);
     if (done.changes.length) this.history.push(done.changes);
+    await this.settle(s, done);
     s.totals = add(s.totals, done);
     done.changes.forEach((c) => flash(c.target.el));
     const said = summary(done);
     if (said && this.widget.state === "recording") this.widget.say(`${said} Keep talking, or tap to stop.`, 0);
+  }
+
+  /** Autocomplete boxes keep only a value picked from their list: pick the suggestion that holds what was said. */
+  private async settle(s: Session, done: Outcome) {
+    for (const c of done.changes) {
+      if (!isAutocomplete(c.target.el) || !(await pickSuggestion(c.target, c.after))) continue;
+      c.after = stateOf(c.target); // "Pune" -> "Pune, Maharashtra, India": the page's own wording, kept for undo
+      s.expected.set(c.target.el, c.after);
+    }
   }
 
   /** Dictation: the words go straight into the selected box, added after what is there; no form matching. */
@@ -234,6 +252,7 @@ class App {
     }
     const done = apply(s.targets, out.data.results, this.history, s.expected);
     if (done.changes.length) this.history.push(done.changes);
+    await this.settle(s, done);
     done.changes.forEach((c) => flash(c.target.el));
     this.report(run, done);
   }

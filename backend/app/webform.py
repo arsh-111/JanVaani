@@ -259,7 +259,9 @@ def _after_label(clause: str, words: set[str]) -> str:
     raw = clause.split()
     last = max((i for i, w in enumerate(raw) if normalize(w) in words), default=-1)
     rest = raw[last + 1:]
-    while rest and normalize(rest[0]) in {"is", "are", "was", "as", "=", "-", ":", "to", "with", "into", "आहे", "है"}:
+    # "my phone number is X" on a box labelled "Phone": the label's own trailing noun is not part of the answer
+    while rest and normalize(rest[0]) in {"is", "are", "was", "as", "=", "-", ":", "to", "with", "into", "आहे", "है",
+                                          "number", "no", "num", "id", "name", "address", "url", "link", "handle"}:
         rest = rest[1:]
     return " ".join(rest).strip(" ,.:;-")
 
@@ -284,6 +286,8 @@ def _rule_value(f: WebField, clause: str, labelled: bool) -> Any:
     if f.type == "text" and "name" in _words(f.label) and set(_words(f.label)) <= PERSON_NAME:
         rule = extraction._name({}, clause)
         return rule.value if rule.status == "ok" and rule.meta.get("name_check") == "ok" else None
+    if f.type == "text" and {"phone", "mobile", "contact", "whatsapp"} & set(_words(f.label)):
+        return _spoken_phone(clause)
     if f.type in ("text", "url") and "?" not in f.label:  # narrative / question-shaped answers need the AI step
         return _after_label(clause, _label_words(f)) or None
     return None
