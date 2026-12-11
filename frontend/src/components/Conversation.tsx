@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Icon } from "./icons";
 import { badgeFor, type Message, type Texts } from "../lib/sessionMachine";
 import { t, type Lang } from "../lib/i18n";
 
@@ -59,7 +60,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
                 <button type="button" title={t(lang, "tapToFix")} data-testid="speaker-toggle"
                   onClick={() => onRelabel!(m.tid!, m.speaker === "asha" ? "family" : "asha")}
                   className={`-my-1 -ml-2 min-h-8 rounded-full px-2 underline decoration-dotted underline-offset-2 hover:bg-bg ${m.speaker === "asha" ? "text-primary-dark" : "text-ink"}`}>
-                  {label(m.speaker)} ⇄
+                  {label(m.speaker)}<Icon name="swap" className="ml-1 inline h-3.5 w-3.5 align-[-2px]" />
                 </button>
               ) : <span>{label(m.speaker)}</span>}
               {m.speaker !== "JanVaani" && <LangTag tag={m.langTag} mixed={m.mixed} />}
@@ -67,7 +68,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
               {m.speaker !== "JanVaani" || m.badge ? <ConfidenceBadge value={m.confidence} lang={lang} /> : null}
             </div>
             <div className="text-ink">{main}</div>
-            {translation && <div className="mt-0.5 text-[13px] text-muted" data-testid="translation">↳ {translation}</div>}
+            {translation && <div className="mt-0.5 flex inline-flex items-start gap-1 text-[13px] text-muted" data-testid="translation"><Icon name="translation" className="mt-[3px] h-3.5 w-3.5 shrink-0" /><span>{translation}</span></div>}
             {m.speaker === "asha" && m.askedField && (
               <div className="jw-tag mt-1.5 bg-line text-ink" data-testid="asked-chip">{fl(m.askedField)}</div>
             )}
@@ -75,7 +76,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {mappedFields.map((fid) => (
                   <span key={fid} className="jw-tag bg-ok text-ok-ink" data-testid="mapped-chip">
-                    → {fl(fid)}{m.volunteered || (m.burst && fid !== m.mappedTo) ? ` · ${t(lang, "volunteered")}` : ""}
+                    <Icon name="chevronRight" className="-ml-1 h-3.5 w-3.5" />{fl(fid)}{m.volunteered || (m.burst && fid !== m.mappedTo) ? ` · ${t(lang, "volunteered")}` : ""}
                   </span>
                 ))}
               </div>

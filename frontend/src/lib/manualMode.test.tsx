@@ -68,7 +68,7 @@ describe("Conversation in listen mode", () => {
     render(<Conversation messages={s.messages} partial={null} lang="en" fieldLabels={{ age: { en: "Age" } }}
       onRelabel={(tid, sp) => flips.push([tid, sp])} />);
     expect(screen.getByTestId("asked-chip")).toHaveTextContent("Age");
-    expect(screen.getByTestId("mapped-chip")).toHaveTextContent("→ Age");
+    expect(screen.getByTestId("mapped-chip")).toHaveTextContent("Age");
     expect(screen.getByTestId("unmapped-chip")).toBeInTheDocument();
     expect(screen.getByTestId("filler")).toHaveTextContent("ठीक आहे");
     fireEvent.click(screen.getAllByTestId("speaker-toggle")[1]); // the family answer "बावन्न"
@@ -93,7 +93,7 @@ describe("Conversation in listen mode", () => {
     expect(waiting.pdfVersion).toBe(1);
     render(<Conversation messages={waiting.messages} partial={null} lang="en" fieldLabels={{ sex: { en: "Sex" } }} />);
     expect(screen.getAllByTestId("mapped-chip")).toHaveLength(1);
-    expect(screen.getByTestId("mapped-chip")).toHaveTextContent("→ Sex");
+    expect(screen.getByTestId("mapped-chip")).toHaveTextContent("Sex");
   });
 
   it("shows only accepted burst fields in one family bubble and localizes them as the screen language changes", () => {
@@ -113,7 +113,7 @@ describe("Conversation in listen mode", () => {
     const family = screen.getByTestId("msg-family");
     const chips = () => within(family).getAllByTestId("mapped-chip").map((chip) => chip.textContent);
     expect(family).toHaveTextContent("Age 140, female, waist 88 cm");
-    expect(chips()).toEqual(["→ Sex · volunteered", "→ Waist · volunteered"]);
+    expect(chips()).toEqual(["Sex · volunteered", "Waist · volunteered"]);
     expect(screen.getAllByTestId("msg-JanVaani").map((m) => m.textContent)).toEqual([
       "JanVaani✓ Female", "JanVaani✓ 88 cm",
     ]);
@@ -121,10 +121,10 @@ describe("Conversation in listen mode", () => {
     expect(onRelabel).toHaveBeenCalledExactlyOnceWith(8, "asha");
 
     rerender(<Conversation messages={messages} partial={null} lang="mr" fieldLabels={fieldLabels} onRelabel={onRelabel} />);
-    expect(chips()[0]).toContain("→ लिंग");
-    expect(chips()[1]).toContain("→ कंबर");
+    expect(chips()[0]).toContain("लिंग");
+    expect(chips()[1]).toContain("कंबर");
     rerender(<Conversation messages={messages} partial={null} lang="hi" fieldLabels={fieldLabels} onRelabel={onRelabel} />);
-    expect(chips()[1]).toContain("→ कमर");
+    expect(chips()[1]).toContain("कमर");
   });
 
   it("renders no success chip when a burst attempted a pointer and accepted nothing", () => {

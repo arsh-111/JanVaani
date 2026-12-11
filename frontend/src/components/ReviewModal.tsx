@@ -123,7 +123,7 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
             <>
               {onResume && (
                 <button disabled={busy || editing} onClick={onResume} data-testid="review-resume" className="jw-btn jw-outline min-h-12">
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                  <Icon name="play" className="h-4 w-4" />
                   {t(lang, "resume")}
                 </button>
               )}

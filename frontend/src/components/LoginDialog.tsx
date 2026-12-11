@@ -3,7 +3,7 @@ import { api, auth, type User } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
 import { authError } from "../lib/password";
 import { AuthFlow } from "./AuthFlow";
-import { GoogleLogo } from "./icons";
+import { GoogleLogo, Icon } from "./icons";
 import { Panel } from "./Panel";
 
 export type LoginMode = "login" | "signup" | "reset";
@@ -43,7 +43,7 @@ export function LoginDialog({ lang, onDone, onClose, initialMode = "login", init
       ) : (
         <form className="flex flex-col gap-3 overflow-y-auto p-6" onSubmit={(e) => { e.preventDefault(); void login(username, password); }}>
           <h2 className="jw-serif text-2xl font-medium">{t(lang, "login")}</h2>
-          {notice ? <p className="rounded-xl bg-ok px-3 py-2 text-sm text-ok-ink" role="status" data-testid="auth-notice">✓ {notice}</p>
+          {notice ? <p className="rounded-xl bg-ok px-3 py-2 text-sm text-ok-ink" role="status" data-testid="auth-notice"><Icon name="check" className="mr-1 inline h-4 w-4 align-[-3px]" />{notice}</p>
             : <p className="text-sm text-muted">{t(lang, "loginNeeded")}</p>}
           <input className="jw-input" data-autofocus placeholder={t(lang, "loginId")} aria-label={t(lang, "loginId")} value={username}
             onChange={(e) => setU(e.target.value)} autoComplete="username" autoCapitalize="none" data-testid="login-id" />

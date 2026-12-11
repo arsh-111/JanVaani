@@ -463,7 +463,7 @@ export default function App() {
               {forms && forms.length > 0 && <FormPicker forms={forms} formId={formId} onChange={setFormId} lang={lang} />}
               <RoundButton onClick={start} testId="start" label={t(lang, "start")} icon="mic" />
               <button type="button" onClick={() => setShowSettings(true)} data-testid="settings-summary"
-                className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm text-muted hover:border-primary-soft hover:text-ink">{summary} ▾</button>
+                className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm text-muted hover:border-primary-soft hover:text-ink"><span className="inline-flex items-center gap-1">{summary}<Icon name="chevronDown" className="h-4 w-4" /></span></button>
             </section>
           )}
 
@@ -481,7 +481,7 @@ export default function App() {
           )}
 
           {s.question && interviewing && (
-            <div className="jw-card jw-fade p-5 sm:p-6" data-testid="current-question">
+            <div className="jw-card jw-fade border-primary-soft p-5 shadow-sm sm:p-6" data-testid="current-question">
               <div className="jw-label text-center" data-testid="question-source">
                 {s.question.source === "JanVaani" ? t(lang, "JanVaaniAsks") : s.question.source === "asha" ? t(lang, "ashaAsked") : t(lang, "currentQuestion")}
                 {" · "}{s.question.labels?.[lang] ?? s.question.label} · {sectionTitles[s.question.section]?.[lang] ?? s.question.section}
@@ -491,12 +491,12 @@ export default function App() {
               </div>
               <div className="jw-serif mt-3 text-center text-[clamp(20px,2.6vw,26px)] font-medium leading-snug" lang={activeLang} data-testid="question-text">{s.question.texts?.[activeLang] ?? s.question.text}</div>
               {activeLang !== lang && s.question.texts?.[lang] && (
-                <div className="mt-1 text-center text-sm text-muted" data-testid="question-translation">↳ {s.question.texts[lang]}</div>
+                <div className="mt-1 flex justify-center text-sm text-muted" data-testid="question-translation"><span className="inline-flex items-start gap-1"><Icon name="translation" className="mt-[3px] h-3.5 w-3.5 shrink-0" />{s.question.texts[lang]}</span></div>
               )}
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 {s.mode === "auto" && <button onClick={() => void say(s.question!.texts?.[activeLang] ?? s.question!.text, activeLang)} aria-label="speak" className="jw-btn jw-ghost min-h-11 text-sm text-primary-dark"><Icon name="speaker" /></button>}
-                <button onClick={() => setTyping((v) => !v)} aria-expanded={typing} className="jw-btn jw-ghost min-h-11 text-sm">⌨ {t(lang, "typeInstead")}</button>
-                <button onClick={() => skip(s.question!.field_id)} className="jw-btn jw-ghost min-h-11 text-sm">{t(lang, "skip")} ›</button>
+                <button onClick={() => setTyping((v) => !v)} aria-expanded={typing} className="jw-btn jw-ghost min-h-11 text-sm"><Icon name="keyboard" />{t(lang, "typeInstead")}</button>
+                <button onClick={() => skip(s.question!.field_id)} className="jw-btn jw-ghost min-h-11 text-sm">{t(lang, "skip")}<Icon name="chevronRight" className="h-4 w-4" /></button>
               </div>
               {s.hint && s.hint.field_id === s.question.field_id && (
                 <div className="mt-4 rounded-2xl bg-rv p-4 text-rv-ink" data-testid="hint" role="status">
@@ -560,7 +560,7 @@ export default function App() {
                 <div className="mt-3">
                   <div className="jw-label">{t(lang, "suggestedNext")} · {s.awaiting.suggested.labels[lang]}</div>
                   <div className="jw-serif mt-1 text-lg leading-snug" lang={activeLang} data-testid="suggested-text">{s.awaiting.suggested.texts?.[activeLang]}</div>
-                  {activeLang !== lang && <div className="text-sm text-muted">↳ {s.awaiting.suggested.texts?.[lang]}</div>}
+                  {activeLang !== lang && <div className="inline-flex items-start gap-1 text-sm text-muted"><Icon name="translation" className="mt-[3px] h-3.5 w-3.5 shrink-0" />{s.awaiting.suggested.texts?.[lang]}</div>}
                 </div>
               )}
               {s.awaiting && (
@@ -588,7 +588,7 @@ export default function App() {
               <div className="flex flex-wrap justify-center gap-3">
                 {canResume && (
                   <button onClick={resume} data-testid="resume-interview" className="jw-btn jw-outline min-h-14 rounded-2xl px-8 text-[17px]">
-                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                    <Icon name="play" />
                     {t(lang, "resume")}
                   </button>
                 )}
@@ -636,7 +636,7 @@ export default function App() {
       {panel === "form" && (
         <Panel label={t(lang, "formPreview")} onClose={() => setPanel(null)} variant="drawer" width="sm:max-w-[min(880px,94vw)]" testId="form-panel">
           <PanelHeader title={t(lang, "formPreview")} onClose={() => setPanel(null)} closeLabel={t(lang, "close")}
-            extra={pdfSrc && <a href={pdfSrc} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-primary-dark underline-offset-4 hover:underline">{t(lang, "open")} ↗</a>} />
+            extra={pdfSrc && <a href={pdfSrc} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-primary-dark underline-offset-4 hover:underline">{t(lang, "open")}<Icon name="external" className="h-4 w-4" /></a>} />
           <div className="flex min-h-0 flex-1 flex-col p-3">
             {pdfSrc && !inlinePdf && s.recordId ? <FormPages recordId={s.recordId} version={s.pdfVersion} lang={lang} />
               : pdfSrc ? <iframe title={`${formTitle.en ?? "Form"} PDF preview`} src={pdfSrc} className="h-[70vh] w-full flex-1 rounded-xl border-[1.5px] border-line bg-white sm:h-auto" />
@@ -683,16 +683,12 @@ function RoundButton({ onClick, label, icon, testId, live = false, title, disabl
   return (
     <button type="button" onClick={onClick} data-testid={testId} title={title} aria-label={title ? `${label}: ${title}` : label} disabled={disabled}
       className={`jw-ring flex h-[124px] w-[124px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-full bg-primary px-2 font-semibold text-on-primary transition hover:bg-primary-dark active:scale-95 disabled:opacity-70 ${live ? "jw-live" : ""}`}>
-      {icon === "mic" ? (
-        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-      ) : (
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
-      )}
+      <Icon name={icon} className={icon === "mic" ? "h-[30px] w-[30px]" : "h-[26px] w-[26px]"} />
       <span className="max-w-full text-sm leading-tight">{label}</span>
     </button>
   );
 }
 
 function Tick({ paused = false }: { paused?: boolean }) {
-  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-4xl text-on-primary" aria-hidden="true">{paused ? "❚❚" : "✓"}</div>;
+  return <div className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-on-primary" aria-hidden="true"><Icon name={paused ? "pause" : "check"} className="h-10 w-10" /></div>;
 }
