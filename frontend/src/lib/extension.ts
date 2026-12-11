@@ -1,7 +1,7 @@
 // Hands the website's login to the JanVaani browser extension, so signing in here (Google or password) signs the
 // extension in too, and logging out logs it out. `chrome.runtime` only exists on this page when an installed
 // extension lists this site in its externally_connectable; otherwise this does nothing.
-const EXTENSION_ID = (import.meta.env.VITE_EXTENSION_ID as string | undefined) || "admccjkmockfdflocgggjfgdacdodkdf";
+const EXTENSION_ID = (import.meta.env.VITE_EXTENSION_ID as string | undefined) || "apkmpfpmjmajiafdaidbjiloddjmbmhg";
 
 type Runtime = { sendMessage: (id: string, msg: unknown, cb: () => void) => void; lastError?: unknown };
 
