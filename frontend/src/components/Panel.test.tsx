@@ -53,7 +53,7 @@ describe("Settings", () => {
     fireEvent.click(screen.getByTestId("install-extension-toggle"));
     expect(screen.getByTestId("install-extension-download")).toHaveAttribute("href", "/janvaani-extension.zip");
     expect(screen.getByText(/chrome:\/\/extensions/)).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`Server: ${window.location.origin}`))).toBeInTheDocument();
+    expect(screen.getByText(/while you are signed in here, the extension is signed in too/)).toBeInTheDocument();
   });
 });
 

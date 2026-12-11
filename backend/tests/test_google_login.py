@@ -1,5 +1,5 @@
 """Sign in with Google: only supervisor-registered ASHA addresses, never supervisors, state / nonce / PKCE checked,
-the JanVaani token only through a single-use code, extension returns only to allowed extension IDs.
+the JanVaani token only through a single-use code.
 Google itself is mocked (its token endpoint)."""
 import base64
 import hashlib
@@ -16,14 +16,10 @@ from app.db import AuditLog, User, get_db
 from .test_accounts import _register, _sup, fresh  # noqa: F401  (fixture re-use)
 from .test_integration import client, login  # noqa: F401
 
-EXT = "admccjkmockfdflocgggjfgdacdodkdf"
-
-
 @pytest.fixture(autouse=True)
 def google(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-secret")
-    monkeypatch.delenv("GOOGLE_EXTENSION_IDS", raising=False)
     google_auth._codes.clear()
     seen = {}
 
@@ -39,14 +35,14 @@ def google(monkeypatch):
     return seen
 
 
-def _start(client, ext=None):  # noqa: F811
-    r = client.get("/api/auth/google/start" + (f"?ext={ext}" if ext else ""), follow_redirects=False)
+def _start(client):  # noqa: F811
+    r = client.get("/api/auth/google/start", follow_redirects=False)
     return r, parse_qs(urlparse(r.headers["location"]).query)
 
 
-def _sign_in(client, google, ext=None, **who):  # noqa: F811
+def _sign_in(client, google, **who):  # noqa: F811
     """Full round trip -> the fragment Google's callback sends back, as a dict."""
-    r, q = _start(client, ext)
+    r, q = _start(client)
     assert r.status_code == 302, r.text
     google.update({"_nonce": q["nonce"][0], **{f"_{k}": v for k, v in who.items()}})
     back = client.get(f"/api/auth/google/callback?code=abc&state={q['state'][0]}", follow_redirects=False)
@@ -151,17 +147,6 @@ def test_expired_code_is_refused(client, google, monkeypatch):  # noqa: F811
     real = time.time
     monkeypatch.setattr(google_auth.time, "time", lambda: real() + 61)
     assert client.post("/api/auth/google/exchange", json={"code": frag["google_code"]}).status_code == 401
-
-
-def test_extension_returns_only_to_allowed_ids(client, google, monkeypatch):  # noqa: F811
-    _register(client)
-    loc, frag = _sign_in(client, google, ext=EXT)
-    assert loc.startswith(f"https://{EXT}.chromiumapp.org/#google_code=")
-    r = client.get("/api/auth/google/start?ext=" + "b" * 32, follow_redirects=False)
-    assert r.headers["location"] == "/#google_error=google_bad_client"  # an unknown extension gets nothing
-    monkeypatch.setenv("GOOGLE_EXTENSION_IDS", "c" * 32)
-    r = client.get(f"/api/auth/google/start?ext={EXT}", follow_redirects=False)
-    assert r.headers["location"] == "/#google_error=google_bad_client"
 
 
 def test_disabled_without_keys(client, monkeypatch):  # noqa: F811

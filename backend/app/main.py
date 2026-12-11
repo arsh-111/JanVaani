@@ -691,24 +691,20 @@ def auth_providers() -> dict[str, Any]:
     return {"google": google_auth.enabled()}
 
 
-def _google_back(ret: str, **fragment: str) -> RedirectResponse:
-    """Back to the app ("/") or the extension, with the outcome in the #fragment (never sent to any server)."""
-    r = RedirectResponse((ret or "/") + "#" + urlencode({f"google_{k}": v for k, v in fragment.items()}), status_code=302)
+def _google_back(**fragment: str) -> RedirectResponse:
+    """Back to the app, with the outcome in the #fragment (never sent to any server)."""
+    r = RedirectResponse("/#" + urlencode({f"google_{k}": v for k, v in fragment.items()}), status_code=302)
     r.delete_cookie(google_auth.COOKIE, path=google_auth.COOKIE_PATH)
     r.headers["Cache-Control"] = "no-store"
     return r
 
 
 @app.get("/api/auth/google/start")
-def google_start(ext: str | None = Query(default=None, max_length=32)) -> Response:
+def google_start() -> Response:
     try:
-        url, flow = google_auth.start(ext)
+        url, flow = google_auth.start()
     except google_auth.GoogleError as e:
-        try:
-            ret = google_auth.return_to(ext)
-        except google_auth.GoogleError:
-            ret = ""  # an unknown extension never gets anything back
-        return _google_back(ret, error=e.code)
+        return _google_back(error=e.code)
     r = RedirectResponse(url, status_code=302)
     r.set_cookie(google_auth.COOKIE, flow, max_age=google_auth.FLOW_TTL_S, path=google_auth.COOKIE_PATH, httponly=True,
                  secure=google_auth.redirect_uri().startswith("https://"), samesite="lax")
@@ -722,12 +718,11 @@ def google_callback(request: Request, code: str | None = Query(default=None, max
                     error: str | None = Query(default=None, max_length=256)) -> Response:
     flow = google_auth.flow_from_cookie(request.cookies.get(google_auth.COOKIE))
     if not flow:
-        return _google_back("", error="google_expired")
-    ret = flow["ret"]
+        return _google_back(error="google_expired")
     if error:
-        return _google_back(ret, error="google_cancelled")
+        return _google_back(error="google_cancelled")
     if not code or not state or not hmac.compare_digest(state, flow["state"]):
-        return _google_back(ret, error="google_expired")
+        return _google_back(error="google_expired")
     try:
         who = google_auth.identity(code, flow)
         with get_db() as db:
@@ -738,9 +733,9 @@ def google_callback(request: Request, code: str | None = Query(default=None, max
                 raise
             if created:
                 audit(db, "google_signup", user.id)
-            return _google_back(ret, code=google_auth.issue_code(user.id))
+            return _google_back(code=google_auth.issue_code(user.id))
     except google_auth.GoogleError as e:
-        return _google_back(ret, error=e.code)
+        return _google_back(error=e.code)
 
 
 class GoogleCodeIn(BaseModel):

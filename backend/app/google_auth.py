@@ -3,7 +3,7 @@
 The browser only ever talks to our own domain and to Google's sign-in page: no Google script in the app, and the
 client secret stays on this server. Only addresses a supervisor registered (asha_emails) may sign in; supervisors
 never sign in with Google. The JanVaani token is never put in a URL: the callback hands back a one-time code
-(60 s, single use) that the app or the extension swaps for the token with a POST.
+(60 s, single use) that the app swaps for the token with a POST. (The browser extension signs in through the app.)
 """
 from __future__ import annotations
 
@@ -32,13 +32,10 @@ FLOW_TTL_S = 600
 CODE_TTL_S = 60
 COOKIE = "jv_google"
 COOKIE_PATH = "/api/auth/google"
-# The extension's fixed ID (from the public "key" in extensions/browser/static/manifest.json).
-DEFAULT_EXTENSION_IDS = "admccjkmockfdflocgggjfgdacdodkdf"
-EXT_ID = re.compile(r"[a-p]{32}")
 
 
 class GoogleError(Exception):
-    """`code` goes back to the app / extension, which shows it in the person's language."""
+    """`code` goes back to the app, which shows it in the person's language."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -59,20 +56,6 @@ def enabled() -> bool:
 
 def redirect_uri() -> str:
     return os.environ.get("GOOGLE_REDIRECT_URI", "").strip() or "http://localhost:8080/api/auth/google/callback"
-
-
-def extension_ids() -> set[str]:
-    raw = os.environ.get("GOOGLE_EXTENSION_IDS", DEFAULT_EXTENSION_IDS)
-    return {x.strip() for x in raw.split(",") if EXT_ID.fullmatch(x.strip())}
-
-
-def return_to(ext: str | None) -> str:
-    """Where the callback sends the person: the app ("") or an allowed extension's chromiumapp.org page."""
-    if not ext:
-        return ""
-    if ext not in extension_ids():
-        raise GoogleError("google_bad_client")
-    return f"https://{ext}.chromiumapp.org/"
 
 
 # ------------------------------------------------------------------ signed flow cookie (state, nonce, PKCE verifier)
@@ -100,12 +83,12 @@ def _open(value: str) -> dict[str, Any] | None:
         return None
 
 
-def start(ext: str | None) -> tuple[str, str]:
+def start() -> tuple[str, str]:
     """-> (Google sign-in URL, flow cookie value)."""
     if not enabled():
         raise GoogleError("google_disabled")
     flow = {"state": secrets.token_urlsafe(24), "nonce": secrets.token_urlsafe(24), "verifier": secrets.token_urlsafe(48),
-            "ret": return_to(ext), "exp": int(time.time()) + FLOW_TTL_S}
+            "exp": int(time.time()) + FLOW_TTL_S}
     challenge = _b64(hashlib.sha256(flow["verifier"].encode()).digest())
     url = AUTH_URL + "?" + urlencode({
         "client_id": client_id(), "redirect_uri": redirect_uri(), "response_type": "code", "scope": "openid email profile",
@@ -190,7 +173,7 @@ def user_for(db: Any, who: dict[str, Any]) -> tuple[User, bool]:
     return user, True
 
 
-# ------------------------------------------------------------------ one-time codes (callback -> app / extension)
+# ------------------------------------------------------------------ one-time codes (callback -> app)
 # shortcut: kept in this process's memory (single backend instance); move to the database for several instances
 _codes: dict[str, tuple[int, float]] = {}
 

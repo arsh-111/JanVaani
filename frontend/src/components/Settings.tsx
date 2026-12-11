@@ -65,7 +65,7 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
             <li>{t(lang, "installExtStep1")}</li>
             <li>{t(lang, "installExtStep2")}</li>
             <li>{t(lang, "installExtStep3")}</li>
-            <li>{t(lang, "installExtStep4", { server: window.location.origin })}</li>
+            <li>{t(lang, "installExtStep4")}</li>
           </ol>
         </Collapsible>
         <p className="text-center text-xs text-muted">{t(lang, "disclaimer")}</p>

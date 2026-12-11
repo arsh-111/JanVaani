@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { authError } from "./lib/password";
+import { extension } from "./lib/extension";
 import { api, ApiError, auth, googleReturn, pdfUrl, wsUrl, type User } from "./lib/api";
 import { LevelMonitor, startMic, type MicHandle } from "./lib/audio";
 import { SpeechGate, type GateOptions } from "./lib/vad";
@@ -264,6 +265,14 @@ export default function App() {
   };
 
   useEffect(() => () => { stopAudio(); ws.current?.close(); }, []);
+  useEffect(() => { // the browser extension signs in through this site: share an existing login, or ask for one
+    if (auth.token) extension.signIn(auth.token);
+    const q = new URLSearchParams(location.search);
+    if (q.get("extension") !== "signin") return;
+    q.delete("extension");
+    history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
+    if (!auth.token) { setLoginMode("login"); setShowLogin(true); }
+  }, []);
   useEffect(() => { // back from "Continue with Google": swap the one-time code for the usual login
     const g = googleReturn();
     if (!g) return;

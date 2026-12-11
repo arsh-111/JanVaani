@@ -1,3 +1,5 @@
+import { extension } from "./extension";
+
 export interface User { id: number; username: string; role: "asha" | "supervisor"; full_name: string; profile: Record<string, string> }
 
 const TOKEN_KEY = "JanVaani.token";
@@ -8,8 +10,8 @@ export const auth = {
   get user(): User | null {
     try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; }
   },
-  save(token: string, user: User) { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); },
-  clear() { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); },
+  save(token: string, user: User) { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); extension.signIn(token); },
+  clear() { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); extension.signOut(); },
 };
 
 export class ApiError extends Error {

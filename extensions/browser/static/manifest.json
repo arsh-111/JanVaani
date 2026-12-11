@@ -4,13 +4,46 @@
   "short_name": "JanVaani",
   "version": "0.1.0",
   "description": "Speak your answers in Marathi, Hindi or English; JanVaani fills the form on this page. It never submits.",
-  "icons": { "16": "icons/icon.png", "48": "icons/icon.png", "128": "icons/icon.png" },
-  "action": { "default_title": "JanVaani: fill this form by voice", "default_icon": { "16": "icons/icon.png", "32": "icons/icon.png" } },
-  "background": { "service_worker": "background.js" },
+  "icons": {
+    "16": "icons/icon.png",
+    "48": "icons/icon.png",
+    "128": "icons/icon.png"
+  },
+  "action": {
+    "default_title": "JanVaani: fill this form by voice",
+    "default_icon": {
+      "16": "icons/icon.png",
+      "32": "icons/icon.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
   "options_page": "options.html",
-  "permissions": ["activeTab", "scripting", "storage", "identity"],
-  "host_permissions": ["http://localhost:8080/*", "http://127.0.0.1:8080/*", "http://localhost:8000/*"],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://frontend-production-25a39ee5.up.railway.app/*",
+    "http://localhost:8080/*",
+    "http://127.0.0.1:8080/*",
+    "http://localhost:8000/*",
+    "http://localhost:5173/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "minimum_chrome_version": "116",
+  "externally_connectable": {
+    "matches": [
+      "https://frontend-production-25a39ee5.up.railway.app/*",
+      "http://localhost:8080/*",
+      "http://127.0.0.1:8080/*",
+      "http://localhost:5173/*"
+    ]
+  },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjEzkKPg/NBHzZJblON4Kga+7a/xh05Xu7zejCrI7F1EvcZXGiyK6UpkY4ykfDk8w6eEIenwZuqk/Awz1cCsJHGhFUZ1PnM8nRKsV9xxB21vnqXulrt+ImXIBw7OrhT5bSLROoOIuTX9aIzY+qtj27N8k/zEtHZ51m2zZpk8uCUYnw3JoaXS9uXCQE0XcLp4bC8TUVvvpYKIapUIl+lku/JzBwCmCDLKjNRa0W7OzhCLizYbwa0BsKp4wb01GVQN+E9JV85uVpn1wRAYg2P078+79+F1sm3TYU9jeeHnan5vyNx1bdiTnuyCt2k2t9ObyAUZG2x10YR62hEouNZTFTQIDAQAB"
 }

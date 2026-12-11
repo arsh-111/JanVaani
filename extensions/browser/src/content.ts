@@ -26,7 +26,7 @@ function base64(blob: Blob): Promise<string> {
 }
 
 const MESSAGES: Record<string, string> = {
-  login: "Please log in to JanVaani (the options page just opened).",
+  login: "Please sign in to JanVaani in the tab that just opened.",
   server: "Can't reach the JanVaani server.",
   mic: "Microphone is blocked for this site.",
 };
