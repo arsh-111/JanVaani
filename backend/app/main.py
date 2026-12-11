@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hmac
 import io
 import json
@@ -80,6 +81,12 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","
 async def unhandled(request: Request, exc: Exception):  # never crash the UI with a stack trace
     log.exception("unhandled error on %s", request.url.path)
     return JSONResponse(status_code=500, content={"detail": f"Internal error: {type(exc).__name__}"})
+
+
+def _audit(action: str, user_id: int | None, record_id: str | None = None, **detail: Any) -> None:
+    """One audit line in its own database session (for async routes: call it through run_in_threadpool)."""
+    with get_db() as db:
+        audit(db, action, user_id, record_id, **detail)
 
 
 # ------------------------------------------------------------------ meta
@@ -866,7 +873,7 @@ async def webform_transcribe(request: Request, lang: str = Query(default="auto",
     text = await transcribe_wav(settings.sarvam_api_key, wav, lang)
     if text is None:
         raise HTTPException(status_code=503, detail={"code": "stt_unavailable"})
-    _stt_charge(user.id, seconds)
+    await run_in_threadpool(_stt_charge, user.id, seconds)
     log.info("webform stt: %d bytes audio -> %d chars", len(wav), len(text))  # never the words themselves
     return {"transcript": text}
 
@@ -879,8 +886,8 @@ async def webform_extract(body: webform.WebFormIn, user: User = Depends(current_
         out = await asyncio.wait_for(webform.extract_form(body, providers.make_llm()), timeout=20)
     except asyncio.TimeoutError:
         out = await webform.extract_form(body, providers.mock.MockLLM())  # AI too slow: rules only
-    with get_db() as db:
-        audit(db, "webform_extract", user.id, fields=len(body.fields), filled=len(out["results"]), ai=out["ai"])
+    await run_in_threadpool(_audit, "webform_extract", user.id, fields=len(body.fields), filled=len(out["results"]),
+                            ai=out["ai"])
     return out
 
 
@@ -982,40 +989,65 @@ def record_view(rec: Record, lang: str | None = None) -> dict[str, Any]:
                             for t in transcripts][-200:]}
 
 
+RECORDS_PAGE = 100  # default page of the record lists (the most a client may ask for: RECORDS_PAGE_MAX)
+RECORDS_PAGE_MAX = 500
+
+
+def _view_filter(q: Any, view: str) -> Any:
+    """review: answers still need a look; all: everything except abandoned drafts; drafts: started and abandoned
+    more than a day ago (review.DRAFT_AFTER). Plain column filters on the stored summary (summary.py)."""
+    abandoned = (Record.status == "in_progress") & (Record.updated_at < datetime.now(timezone.utc) - review.DRAFT_AFTER)
+    if view == "drafts":
+        return q.where(abandoned)
+    q = q.where(~abandoned)
+    return q.where(Record.to_review > 0) if view == "review" else q
+
+
+def _owned(q: Any, user: User) -> Any:
+    return q if user.role == "supervisor" else q.where(Record.created_by == user.id)
+
+
 @app.get("/api/records")
-def list_records(flagged: bool = False, view: str | None = None,
+def list_records(flagged: bool = False, view: Literal["review", "all", "drafts"] | None = None,
+                 limit: int = Query(default=RECORDS_PAGE, ge=1, le=RECORDS_PAGE_MAX),
+                 before: datetime | None = None, before_id: str | None = None,
                  user: User = Depends(current_user)) -> list[dict[str, Any]]:
-    """view: "review" (answers still need a look; = flagged=true), "all" (no abandoned drafts) or "drafts"
-    (started and abandoned more than a day ago)."""
+    """Newest first, one page at a time: for the next page pass the last row's `created_at` as `before` and its `id`
+    as `before_id`. view: "review" (answers still need a look; = flagged=true), "all" (no abandoned drafts) or
+    "drafts" (started and abandoned more than a day ago)."""
     view = view or ("review" if flagged else "all")
+    q = _view_filter(_owned(select(Record), user), view)
+    if before is not None:
+        at = before if before.tzinfo else before.replace(tzinfo=timezone.utc)
+        q = q.where((Record.created_at < at) | ((Record.created_at == at) & (Record.id < (before_id or ""))))
+    q = q.order_by(Record.created_at.desc(), Record.id.desc()).limit(limit)
     with get_db() as db:
-        q = select(Record).order_by(Record.created_at.desc())
-        if user.role != "supervisor":
-            q = q.where(Record.created_by == user.id)
         recs = db.scalars(q).all()
-        users = {u.id: u.full_name for u in db.scalars(select(User)).all()}
-    out = []
-    dirs: dict[tuple[Any, Any], Any] = {}
+        names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_({r.created_by for r in recs}))).all())
+        forms = {}
+        for r in recs:  # one form file read per form version on the page, not per record
+            key = (r.form_id, r.form_version)
+            if key not in forms:
+                with form_scope(registry.record_dir(db, r)):
+                    meta = load_form()
+                forms[key] = (meta.get("form_id"), meta.get("short_title") or meta.get("title", {}))
+    now = datetime.now(timezone.utc)
+    return [{"id": r.id, "status": r.status, "flags": list(r.flags or []), "name": r.summary_name,
+             "form_id": forms[(r.form_id, r.form_version)][0], "form_title": forms[(r.form_id, r.form_version)][1],
+             "asha": names.get(r.created_by), "score": r.summary_score,
+             "created_at": _utc(r.created_at) if r.created_at else None, "locked": r.locked,
+             "to_review": 0 if (draft := review.is_draft(r.status, r.updated_at, now)) else (r.to_review or 0),
+             "draft": draft} for r in recs]
+
+
+@app.get("/api/records/counts")
+def record_counts(user: User = Depends(current_user)) -> dict[str, int]:
+    """How many records each list view holds (the badges), without loading them."""
+    from sqlalchemy import func
+
     with get_db() as db:
-        for r in recs:
-            if (r.form_id, r.form_version) not in dirs:
-                dirs[(r.form_id, r.form_version)] = registry.record_dir(db, r)
-    for r in recs:
-        use_form_dir(dirs[(r.form_id, r.form_version)])  # each record is read with its own form version
-        form_meta = load_form()
-        scored = form_meta.get("scoring", {}).get("enabled", False)
-        flags = list(r.flags or [])
-        draft = review.is_draft(r.status, r.updated_at)
-        to_review = len(review.open_items(r.answers or {}, r.field_meta or {})) if not draft else 0
-        if (view == "drafts") != draft or (view == "review" and not to_review):
-            continue
-        out.append({"id": r.id, "status": r.status, "flags": flags, "name": display_name(r.answers or {}),
-                    "form_id": form_meta.get("form_id"),
-                    "form_title": form_meta.get("short_title") or form_meta.get("title", {}),
-                    "asha": users.get(r.created_by), "score": scoring.compute(r.answers or {})["total"] if scored else None,
-                    "created_at": r.created_at.isoformat() if r.created_at else None, "locked": r.locked,
-                    "to_review": to_review, "draft": draft})
-    return out
+        return {v: db.scalar(_view_filter(_owned(select(func.count()).select_from(Record), user), v)) or 0
+                for v in ("review", "all", "drafts")}
 
 
 @app.get("/api/records/{record_id}")
@@ -1028,17 +1060,50 @@ class PatchIn(BaseModel):
     lang: str | None = None
 
 
+def _write_edit(record_id: str, answers: dict[str, Any], meta: dict[str, Any], changes: list[tuple[str, Any, Any]],
+                user_id: int, action: str, **detail: Any) -> bool:
+    """Store an edit made in the review screen: the record's answers, one correction row per changed value, and
+    the audit line. False when the record was submitted meanwhile."""
+    with get_db() as db:
+        rec = db.get(Record, record_id)
+        if rec is None or (rec.locked and action == "edit"):
+            return False
+        for fid, old, new in changes:
+            db.add(Correction(record_id=record_id, field_id=fid, old_value=old, new_value=new, user_id=user_id))
+        rec.answers, rec.field_meta = answers, meta
+        db.commit()
+        audit(db, action, user_id, record_id, **detail)
+        return True
+
+
+async def _edit_record(record_id: str, rec: Record, edit: Any, user_id: int, action: str,
+                       detail: Any = dict) -> bool:
+    """Apply `edit(answers, meta) -> changes` to a record and store it. With the interview open on a device, the
+    edit goes into that session first and its write joins the session's own ordered writes, so a write the session
+    queued earlier can never land after the edit and undo it. `detail()`: the audit detail, read after the edit."""
+    sess = SESSIONS.get(record_id)
+    if sess:
+        answers, meta = dict(sess.answers), copy.deepcopy(sess.meta)
+    else:
+        answers, meta = dict(rec.answers or {}), {k: dict(v) for k, v in (rec.field_meta or {}).items()}
+    changes = edit(answers, meta)
+    args = (record_id, copy.deepcopy(answers), copy.deepcopy(meta), changes, user_id, action)
+    if sess:
+        sess.answers, sess.meta = answers, meta
+        return await sess.writer.submit(_write_edit, *args, **detail())
+    return await run_in_threadpool(_write_edit, *args, **detail())
+
+
 @app.patch("/api/records/{record_id}")
 async def patch_record(record_id: str, body: PatchIn, user: User = Depends(require_role("asha"))) -> dict[str, Any]:
     rec = _load_record(record_id, user)
     if rec.locked:
         raise HTTPException(status_code=409, detail="Record is submitted and locked")
     form = load_form()["by_id"]
-    errors = []
-    with get_db() as db:
-        rec = db.get(Record, record_id)
-        answers = dict(rec.answers or {})
-        meta = {k: dict(v) for k, v in (rec.field_meta or {}).items()}
+    errors: list[dict[str, Any]] = []
+
+    def edit(answers: dict[str, Any], meta: dict[str, Any]) -> list[tuple[str, Any, Any]]:
+        changes = []
         for fid, value in body.answers.items():
             if fid not in form or form[fid]["type"] in COMPUTED:
                 continue
@@ -1047,18 +1112,16 @@ async def patch_record(record_id: str, body: PatchIn, user: User = Depends(requi
                 errors.extend(i.model_dump() for i in issues)
                 continue
             if answers.get(fid) != coerced:
-                db.add(Correction(record_id=rec.id, field_id=fid, old_value=answers.get(fid), new_value=coerced,
-                                  user_id=user.id))
+                changes.append((fid, answers.get(fid), coerced))
                 answers[fid] = coerced
                 meta.setdefault(fid, {})
                 meta[fid].update(status="edited", confidence=1.0, method="manual", value=coerced)
         apply_rules(answers, meta)  # derived scores + drop answers whose condition no longer holds
-        rec.answers, rec.field_meta = answers, meta
-        db.commit()
-        audit(db, "edit", user.id, rec.id, fields=list(body.answers.keys()), rejected=len(errors))
-    sess = SESSIONS.get(record_id)
-    if sess:
-        sess.answers, sess.meta = dict(answers), meta
+        return changes
+
+    if not await _edit_record(record_id, rec, edit, user.id, "edit",
+                              lambda: {"fields": list(body.answers.keys()), "rejected": len(errors)}):
+        raise HTTPException(status_code=409, detail="Record is submitted and locked")
     view = record_view(_load_record(record_id, user), body.lang)
     view["patch_errors"] = errors
     return view
@@ -1072,38 +1135,30 @@ class ReviewIn(BaseModel):
 
 
 @app.post("/api/records/{record_id}/review")
-def review_answer(record_id: str, body: ReviewIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+async def review_answer(record_id: str, body: ReviewIn, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
     """Supervisor confirms an answer as heard, or corrects it. Allowed on submitted records; audited."""
-    _load_record(record_id, user)  # the record's own form version
+    rec = _load_record(record_id, user)  # the record's own form version
     f = review.field(body.field_id)
     if not f or body.action not in ("confirm", "correct"):
         raise HTTPException(status_code=422, detail="Unknown question or action")
-    with get_db() as db:
-        rec = db.get(Record, record_id)
-        if not rec:
-            raise HTTPException(status_code=404, detail="Record not found")
-        answers = dict(rec.answers or {})
-        meta = {k: dict(v) for k, v in (rec.field_meta or {}).items()}
+
+    def edit(answers: dict[str, Any], meta: dict[str, Any]) -> list[tuple[str, Any, Any]]:
         if body.action == "confirm":
             if review._empty(answers.get(body.field_id)) and f.get("required"):
                 raise HTTPException(status_code=422, detail="Nothing to confirm: enter the answer instead")
             review.mark_reviewed(meta, body.field_id, user.id, "confirm", answers.get(body.field_id))
-        else:
-            coerced, issues = validate_field(body.field_id, body.value, dict(answers))
-            if issues:
-                raise HTTPException(status_code=422, detail={"issues": [i.model_dump() for i in issues]})
-            if answers.get(body.field_id) != coerced:
-                db.add(Correction(record_id=rec.id, field_id=body.field_id, old_value=answers.get(body.field_id),
-                                  new_value=coerced, user_id=user.id))
-            answers[body.field_id] = coerced
-            apply_rules(answers, meta)
-            review.mark_reviewed(meta, body.field_id, user.id, "correct", coerced)
-        rec.answers, rec.field_meta = answers, meta
-        db.commit()
-        audit(db, f"review_{body.action}", user.id, rec.id, field=body.field_id)
-    sess = SESSIONS.get(record_id)
-    if sess:
-        sess.answers, sess.meta = dict(answers), meta
+            return []
+        coerced, issues = validate_field(body.field_id, body.value, dict(answers))
+        if issues:
+            raise HTTPException(status_code=422, detail={"issues": [i.model_dump() for i in issues]})
+        changes = [(body.field_id, answers.get(body.field_id), coerced)] if answers.get(body.field_id) != coerced else []
+        answers[body.field_id] = coerced
+        apply_rules(answers, meta)
+        review.mark_reviewed(meta, body.field_id, user.id, "correct", coerced)
+        return changes
+
+    if not await _edit_record(record_id, rec, edit, user.id, f"review_{body.action}", lambda: {"field": body.field_id}):
+        raise HTTPException(status_code=404, detail="Record not found")
     return record_view(_load_record(record_id, user), body.lang)
 
 
@@ -1286,8 +1341,7 @@ async def upload_audio(record_id: str, request: Request, user: User = Depends(re
         (AUDIO_DIR / f"{record_id}-{time.time_ns()}.pcm").write_bytes(data)
 
     await run_in_threadpool(store)
-    with get_db() as db:
-        audit(db, "save", user.id, record_id, audio_bytes=len(data))
+    await run_in_threadpool(_audit, "save", user.id, record_id, audio_bytes=len(data))
     return {"stored": len(data)}
 
 
@@ -1442,7 +1496,7 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
             token = str(data.get("token") or "") if data.get("type") == "auth" else ""
         except Exception:  # noqa: BLE001  timeout, binary frame, bad JSON, disconnect
             token = ""
-    user = user_from_token(token)
+    user = await run_in_threadpool(user_from_token, token)
     if not user:
         await ws.send_json({"type": "error", "message": "Not logged in"})
         await ws.close(code=4401)
@@ -1469,7 +1523,8 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
 
     status = providers.stt_status()
     stt = providers.make_stt(status["active"])
-    sess = InterviewSession(record_id, user, emit, stt, providers.make_llm(), lang, conv, mode)
+    # The constructor reads the record: in a worker thread (it keeps this task's form scope)
+    sess = await run_in_threadpool(InterviewSession, record_id, user, emit, stt, providers.make_llm(), lang, conv, mode)
     SESSIONS[record_id] = sess
     LIVE[record_id] = LIVE.get(record_id, 0) + 1
     await emit({"type": "session", "record_id": record_id, "stt": status, "llm": providers.llm_status(),
@@ -1554,9 +1609,26 @@ async def ws_session(ws: WebSocket, record_id: str, token: str = "", lang: str =
         else:
             LIVE.pop(record_id, None)
         meter.log()
+        ending = asyncio.ensure_future(_end_session(sess, user.id))
+        try:
+            await asyncio.shield(ending)  # the state is saved even when this task is cancelled (server shutdown)
+        except asyncio.CancelledError:
+            if not ending.done():  # the event loop is going away: keep the latest state now, blocking once
+                sess.repo.save(sess._snapshot())
+                _forget_session(sess)
+            raise
+
+
+def _forget_session(sess: InterviewSession) -> None:
+    if SESSIONS.get(sess.record_id) is sess:  # a reconnect may already have put a newer session here
+        SESSIONS.pop(sess.record_id, None)
+
+
+async def _end_session(sess: InterviewSession, user_id: int) -> None:
+    """A connection ended: stop speech, let pending AI clean-ups finish, save, forget the session, audit."""
+    try:
         await sess.stt.stop()
         await sess.close()
-        if SESSIONS.get(record_id) is sess:  # a reconnect may already have put a newer session here
-            SESSIONS.pop(record_id, None)
-        with get_db() as db:
-            audit(db, "save", user.id, record_id, phase=sess.phase)
+    finally:
+        _forget_session(sess)
+    await run_in_threadpool(_audit, "save", user_id, sess.record_id, phase=sess.phase)

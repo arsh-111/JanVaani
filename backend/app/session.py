@@ -17,6 +17,7 @@ Two interview modes:
 from __future__ import annotations
 
 import asyncio
+import copy
 import difflib
 import logging
 import os
@@ -24,7 +25,8 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from . import burst, extraction, scoring
-from .db import ExtractedAnswer, Record, Transcript, User, audit, get_db
+from .db import User
+from .repository import ExtractionRow, LoadedRecord, OrderedWriter, RecordRepository, RecordSnapshot
 from .dialogue import classify, split_turns, topic_scores
 from .extraction import CONF_AI, CONF_REJECT
 from .langdetect import detect, label as lang_label
@@ -111,6 +113,8 @@ class InterviewSession:
         self.low_conf_streak = 0
         self.last_transcript_id: int | None = None
         self._bg: set[asyncio.Task] = set()  # background AI clean-ups (kept referenced until done)
+        self.repo = RecordRepository(record_id)
+        self.writer = OrderedWriter()  # this interview's database writes, in order, off the event loop
         self._load()
 
     # Prompts that move the interview on. While paused they are held back; unpause() asks the open question again.
@@ -119,6 +123,8 @@ class InterviewSession:
     async def emit(self, event: dict[str, Any]) -> None:
         if self.paused and event.get("type") in self._HELD_WHEN_PAUSED:
             return
+        # Writes first: the browser may read the record back (PDF, review) as soon as it hears an event.
+        await self.writer.flush()
         await self._emit_raw(event)
 
     async def pause(self) -> None:
@@ -144,26 +150,34 @@ class InterviewSession:
             await self.advance()
 
     # ------------------------------------------------------------ persistence
-    def _load(self) -> None:
-        with get_db() as db:
-            rec = db.get(Record, self.record_id)
-            self.answers = dict(rec.answers or {})
-            self.meta = {k: dict(v) for k, v in (rec.field_meta or {}).items()}
-            self.flags = list(rec.flags or [])
-            self.pointer = (rec.state or {}).get("pointer")
-            self.phase = (rec.state or {}).get("phase", "asking")
-            if rec.language:
-                self.lang = rec.language
-            self.conv_mode = (rec.state or {}).get("conv_mode", self.conv_mode)
-            self.mode = (rec.state or {}).get("mode", self.mode)
+    def _load(self) -> LoadedRecord:
+        rec = self.repo.load()
+        if rec is None:
+            raise LookupError("record not found")
+        self.answers = rec.answers
+        self.meta = rec.field_meta
+        self.flags = rec.flags
+        self.pointer = rec.state.get("pointer")
+        self.phase = rec.state.get("phase", "asking")
+        if rec.language:
+            self.lang = rec.language
+        self.conv_mode = rec.state.get("conv_mode", self.conv_mode)
+        self.mode = rec.state.get("mode", self.mode)
+        return rec
+
+    def _snapshot(self, answers: burst.Answers | None = None, meta: burst.FieldMeta | None = None,
+                  flags: list[str] | None = None) -> RecordSnapshot:
+        """The record as it should be stored now (deep copies: the write runs a moment later in a worker thread)."""
+        return RecordSnapshot(answers=copy.deepcopy(dict(self.answers if answers is None else answers)),
+                              field_meta=copy.deepcopy(dict(self.meta if meta is None else meta)),
+                              flags=list(self.flags if flags is None else flags),
+                              state={"pointer": self.pointer, "phase": self.phase, "conv_mode": self.conv_mode,
+                                     "mode": self.mode},
+                              language=self.lang, phase=self.phase)
 
     def save(self) -> None:
-        with get_db() as db:
-            rec = db.get(Record, self.record_id)
-            if rec.locked:
-                return
-            self._write_record(rec, self.answers, self.meta, self.flags)
-            db.commit()
+        """Queue a write of the interview's state (skipped by the repository once the record is submitted)."""
+        self.writer.submit(self.repo.save, self._snapshot())
 
     async def close(self) -> None:
         """The connection ended: let AI clean-ups already running finish (each is bounded by its own timeout), then
@@ -173,6 +187,7 @@ class InterviewSession:
             for task in list(self._bg):
                 task.cancel()
         self.save()
+        await self.writer.flush()
 
     def for_member(self, fid: str | None) -> str | None:
         """Speech matched a household-block question (matched on member 1's copy): the member being interviewed."""
@@ -182,17 +197,6 @@ class InterviewSession:
         member = current_member(form, self.pointer, lambda x: self.m(x)["status"] in DONE_STATUSES,
                                 lambda f: applies(f, self.answers))
         return resolve_member(form, fid, member)
-
-    def _write_record(self, rec: Record, answers: burst.Answers, meta: burst.FieldMeta, flags: list[str]) -> None:
-        rec.answers = dict(answers)
-        rec.field_meta = {fid: dict(item) for fid, item in meta.items()}
-        rec.flags = list(flags)
-        rec.state = {"pointer": self.pointer, "phase": self.phase, "conv_mode": self.conv_mode, "mode": self.mode}
-        rec.language = self.lang
-        if self.phase == "review":
-            rec.status = "review"
-        elif rec.status == "review":  # resumed after Stop / review: in progress again
-            rec.status = "in_progress"
 
     def m(self, fid: str) -> dict[str, Any]:
         return self.meta.setdefault(fid, {"status": "pending", "attempts": 0, "clarifications": 0})
@@ -439,20 +443,17 @@ class InterviewSession:
                 break
             await self._turn(turn, confidence, provider, stt_lang)
 
-    def _store_transcript(self, text: str, confidence: float, speaker: str, provider: str, field_id: str | None) -> int:
-        with get_db() as db:
-            t = Transcript(record_id=self.record_id, field_id=field_id, text=text, confidence=confidence,
-                           speaker=speaker, provider=provider)
-            db.add(t)
-            db.commit()
-            self.last_transcript_id = t.id
-            return t.id
+    async def _store_transcript(self, text: str, confidence: float, speaker: str, provider: str,
+                                field_id: str | None) -> int:
+        tid = await self.writer.submit(self.repo.add_transcript, text, confidence, speaker, provider, field_id)
+        self.last_transcript_id = tid
+        return tid
 
     async def _command(self, text: str, confidence: float, provider: str) -> None:
         advance_requested = is_command(text, "next")
         if advance_requested:
             self._turn_revision += 1
-        tid = self._store_transcript(text, confidence, "asha", provider, self.pointer)
+        tid = await self._store_transcript(text, confidence, "asha", provider, self.pointer)
         await self.emit({"type": "final_transcript", "transcript_id": tid, "text": text, "speaker": "asha",
                          "confidence": round(confidence, 2), "field_id": self.pointer, "reason": "command"})
         if advance_requested:
@@ -499,7 +500,7 @@ class InterviewSession:
             vf = cls.get("field_id")
             if not target and vf and applies(form[vf], self.answers) and self.m(vf)["status"] not in DONE_STATUSES:
                 target, volunteered = vf, True  # "माझं वय बावन्न आहे" with no open question -> age
-        tid = self._store_transcript(text, confidence, speaker, provider, asked or target)
+        tid = await self._store_transcript(text, confidence, speaker, provider, asked or target)
         det = detect(text)
         if not det["lang"] and stt_lang:  # e.g. Sarvam auto-detect returned "hi-IN"
             det = {**det, "lang": stt_lang[:2], "languages": [stt_lang[:2]]}
@@ -508,7 +509,7 @@ class InterviewSession:
                  "asked_field": asked, "mapped_to": target, "volunteered": volunteered,
                  "lang": det["lang"], "languages": det["languages"], "mixed": det["mixed"], "lang_tag": lang_label(det)}
         if result is not None:
-            if not self._commit_burst(result, tid, confidence=confidence):
+            if not await self._commit_burst(result, tid, confidence=confidence):
                 return
             event.update(burst=True, mapped_fields=mapped_fields)
         await self.emit(event)
@@ -538,13 +539,10 @@ class InterviewSession:
         """The ASHA corrected who said something (no diarization is perfect). Re-run that turn with the new label."""
         if speaker not in ("asha", "family"):
             return
-        with get_db() as db:
-            t = db.get(Transcript, transcript_id)
-            if not t or t.record_id != self.record_id:
-                return
-            t.speaker = speaker
-            text, conf = t.text, t.confidence
-            db.commit()
+        found = await self.writer.submit(self.repo.relabel, transcript_id, speaker)
+        if found is None:
+            return
+        text, conf = found
         await self.emit({"type": "relabeled", "transcript_id": transcript_id, "speaker": speaker})
         if speaker == "asha":
             cls = classify(text)
@@ -591,7 +589,7 @@ class InterviewSession:
         # A worker can edit answers while the provider waits. Validate against the live record.
         return burst.resolve_burst(plan, answers=self.answers, meta=self.meta, confidence=confidence, spans=spans or [])
 
-    def _commit_burst(self, result: burst.BurstResult, transcript_id: int, *, confidence: float) -> bool:
+    async def _commit_burst(self, result: burst.BurstResult, transcript_id: int, *, confidence: float) -> bool:
         outcome = result.pointer_outcome
         if not result.accepted and outcome.kind == "untouched":
             return True
@@ -606,8 +604,8 @@ class InterviewSession:
             details = meta.setdefault(fid, {"attempts": 0, "clarifications": 0})
             details.update(status="ok", value=item.value, method=item.method, confidence=round(item.confidence, 2),
                            transcript=item.clause.text, volunteered=fid != pointer)
-            rows.append(ExtractedAnswer(record_id=self.record_id, transcript_id=transcript_id, field_id=fid,
-                                        value=item.value, confidence=item.confidence, method=item.method, status="ok"))
+            rows.append(ExtractionRow(field_id=fid, value=item.value, confidence=item.confidence, method=item.method,
+                                      status="ok", transcript_id=transcript_id))
         answers.update(result.derived_answers)
         for fid in result.cleared_fields:
             answers.pop(fid, None)
@@ -623,22 +621,23 @@ class InterviewSession:
                     details["status"] = "needs_review"
                     if "needs_review" not in flags:
                         flags.append("needs_review")
-                    rows.append(ExtractedAnswer(record_id=self.record_id, transcript_id=transcript_id, field_id=pointer,
-                                                value=None, confidence=confidence, method="rule", status="dont_know"))
+                    rows.append(ExtractionRow(field_id=pointer, value=None, confidence=confidence, method="rule",
+                                              status="dont_know", transcript_id=transcript_id))
                 else:
                     answers[pointer] = None
                     details.update(status="skipped", value=None, confidence=round(confidence, 2), method="rule")
 
-        # The review and PDF endpoints read the record in a separate database session.
-        with get_db() as db:
-            rec = db.get(Record, self.record_id)
-            if rec is None or rec.locked:
-                return False
-            self._write_record(rec, answers, meta, flags)
-            db.add_all(rows)
-            db.commit()
+        # The review and PDF endpoints read the record in a separate database session. The new state is the
+        # session's at once (nothing else may run on the old one while the write is in flight); it is put back if
+        # the record turned out to be submitted meanwhile.
+        before = (self.answers, self.meta, self.flags)
+        snap = self._snapshot(answers, meta, flags)
         self.answers, self.meta, self.flags = answers, meta, flags
-        return True
+        if await self.writer.submit(self.repo.save, snap, tuple(rows)):
+            return True
+        if self.answers is answers:
+            self.answers, self.meta, self.flags = before
+        return False
 
     async def _publish_burst(self, result: burst.BurstResult, transcript_id: int, pointer: str | None) -> None:
         outcome = result.pointer_outcome
@@ -780,10 +779,9 @@ class InterviewSession:
 
     def _record_extraction(self, fid: str, value: Any, conf: float, method: str, status: str,
                            tid: int | None = None) -> None:
-        with get_db() as db:
-            db.add(ExtractedAnswer(record_id=self.record_id, field_id=fid, value=value, confidence=conf,
-                                   method=method, status=status, transcript_id=tid or self.last_transcript_id))
-            db.commit()
+        self.writer.submit(self.repo.add_extraction,
+                           ExtractionRow(field_id=fid, value=copy.deepcopy(value), confidence=conf, method=method,
+                                         status=status, transcript_id=tid or self.last_transcript_id))
 
     def _answer_event_fields(self, f: dict[str, Any], value: Any, conf: float, method: str) -> dict[str, Any]:
         return {"field_id": f["id"], "value": value, "labels": dict(f["label"]),
@@ -934,16 +932,18 @@ class InterviewSession:
                          "score": scoring.compute(self.answers), "warnings": [w.model_dump() for w in warnings_for(self.answers)],
                          "flags": self.flags, **({"pdf_already_updated": True} if pdf_already_updated else {})})
 
-    def reopen(self) -> bool:
+    async def reopen(self) -> bool:
         """Undo "Review now" so the interview continues where it stopped. Reloads the record first: answers corrected
         in the review screen are kept (and not overwritten by this session's older copy). Only the questions Stop
         parked go back to unanswered; real review cases stay. False when there is nothing to resume (not in review,
         or already submitted)."""
-        self._load()
-        with get_db() as db:
-            rec = db.get(Record, self.record_id)
-            if rec is None or rec.locked or self.phase != "review":
-                return False
+        await self.writer.flush()
+        try:
+            rec = await asyncio.to_thread(self._load)
+        except LookupError:
+            return False
+        if rec.locked or self.phase != "review":
+            return False
         self.paused = False
         for meta in self.meta.values():
             if meta.pop("stopped", False) and meta.get("status") in ("needs_review", "skipped"):
@@ -957,7 +957,7 @@ class InterviewSession:
 
     async def resume(self) -> bool:
         """Resume after Stop / review: reopen, tell the browser, then continue with the next open question."""
-        if not self.reopen():
+        if not await self.reopen():
             await self.emit({"type": "error", "message": "This interview cannot be resumed"})
             return False
         await log_event(self.user.id, self.record_id, "interview_resumed")
@@ -988,5 +988,4 @@ def now_iso() -> str:
 
 
 async def log_event(user_id: int, record_id: str, action: str, **detail: Any) -> None:
-    with get_db() as db:
-        audit(db, action, user_id, record_id, **detail)
+    await asyncio.to_thread(RecordRepository(record_id).audit, user_id, action, **detail)

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { ExportPanel } from "./ExportPanel";
 import { ReaderNotes } from "./FormDraft";
 import { FormLibrary, type FormInfo, type LibraryForm } from "./FormLibrary";
-import { Supervisor } from "./Supervisor";
+import { PAGE, Supervisor } from "./Supervisor";
 
 const draftOnly: LibraryForm = {
   form_id: "se", version: null, title: { en: "SE" }, short_title: { en: "SE" }, status: "active", question_count: 244, builtin: false,
@@ -26,8 +26,9 @@ afterEach(() => { location.hash = ""; });
 
 describe("Supervisor workspace", () => {
   it("shows one section at a time, follows the URL and counts what needs review", async () => {
-    mockFetch((url) => (url.startsWith("/api/records") ? [{ id: "r1", status: "review", flags: [], name: "Kavita", asha: "Sunita",
-      score: 0, created_at: "2026-12-10T10:00:00Z", locked: false, to_review: 2 }] : []));
+    mockFetch((url) => (url === "/api/records/counts" ? { review: 1, all: 1, drafts: 0 }
+      : url.startsWith("/api/records") ? [{ id: "r1", status: "review", flags: [], name: "Kavita", asha: "Sunita",
+        score: 0, created_at: "2026-12-10T10:00:00Z", locked: false, to_review: 2 }] : []));
     render(<Supervisor lang="en" />);
     expect(await screen.findByTestId("section-interviews")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("nav-interviews")).toHaveTextContent("1"));
@@ -47,6 +48,27 @@ describe("Supervisor workspace", () => {
     expect(within(row).getByLabelText("More actions: Kavita")).toBeInTheDocument();
     fireEvent.click(within(row).getByTestId("remove-record"));
     expect(screen.getByTestId("remove-dialog")).toBeInTheDocument();
+  });
+});
+
+describe("Interview list paging", () => {
+  it("asks for one page and fetches the next after the last row on Show more", async () => {
+    const row = (i: number) => ({ id: `r${String(i).padStart(3, "0")}`, status: "submitted", flags: [], name: `P${i}`, asha: "Sunita",
+      score: 0, created_at: `2026-12-10T10:${String(59 - (i % 60)).padStart(2, "0")}:00+00:00`, locked: true, to_review: 0 });
+    const calls = mockFetch((url) => {
+      if (url === "/api/records/counts") return { review: 0, all: PAGE + 1, drafts: 0 };
+      if (url.includes("before=")) return [row(PAGE)];
+      return Array.from({ length: PAGE }, (_, i) => row(i));
+    });
+    render(<Supervisor lang="en" />);
+    fireEvent.click(await screen.findByTestId("view-all"));
+    await waitFor(() => expect(screen.getAllByTestId("record-row")).toHaveLength(PAGE));
+    fireEvent.click(screen.getByTestId("load-more"));
+    await waitFor(() => expect(screen.getAllByTestId("record-row")).toHaveLength(PAGE + 1));
+    const next = calls.map((c) => c.url).find((u) => u.includes("before="))!;
+    expect(next).toContain(`limit=${PAGE}`);
+    expect(next).toContain(`before_id=r${String(PAGE - 1).padStart(3, "0")}`);
+    expect(screen.queryByTestId("load-more")).toBeNull();  // a short page: nothing more
   });
 });
 

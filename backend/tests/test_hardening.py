@@ -14,6 +14,14 @@ def _hdr(t):
     return {"Authorization": f"Bearer {t}"}
 
 
+def _eventually(check, seconds=5.0):
+    """The server ends a connection on its own event loop, a moment after the test client closed it."""
+    deadline = time.time() + seconds
+    while not check() and time.time() < deadline:
+        time.sleep(0.02)
+    return check()
+
+
 def test_sqlite_runs_in_wal_mode_with_the_list_indexes(client):  # noqa: F811
     with get_db() as db:
         assert db.execute(text("PRAGMA journal_mode")).scalar() == "wal"
@@ -50,7 +58,7 @@ def test_a_closed_interview_leaves_no_session_in_memory(client):  # noqa: F811
         assert rid in main.SESSIONS and main.LIVE.get(rid) == 1
         ws.send_text(json.dumps({"type": "utterance", "text": "माझं नाव सुनीता पाटील आहे"}))
         read_until(ws, {"answer_extracted"}, seen)
-    assert rid not in main.SESSIONS and rid not in main.LIVE
+    assert _eventually(lambda: rid not in main.SESSIONS and rid not in main.LIVE)
     # the answer was saved when the connection ended
     assert client.get(f"/api/records/{rid}", headers=_hdr(asha)).json()["answers"].get("name")
 
@@ -66,10 +74,8 @@ def test_a_reconnect_keeps_the_newer_session(client):  # noqa: F811
             newer = main.SESSIONS[rid]
             assert main.LIVE[rid] == 2
             old.close()
-            deadline = time.time() + 5
-            while main.LIVE.get(rid) != 1 and time.time() < deadline:  # the old handler ends on the server's loop
-                time.sleep(0.02)
+            assert _eventually(lambda: main.LIVE.get(rid) == 1)
             new.send_text(json.dumps({"type": "ping"}))
             read_until(new, {"pong"}, [])
             assert main.SESSIONS.get(rid) is newer and main.LIVE[rid] == 1  # the old one's ending did not drop it
-    assert rid not in main.SESSIONS and rid not in main.LIVE
+    assert _eventually(lambda: rid not in main.SESSIONS and rid not in main.LIVE)

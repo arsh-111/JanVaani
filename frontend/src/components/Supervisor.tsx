@@ -17,6 +17,10 @@ interface Row {
   locked: boolean; to_review?: number; draft?: boolean;
 }
 type View = "review" | "all" | "drafts";
+/** Rows per request; "Show more" asks for the next page after the last row shown. */
+export const PAGE = 50;
+const pageUrl = (view: View, after?: Row) =>
+  `/api/records?view=${view}&limit=${PAGE}` + (after ? `&before=${encodeURIComponent(after.created_at)}&before_id=${encodeURIComponent(after.id)}` : "");
 type Section = "interviews" | "forms" | "export" | "team" | "activity";
 const SECTIONS: { id: Section; label: Key; help: Key; icon: IconName }[] = [
   { id: "interviews", label: "navInterviews", help: "interviewsHelp", icon: "interviews" },
@@ -43,6 +47,7 @@ function useSection(): Section {
 
 export function Supervisor({ lang }: { lang: Lang }) {
   const [rows, setRows] = useState<Row[]>([]);
+  const [more, setMore] = useState(false);
   const [view, setView] = useState<View>("review");
   const [open, setOpen] = useState<Row | null>(null);
   const [removing, setRemoving] = useState<Row | null>(null);
@@ -61,8 +66,13 @@ export function Supervisor({ lang }: { lang: Lang }) {
     } catch (e) { setRemoveError(authError(lang, e)); } finally { setBusy(false); }
   };
   const load = () => {
-    void api<Row[]>(`/api/records?view=${view}`).then(setRows).catch(() => setRows([]));
-    void api<Row[]>("/api/records?view=review").then((r) => setToReview(r.length)).catch(() => setToReview(0));
+    void api<Row[]>(pageUrl(view)).then((r) => { setRows(r); setMore(r.length === PAGE); }).catch(() => { setRows([]); setMore(false); });
+    void api<{ review?: number }>("/api/records/counts").then((c) => setToReview(c?.review ?? 0)).catch(() => setToReview(0));
+  };
+  const loadMore = () => {
+    const last = rows[rows.length - 1];
+    if (!last) return;
+    void api<Row[]>(pageUrl(view, last)).then((r) => { setRows((cur) => [...cur, ...r]); setMore(r.length === PAGE); }).catch(() => setMore(false));
   };
   useEffect(load, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   // backend codes (statuses, flags) shown in the screen language; unknown codes as they are
@@ -139,6 +149,9 @@ export function Supervisor({ lang }: { lang: Lang }) {
                   </li>
                 ))}
               </ul>
+            )}
+            {more && (
+              <button onClick={loadMore} data-testid="load-more" className="jw-btn jw-ghost mt-3 min-h-11 w-full text-sm">{t(lang, "loadMore")}</button>
             )}
           </div>
         )}
