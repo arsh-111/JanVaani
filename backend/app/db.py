@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, select)
+from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, event, select)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from .config import settings
@@ -56,6 +56,10 @@ class Record(Base):
     # The family's consent, recorded by the worker before the interview (DPDP Rules 2025): {screening, share,
     # notice_version, language, recorded_at, recorded_by, method}. NULL = never recorded: the record is never exported.
     consent: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # What the lists show, kept current on every write (summary.py): no list re-validates every record per view.
+    summary_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    summary_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    to_review: Mapped[int | None] = mapped_column(Integer, nullable=True)  # NULL: not computed yet (older rows)
 
 
 class FormDef(Base):
@@ -191,20 +195,53 @@ def init_db(url: str | None = None) -> None:
     url = url or settings.database_url
     if url.startswith("sqlite:///") and ":memory:" not in url:
         Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
-    _engine = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {})
+    sqlite = url.startswith("sqlite")
+    # timeout: a writer waits for another writer's lock instead of failing at once with "database is locked"
+    _engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 15} if sqlite else {})
+    if sqlite and ":memory:" not in url:
+        event.listen(_engine, "connect", _sqlite_pragmas)
     SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
     Base.metadata.create_all(_engine)
     _add_missing_columns(_engine)
     with SessionLocal() as db:
         seed(db)
     from .forms import registry  # the form library: built-in CBAC + every uploaded form version
+    from . import summary
 
+    summary.install()
     with SessionLocal() as db:
         registry.sync(db)
+    with SessionLocal() as db:
+        summary.backfill(db)
+
+
+def _sqlite_pragmas(conn: Any, _record: Any) -> None:
+    """WAL: readers never wait for a writer, and a commit is one append (live interviews write on every answer).
+    synchronous=NORMAL is safe with WAL: a power cut can lose the last commit, never corrupt the file."""
+    cur = conn.cursor()
+    try:
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.execute("PRAGMA busy_timeout=15000")
+    finally:
+        cur.close()
+
+
+# Indexes for the queries behind every list screen; created on existing databases too (IF NOT EXISTS).
+_INDEXES = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS ix_tm_source_lang ON translation_memory (source, lang)",  # translation lookups
+    "CREATE INDEX IF NOT EXISTS ix_records_owner_created ON records (created_by, created_at)",  # a worker's records
+    "CREATE INDEX IF NOT EXISTS ix_records_created ON records (created_at)",  # the supervisor's list
+    "CREATE INDEX IF NOT EXISTS ix_records_status_updated ON records (status, updated_at)",  # abandoned drafts
+    "CREATE INDEX IF NOT EXISTS ix_records_status_submitted ON records (status, submitted_at)",  # exports
+    "CREATE INDEX IF NOT EXISTS ix_audit_action_id ON audit_log (action, id)",  # sign-in activity, export log
+    "CREATE INDEX IF NOT EXISTS ix_form_versions_form ON form_versions (form_id, version)",
+)
 
 
 # create_all() never alters an existing table: columns added later are added here (SQLite ALTER TABLE ADD COLUMN).
-_NEW_COLUMNS = {"records": {"form_id": "VARCHAR(48)", "form_version": "INTEGER", "consent": "JSON"}}
+_NEW_COLUMNS = {"records": {"form_id": "VARCHAR(48)", "form_version": "INTEGER", "consent": "JSON",
+                            "summary_name": "VARCHAR(120)", "summary_score": "INTEGER", "to_review": "INTEGER"}}
 
 
 def _add_missing_columns(engine) -> None:
@@ -217,8 +254,9 @@ def _add_missing_columns(engine) -> None:
             for name, sqltype in cols.items():
                 if name not in have:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sqltype}"))
-    with engine.begin() as conn:  # translation lookups are by (source, lang)
-        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_tm_source_lang ON translation_memory (source, lang)"))
+    with engine.begin() as conn:
+        for ddl in _INDEXES:
+            conn.execute(text(ddl))
 
 
 def get_db() -> Session:

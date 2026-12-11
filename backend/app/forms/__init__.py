@@ -4,16 +4,22 @@ A questionnaire is generated from a form PDF (see app/pdfform): `form.json` (que
 answer goes on that PDF) and `template.pdf` (the PDF itself), in one folder per form version. The form library
 (registry.py) keeps many forms and versions; each interview and record is pinned to one version.
 
-Which version the code below works on is a *scope* (a context variable): the WebSocket session and every record
-route enter the scope of their record's form (`form_scope`), so `load_form()`, `fields()`, validation, scoring and
-PDF filling all follow that record without passing the form around. Outside any scope: the default form (the
-latest published CBAC, or the built-in one).
+A loaded version is a `FormSpec` (the questionnaire itself; `db.FormDef` is the form's database row): one
+immutable object per version folder, shared by every request (a mutation raises at once instead of silently
+changing the form for everyone). The interview, validation, scoring, review and
+the record routes take it as an explicit `form` argument.
+
+Older code paths (PDF filling, exports, the form CLI) still read "the form in scope": callers enter it explicitly
+with `with form_scope(form):` for the duration of one call. Outside any scope the helpers fall back to the default
+form (the latest published CBAC, or the built-in one); `strict_scope()` turns that fallback into an error, which the
+tests use to prove that no request path depends on it.
 """
 from __future__ import annotations
 
 import copy
 import json
 import os
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date
@@ -29,6 +35,90 @@ DONE_STATUSES = frozenset({"ok", "manual", "prefilled", "skipped", "edited", "re
 
 _SCOPE: ContextVar[Path | None] = ContextVar("janvaani_form_dir", default=None)
 _DEFAULT: list[Path | None] = [None]  # the default form's folder, set by the registry (None = legacy lookup)
+_STRICT: list[bool] = [False]  # strict_scope(): process-wide (tests drive the app from another thread)
+
+
+# ------------------------------------------------------------------ immutable form data
+class FrozenDict(dict):
+    """A dict that refuses changes. A copy (`copy.deepcopy`, `dict(x)`) is an ordinary, mutable dict."""
+    __slots__ = ()
+
+    def _refuse(self, *_a: Any, **_k: Any) -> Any:
+        raise TypeError("form definitions are read-only: copy before changing (copy.deepcopy)")
+
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _refuse  # type: ignore[assignment]
+
+    def __copy__(self) -> dict[str, Any]:
+        return dict(self)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> dict[str, Any]:
+        return {k: copy.deepcopy(v, memo) for k, v in self.items()}
+
+    def __reduce__(self) -> Any:
+        return (dict, (dict(self),))
+
+
+class FrozenList(list):
+    __slots__ = ()
+
+    def _refuse(self, *_a: Any, **_k: Any) -> Any:
+        raise TypeError("form definitions are read-only: copy before changing (copy.deepcopy)")
+
+    __setitem__ = __delitem__ = append = extend = insert = pop = remove = clear = sort = reverse = _refuse  # type: ignore[assignment]
+    __iadd__ = __imul__ = _refuse  # type: ignore[assignment]
+
+    def __copy__(self) -> list[Any]:
+        return list(self)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> list[Any]:
+        return [copy.deepcopy(v, memo) for v in self]
+
+    def __reduce__(self) -> Any:
+        return (list, (list(self),))
+
+
+def freeze(obj: Any, _seen: dict[int, Any] | None = None) -> Any:
+    """Read-only copy of JSON-like data. Shared sub-objects stay shared (by_id points at the same field dicts)."""
+    seen = {} if _seen is None else _seen
+    if id(obj) in seen:
+        return seen[id(obj)]
+    if isinstance(obj, dict):
+        out: Any = FrozenDict()
+        seen[id(obj)] = out
+        dict.update(out, {k: freeze(v, seen) for k, v in obj.items()})
+        return out
+    if isinstance(obj, list):
+        out = FrozenList()
+        seen[id(obj)] = out
+        list.extend(out, [freeze(v, seen) for v in obj])
+        return out
+    return obj
+
+
+class FormSpec(FrozenDict):
+    """One form version, read-only: the questionnaire JSON (`form["fields"]`, `form["by_id"]`, ...) plus the folder
+    it came from (`form.dir`, `form.key`). Passed explicitly to the interview, validation, scoring and review."""
+    __slots__ = ("dir",)
+
+    @property
+    def key(self) -> str:
+        return str(self.dir)
+
+    @property
+    def fields(self) -> list[dict[str, Any]]:  # type: ignore[override]
+        return self["fields"]
+
+    @property
+    def by_id(self) -> dict[str, dict[str, Any]]:
+        return self["by_id"]
+
+    def __repr__(self) -> str:
+        return f"FormSpec({self.get('form_id')!r}, {self.dir})"
+
+    __hash__ = object.__hash__  # identity: one object per version folder (get_form)
+
+    def __eq__(self, other: object) -> bool:
+        return self is other or (dict.__eq__(self, other) if not isinstance(other, FormSpec) else False)
 
 
 def store_dir() -> Path:
@@ -39,26 +129,42 @@ def set_default_dir(path: Path | None) -> None:
     _DEFAULT[0] = path
 
 
-def use_form_dir(path: Path | None) -> None:
-    """Enter a form version's scope for the rest of this request / task (and the tasks it starts)."""
-    _SCOPE.set(path)
-
-
 @contextmanager
-def form_scope(path: Path | None) -> Iterator[None]:
-    token = _SCOPE.set(path)
+def form_scope(form: FormSpec | Path | None) -> Iterator[None]:
+    """Run a block on one form version: for code that reads the form in scope (PDF filling, exports, CLI)."""
+    token = _SCOPE.set(form.dir if isinstance(form, FormSpec) else form)
     try:
         yield
     finally:
         _SCOPE.reset(token)
 
 
-def active_dir() -> Path:
-    d = _SCOPE.get() or _DEFAULT[0]
-    if d is not None:
-        return d
+@contextmanager
+def strict_scope() -> Iterator[None]:
+    """While this block runs, reading "the form in scope" with no scope entered is an error, in every thread (tests:
+    proves that no request path silently falls back to the default form)."""
+    before, _STRICT[0] = _STRICT[0], True
+    try:
+        yield
+    finally:
+        _STRICT[0] = before
+
+
+def default_dir() -> Path:
+    """The default form's folder: the latest published CBAC (registry), else the built-in one."""
+    if _DEFAULT[0] is not None:
+        return _DEFAULT[0]
     uploaded = store_dir() / "active"  # layout before the form library (still read when no registry is set up)
     return uploaded if (uploaded / "form.json").exists() else BUNDLED_DIR
+
+
+def active_dir() -> Path:
+    d = _SCOPE.get()
+    if d is not None:
+        return d
+    if _STRICT[0]:
+        raise RuntimeError("no form given: pass the record's FormSpec (or enter form_scope) instead of the default")
+    return default_dir()
 
 
 def form_key() -> str:
@@ -66,14 +172,29 @@ def form_key() -> str:
     return str(active_dir())
 
 
-def template_path() -> Path:
-    return active_dir() / "template.pdf"
+def get_form(path: Path | str) -> FormSpec:
+    """The form version stored in a folder (cached: one shared, read-only object per folder)."""
+    return _load_form(str(path))
 
 
-def load_layout() -> dict[str, Any]:
+def default_form() -> FormSpec:
+    return get_form(default_dir())
+
+
+def current_form(form: FormSpec | None = None) -> FormSpec:
+    """`form` when given, else the form in scope (see form_scope), else the default form."""
+    return form if form is not None else _load_form(form_key())
+
+
+def template_path(form: FormSpec | None = None) -> Path:
+    return current_form(form).dir / "template.pdf"
+
+
+def load_layout(form: FormSpec | None = None) -> dict[str, Any]:
     """Fill coordinates, with optional hand calibration from overrides.json merged per field
     ({"field_id": {"rect": [...]}} replaces keys; {"_shift": {"field_id": [dx, dy]}} nudges everything of a field)."""
-    d = active_dir()
+    form = current_form(form)
+    d = form.dir
     layout = json.loads((d / "layout.json").read_text(encoding="utf-8"))
     ov_path = d / "overrides.json"
     if ov_path.exists():
@@ -85,7 +206,7 @@ def load_layout() -> dict[str, Any]:
             layout.setdefault(fid, {}).update(patch)
     from .groups import expand_layout
 
-    return expand_layout(layout, load_form())
+    return expand_layout(layout, form)
 
 
 def _shifted(obj: Any, dx: float, dy: float) -> Any:
@@ -112,7 +233,7 @@ def reload_form() -> None:
     ttscache._allowed_texts.cache_clear()  # the fixed sentences that may be cached follow the new questions
 
 
-def load_form() -> dict[str, Any]:
+def load_form() -> FormSpec:
     """The questionnaire in scope (see form_scope), with repeating groups expanded into one block per member."""
     return _load_form(form_key())
 
@@ -120,8 +241,8 @@ def load_form() -> dict[str, Any]:
 load_form.cache_clear = reload_form  # type: ignore[attr-defined]  # older callers / tests
 
 
-@lru_cache(maxsize=16)
-def _load_form(key: str) -> dict[str, Any]:
+@lru_cache(maxsize=32)
+def _load_form(key: str) -> FormSpec:
     path = Path(key) / "form.json"
     if not path.exists():
         raise RuntimeError("No form generated yet: run `python -m app.pdfform ingest` (reads the official PDF).")
@@ -141,7 +262,10 @@ def _load_form(key: str) -> dict[str, Any]:
                     opt["synonyms"].setdefault(lang, []).extend(words)
     raw["by_id"] = {f["id"]: f for f in raw["fields"]}
     _upgrade_legacy(raw)
-    return raw
+    form = FormSpec()
+    dict.update(form, freeze(raw))
+    form.dir = Path(key)
+    return form
 
 
 # Forms generated before rules became declarative (and uploads stored then) are upgraded on load, so every code
@@ -159,20 +283,32 @@ def _upgrade_legacy(raw: dict[str, Any]) -> None:
             f["kind"] = _LEGACY_KINDS[f["id"]]
     sc = raw.setdefault("scoring", {})
     scored = any(f.get("scored") for f in raw["fields"])
-    if "actions" not in sc and raw.get("form_id") == "cbac":
-        from ..pdfform.build import load_lexicon  # the CBAC lexicon carries the CBAC referral rules
-
-        sc.setdefault("high_risk_above", 4)
-        sc["actions"] = [a for a in load_lexicon().get("scoring", {}).get("actions", [])]
+    if "actions" not in sc:  # generated before referral rules were written into form.json: take them from its lexicon
+        legacy = _lexicon_scoring(raw.get("form_id"))
+        if "high_risk_above" in legacy:
+            sc.setdefault("high_risk_above", legacy["high_risk_above"])
+        if legacy.get("actions"):
+            sc["actions"] = list(legacy["actions"])
     sc.setdefault("enabled", scored or bool(sc.get("actions")))
 
 
-def field(field_id: str) -> dict[str, Any]:
-    return load_form()["by_id"][field_id]
+def _lexicon_scoring(form_id: str | None) -> dict[str, Any]:
+    """The scoring rules of the lexicon written for this form (lexicon/<form_id>_lexicon.json), if there is one."""
+    if not form_id or not re.fullmatch(r"[a-z0-9_]+", form_id):
+        return {}
+    path = FORMS_DIR / "lexicon" / f"{form_id}_lexicon.json"
+    if not path.exists():
+        return {}
+    lex = json.loads(path.read_text(encoding="utf-8"))
+    return lex.get("scoring", {}) if lex.get("form_id") == form_id else {}
 
 
-def fields() -> list[dict[str, Any]]:
-    return load_form()["fields"]
+def field(field_id: str, form: FormSpec | None = None) -> dict[str, Any]:
+    return current_form(form)["by_id"][field_id]
+
+
+def fields(form: FormSpec | None = None) -> list[dict[str, Any]]:
+    return current_form(form)["fields"]
 
 
 @lru_cache(maxsize=8)
@@ -243,7 +379,7 @@ def describe_condition(cond: dict[str, Any] | None, lang: str = "en", by_id: dic
         return joiner.join(describe_condition(c, lang, by_id) for c in cond.get("all", cond.get("any", [])))
     if "not" in cond:
         return f"not ({describe_condition(cond['not'], lang, by_id)})"
-    f = (by_id if by_id is not None else load_form()["by_id"]).get(cond["field"], {})
+    f = (by_id if by_id is not None else current_form()["by_id"]).get(cond["field"], {})
     label = f.get("label", {}).get(lang) or f.get("label", {}).get("en") or cond["field"]
     opt = lambda v: next((o["label"].get(lang) or o["label"]["en"] for o in f.get("options", [])  # noqa: E731
                           if o["value"] == v), str(v))
@@ -284,12 +420,13 @@ def derived_value(f: dict[str, Any], answers: dict[str, Any]) -> Any:
     return band["score"] if band else None
 
 
-def apply_rules(answers: dict[str, Any], meta: dict[str, Any] | None = None) -> list[str]:
+def apply_rules(answers: dict[str, Any], meta: dict[str, Any] | None = None, form: FormSpec | None = None) -> list[str]:
     """After any change: recompute derived fields and drop answers whose condition is now false (e.g. a women-only
     section once sex is recorded as male), with their metadata. Only drops when every field the condition reads is
     answered. Returns the dropped field ids."""
+    form = current_form(form)
     dropped = []
-    for f in fields():
+    for f in form["fields"]:
         cond = f.get("applies_if")
         here = f["id"] in answers or (meta is not None and f["id"] in meta)  # a stale review marker goes too
         if cond and here and all(not _empty(answers.get(c)) for c in condition_fields(cond)) \
@@ -298,7 +435,7 @@ def apply_rules(answers: dict[str, Any], meta: dict[str, Any] | None = None) -> 
             if meta is not None:
                 meta.pop(f["id"], None)
             dropped.append(f["id"])
-    for f in fields():
+    for f in form["fields"]:
         if f["type"] == "derived":
             v = derived_value(f, answers)
             if v is None:
@@ -320,15 +457,36 @@ def askable(f: dict[str, Any]) -> bool:
     return f["type"] not in COMPUTED
 
 
-def applicable_fields(answers: dict[str, Any]) -> list[dict[str, Any]]:
+# The interviewer's own details a form can fill from their profile ("prefill": "user.<key>"). Badge number and
+# district are set by a supervisor only; the interviewer edits the rest (Settings > My details).
+PROFILE_KEYS = ("name", "badge_no", "district", "block", "phc", "sub_centre", "village", "mpw_anm_name")
+SUPERVISOR_KEYS = frozenset({"badge_no", "district"})
+PREFILL_SOURCES = frozenset({"today", *(f"user.{k}" for k in PROFILE_KEYS)})
+
+
+def worker_field(f: dict[str, Any]) -> bool:
+    """Answered by the interviewer (name, badge, district, date...), never by the family."""
+    return f.get("answered_by") == "worker" or bool(f.get("prefill"))
+
+
+def spoken(f: dict[str, Any]) -> bool:
+    """Asked aloud and matched against what the family says: neither computed nor the interviewer's own detail."""
+    return askable(f) and not worker_field(f)
+
+
+def worker_fields(form: FormSpec | None = None) -> list[dict[str, Any]]:
+    return [f for f in current_form(form)["fields"] if askable(f) and worker_field(f)]
+
+
+def applicable_fields(answers: dict[str, Any], form: FormSpec | None = None) -> list[dict[str, Any]]:
     """Questions that count for progress: asked (non-derived) and applicable (their applies_if holds)."""
-    return [f for f in fields() if askable(f) and applies(f, answers)]
+    return [f for f in current_form(form)["fields"] if askable(f) and applies(f, answers)]
 
 
-def prefill_values(user: dict[str, Any] | None) -> dict[str, Any]:
+def prefill_values(user: dict[str, Any] | None, form: FormSpec | None = None) -> dict[str, Any]:
     user = user or {}
     out: dict[str, Any] = {}
-    for f in fields():
+    for f in current_form(form)["fields"]:
         src = f.get("prefill")
         if src == "today":
             out[f["id"]] = date.today().isoformat()
@@ -339,14 +497,13 @@ def prefill_values(user: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
-def display_name(answers: dict[str, Any]) -> str | None:
-    """The respondent's name for lists: the first person-name question that is not prefilled from the worker profile."""
-    f = next((f for f in fields() if f.get("kind") == "person_name" and not f.get("prefill")
+def display_name(answers: dict[str, Any], form: FormSpec | None = None) -> str | None:
+    """The respondent's name for lists: the first person-name question the interviewer does not answer themselves."""
+    f = next((f for f in current_form(form)["fields"] if f.get("kind") == "person_name" and not worker_field(f)
               and answers.get(f["id"])), None)
     return answers[f["id"]] if f else None
 
 
-def public_form() -> dict[str, Any]:
+def public_form(form: FormSpec | None = None) -> dict[str, Any]:
     """Form JSON for the frontend (no internal lookup table)."""
-    form = load_form()
-    return {k: v for k, v in form.items() if k != "by_id"}
+    return {k: v for k, v in current_form(form).items() if k != "by_id"}

@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from . import dialogue, extraction, scoring
-from .forms import DONE_STATUSES, LANGS, applies, askable, load_form
+from .forms import DONE_STATUSES, LANGS, FormSpec, applies, current_form, form_scope, load_form, spoken
 from .textnorm import INCH_WORDS, NUMBER_WORDS, normalize as normalize_text, parse_numbers
 from .validation import ValidationIssue, apply_field_effects, validate_field
 
@@ -313,8 +313,14 @@ def _carrier_hits(text: str, phrases: frozenset[str]) -> list[tuple[int, int]]:
     return matches
 
 
-def split_clauses(text: str) -> list[Clause]:
+def split_clauses(text: str, form: FormSpec | None = None) -> list[Clause]:
     """Return raw spans, keeping delimiters inside a field's answer when it continues across them."""
+    form_def = current_form(form)
+    with form_scope(form_def):  # the rule helpers below read the form of this call
+        return _split_clauses(text)
+
+
+def _split_clauses(text: str) -> list[Clause]:
     form = load_form()["by_id"]
     sex_cues = _sex_cues(form)
     boundaries = [(match.start(), match.end()) for match in SEPARATOR.finditer(text)]
@@ -359,7 +365,7 @@ def split_clauses(text: str) -> list[Clause]:
 
 
 def _open(fid: str, field: dict[str, Any], pointer: str | None, answers: Answers, meta: FieldMeta) -> bool:
-    return (askable(field) and (field["section"] != "general" or fid == pointer)
+    return (spoken(field) and (field["section"] != "general" or fid == pointer)
             and meta.get(fid, {}).get("status") not in PROTECTED and answers.get(fid) in (None, "", []))
 
 
@@ -558,12 +564,20 @@ def _clause_rule(fid: str, clause: Clause, form: dict[str, Any], sex_cues: froze
     return _volunteered_rule(fid, clause.text, normalize(clause.text))
 
 
-def plan_burst(text: str, *, pointer: str | None, answers: Answers, meta: FieldMeta) -> BurstPlan | None:
+def plan_burst(text: str, *, pointer: str | None, answers: Answers, meta: FieldMeta,
+               form: FormSpec | None = None) -> BurstPlan | None:
+    """Several answers in one family turn: which fields it evidences (rules only). `form`: the record's form."""
+    form_def = current_form(form)
+    with form_scope(form_def):  # the rule helpers below read the form of this call
+        return _plan_burst(text, pointer=pointer, answers=answers, meta=meta)
+
+
+def _plan_burst(text: str, *, pointer: str | None, answers: Answers, meta: FieldMeta) -> BurstPlan | None:
     form = load_form()["by_id"]
     sex_cues = _sex_cues(form)
     assignments: dict[str, list[FieldAttempt]] = {}
     other_subject = False
-    for clause in split_clauses(text):
+    for clause in _split_clauses(text):
         norm = normalize(clause.text)
         topics = _topics(norm, form, sex_cues)
         mentions_other = _another_person(norm) and norm not in sex_cues and not (
@@ -571,7 +585,7 @@ def plan_burst(text: str, *, pointer: str | None, answers: Answers, meta: FieldM
         )
         suggestions = dict.fromkeys([fid for fid, _ in dialogue.topic_scores(clause.text)] + sorted(topics))
         for fid in suggestions:
-            if (fid not in topics or fid not in form or not askable(form[fid])
+            if (fid not in topics or fid not in form or not spoken(form[fid])
                     or (form[fid]["section"] == "general" and fid != pointer)):
                 continue
             if (mentions_other and fid not in {"a6_family_history", "b1_family_tb"}
@@ -580,7 +594,7 @@ def plan_burst(text: str, *, pointer: str | None, answers: Answers, meta: FieldM
             rule = _clause_rule(fid, clause, form, sex_cues)
             value_text = _value_position(fid, clause.text) if fid in {"name", "address"} else ""
             assignments.setdefault(fid, []).append(FieldAttempt(clause, rule, value_text))
-        if not topics and pointer in form and askable(form[pointer]) and not mentions_other and not other_subject:
+        if not topics and pointer in form and spoken(form[pointer]) and not mentions_other and not other_subject:
             rule = _bare_pointer(norm, form[pointer], clause.text)
             if rule.status != "none":
                 assignments.setdefault(pointer, []).append(FieldAttempt(clause, rule))
@@ -636,8 +650,16 @@ def _issue(fid: str, code: str, message: str) -> PointerOutcome:
     return PointerOutcome("reask", ValidationIssue(field_id=fid, code=code, message=message))
 
 
-def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
-                  confidence: float, spans: list[BurstSpan]) -> BurstResult:
+def resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta, confidence: float, spans: list[BurstSpan],
+                  form: FormSpec | None = None) -> BurstResult:
+    """Validate a plan's answers (and the AI's copied spans) against the live record. `form`: the record's form."""
+    form_def = current_form(form)
+    with form_scope(form_def):  # the rule helpers below read the form of this call
+        return _resolve_burst(plan, answers=answers, meta=meta, confidence=confidence, spans=spans)
+
+
+def _resolve_burst(plan: BurstPlan, *, answers: Answers, meta: FieldMeta,
+                   confidence: float, spans: list[BurstSpan]) -> BurstResult:
     form = load_form()["by_id"]
     pointer = plan.pointer
     eligible = {fid: items for fid, items in plan.attempts.items()

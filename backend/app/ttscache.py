@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
-from .forms import I18N_DIR, LANGS, askable, form_key, load_form, phrase, store_dir
+from .forms import I18N_DIR, LANGS, spoken, form_key, load_form, phrase, store_dir
 
 log = logging.getLogger("JanVaani.tts")
 FORMAT = "wav"
@@ -102,7 +102,7 @@ def _allowed_texts(key: str, lang: str) -> frozenset[str]:
     leads = [phrase(lang, "lead_first"), phrase(lang, "lead_switch"),
              *[x for x in phrase(lang, "lead_next").split("|") if x]]
     for f in load_form()["fields"]:
-        if not askable(f) or lang not in f.get("prompts", {}):
+        if not spoken(f) or lang not in f.get("prompts", {}):
             continue
         q = f["prompts"][lang]
         out.add(q)
@@ -210,7 +210,7 @@ async def warm_prompts(langs: list[str]) -> dict[str, int]:
     for lang in langs:
         for f in load_form()["fields"]:
             text = (f.get("prompts") or {}).get(lang)
-            if not text or not askable(f) or f.get("member", 1) != 1:
+            if not text or not spoken(f) or f.get("member", 1) != 1:
                 continue
             if _read(cache_key(text, lang)):
                 done["cached"] += 1

@@ -195,7 +195,8 @@ async def transcribe_wav(api_key: str, wav: bytes, lang: str) -> str | None:
     """One recorded clip -> text (browser extension). None on any failure: the caller falls back to browser speech.
     shortcut: fixed 25 s pieces can cut a word in two; split on silence if that shows up in practice."""
     url = os.environ.get("SARVAM_BATCH_STT_URL", "https://api.sarvam.ai/speech-to-text")
-    data = {"model": os.environ.get("SARVAM_BATCH_STT_MODEL", "saarika:v2.5"),
+    data = {"model": os.environ.get("SARVAM_BATCH_STT_MODEL", "saaras:v4"),
+            "mode": os.environ.get("SARVAM_STT_MODE", "codemix"),  # same mode as the live interview
             "language_code": BCP47.get(lang, "unknown")}  # unknown = Sarvam detects the language
     parts = []
     try:

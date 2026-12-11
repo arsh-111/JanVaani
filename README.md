@@ -294,7 +294,7 @@ extension** offers the zip and the developer-mode steps.
     hold; tidied text may only use the speaker's own words (no translation, no new facts). Conflicting answers, or
     rules and AI disagreeing on a structured answer, stay unresolved.
 * `POST /api/webform/transcribe?lang=` (raw `audio/wav`, ≤ 12 MB): Sarvam batch STT (`SARVAM_BATCH_STT_URL`,
-  `SARVAM_BATCH_STT_MODEL`, default `saarika:v2.5`, 25 s pieces). `503 stt_unavailable` (mock mode, no key, error)
+  `SARVAM_BATCH_STT_MODEL`, default `saaras:v4` with `SARVAM_STT_MODE` (default `codemix`), 25 s pieces). `503 stt_unavailable` (mock mode, no key, error)
   → the extension uses the browser's speech recognition.
 * Audit: one `webform_extract` line per call with counts only; transcripts are never logged or stored.
 

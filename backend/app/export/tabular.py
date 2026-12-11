@@ -8,7 +8,7 @@ import json
 import zipfile
 from typing import Any
 
-from ..forms import fields, load_form
+from ..forms import fields, load_form, worker_field
 from .standards import mapping_for, standards_of
 
 FIXED = [("record_id", "Record id (JanVaani)"), ("form_id", "Form"), ("form_version", "Form version"),
@@ -27,7 +27,7 @@ def columns(form_id: str) -> list[dict[str, Any]]:
         m = mapping_for(std, f["id"]) or {}
         col = {"column": f["id"], "label_en": f["label"].get("en", ""), "label_mr": f["label"].get("mr", ""),
                "label_hi": f["label"].get("hi", ""), "type": f["type"], "unit": f.get("unit", ""),
-               "role": m.get("role", ""), "code": " ".join(filter(None, [(m.get("code") or {}).get("system", ""),
+               "role": m.get("role") or ("interviewer" if worker_field(f) else ""), "code": " ".join(filter(None, [(m.get("code") or {}).get("system", ""),
                                                                        (m.get("code") or {}).get("code", "")])),
                "values": "; ".join(f"{o['value']} = {o['label'].get('en', '')}" for o in f.get("options", [])),
                "masked": "yes" if f["type"] == "identifier" or f.get("sensitive") else ""}

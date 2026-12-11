@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Icon } from "./icons";
 import { api, ApiError, download, pdfUrl } from "../lib/api";
 import { EXPORT_FORMATS } from "./ExportPanel";
 import { t, type Key, type Lang } from "../lib/i18n";
@@ -9,7 +10,7 @@ import { Editor, mask } from "./ReviewModal";
 export interface ReviewItem {
   field_id: string; section: string; label: string; type: string; value: unknown; display: string; transcript: string;
   confidence: number | null; status: string; sensitive: boolean; options: { value: string; label: string }[];
-  needs_look: string | null; reviewed_by: number | null;
+  needs_look: string | null; reviewed_by: number | null; worker?: boolean;
 }
 interface RecordView { id: string; status: string; locked: boolean; items: ReviewItem[] }
 
@@ -51,7 +52,7 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
   return (
     <Panel label={t(lang, "reviewBtn")} onClose={onClose} variant="drawer" width="sm:max-w-[680px]" testId="supervisor-review">
       <PanelHeader title={title} onClose={onClose} closeLabel={t(lang, "close")}
-        extra={<a href={pdfUrl(recordId, Date.now(), lang)} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-primary-dark">{t(lang, "open")} ↗</a>} />
+        extra={<a href={pdfUrl(recordId, Date.now(), lang)} target="_blank" rel="noreferrer" className="jw-btn min-h-11 px-3 text-sm text-primary-dark">{t(lang, "open")}<Icon name="external" className="h-4 w-4" /></a>} />
       <div className="flex flex-col gap-3 overflow-y-auto px-5 py-4">
         {!rec ? <p className="text-muted">…</p> : (
           <>
@@ -63,18 +64,19 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
                 ))}
               </div>
             )}
-            {open.length === 0 && <p className="rounded-2xl bg-ok px-4 py-3 text-ok-ink" data-testid="all-reviewed">✓ {t(lang, "allReviewed")}</p>}
+            {open.length === 0 && <p className="rounded-2xl bg-ok px-4 py-3 text-ok-ink" data-testid="all-reviewed"><Icon name="check" className="mr-1 inline h-4 w-4 align-[-3px]" />{t(lang, "allReviewed")}</p>}
             {error && <p className="rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
             {open.map((it) => (
               <div key={it.field_id} className="rounded-2xl border-[1.5px] border-line bg-surface p-4" data-testid="review-item">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-semibold">{it.label}</div>
+                    {it.worker && <span className="jw-tag mt-0.5 bg-soft text-ink" data-testid="by-interviewer">{t(lang, "byInterviewer")}</span>}
                     {it.transcript && <div className="mt-0.5 text-sm italic text-muted">{t(lang, "heard")}: “{it.transcript}”</div>}
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
                     {it.needs_look ? <span className="jw-tag bg-rv text-rv-ink" data-testid="look-reason">{t(lang, `why_${it.needs_look}` as Key)}</span>
-                      : it.status === "reviewed" ? <span className="jw-tag bg-ok text-ok-ink">✓ {t(lang, "reviewedTag")}</span> : null}
+                      : it.status === "reviewed" ? <span className="jw-tag gap-1 bg-ok text-ok-ink"><Icon name="check" className="h-3.5 w-3.5" />{t(lang, "reviewedTag")}</span> : null}
                     <ConfidenceBadge value={it.confidence} lang={lang} />
                   </div>
                 </div>
@@ -94,7 +96,7 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
                       <div className="flex gap-2">
                         {!MUST_CORRECT.has(it.needs_look) && it.value != null && it.value !== "" && (
                           <button disabled={busy} onClick={() => act(it.field_id, "confirm")} data-testid="confirm-item"
-                            className="jw-btn jw-outline min-h-11 text-sm">✓ {t(lang, "confirm")}</button>
+                            className="jw-btn jw-outline min-h-11 text-sm"><Icon name="check" />{t(lang, "confirm")}</button>
                         )}
                         <button onClick={() => { setDraft(it.value); setEditing(it.field_id); }} data-testid="correct-item"
                           className="jw-btn jw-ghost min-h-11 text-sm">{t(lang, "correct")}</button>

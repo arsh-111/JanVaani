@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Icon } from "./icons";
 import { api } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
 import { authError, checkPassword, passwordOk } from "../lib/password";
@@ -112,7 +113,7 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
           </label>
           <ul className="grid gap-1 text-sm" data-testid="password-rules" aria-live="polite">
             {([["len", "rule_len"], ["letter", "rule_letter"], ["digit", "rule_digit"], ["common", "rule_common"], ["personal", "rule_personal"], ["match", "rule_match"]] as const).map(([k, label]) => (
-              <li key={k} className={rules[k] ? "text-ok-ink" : "text-muted"} data-ok={rules[k]}>{rules[k] ? "✓" : "○"} {t(lang, label)}</li>
+              <li key={k} className={rules[k] ? "text-ok-ink" : "text-muted"} data-ok={rules[k]}><Icon name={rules[k] ? "check" : "circle"} className="mr-1 inline h-4 w-4 align-[-3px]" />{t(lang, label)}</li>
             ))}
           </ul>
           <button disabled={busy || !canSave} className="jw-btn jw-primary min-h-12" data-testid="auth-save">

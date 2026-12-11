@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Icon } from "./icons";
 import { LANGS, t, type Lang } from "../lib/i18n";
 
 export interface Fixtures {
@@ -70,13 +71,13 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
         ))}
         {wrong.map((s) => (
           <button key={s} type="button" data-testid="wrong-chip" disabled={disabled} onClick={() => onSay(s)} title="wrong / noisy answer"
-            className={`${chip} border-bad text-bad-ink`}>✗ {s}</button>
+            className={`${chip} border-bad text-bad-ink`}><Icon name="cross" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{s}</button>
         ))}
       </div>
       {(other.length > 0 || mixed.length > 0) && (
         <div className="mb-2">
           <button type="button" onClick={() => setShowOther(!showOther)} className="min-h-11 text-sm font-semibold text-primary-dark" aria-expanded={showOther}>
-            {showOther ? "▾" : "▸"} {t(lang, "otherLangs")}
+            <Icon name={showOther ? "chevronDown" : "chevronRight"} className="mr-1 inline h-4 w-4 align-[-3px]" />{t(lang, "otherLangs")}
           </button>
           {showOther && (
             <div className="flex flex-wrap gap-2">

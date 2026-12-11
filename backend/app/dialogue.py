@@ -15,7 +15,7 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from .forms import LANGS, askable, fields, form_key
+from .forms import LANGS, FormSpec, current_form, get_form, spoken
 from .textnorm import NUMBER_WORDS, normalize
 
 # question / request markers (normalised: nukta removed, chandrabindu -> anusvara)
@@ -95,18 +95,18 @@ def _tokens(text: str) -> list[str]:
 def _matchable(f: dict[str, Any]) -> bool:
     """Questions speech is matched against. A household block's questions are the same for every member: only
     member 1's copy is matched; the session then moves the match to the member being interviewed."""
-    return askable(f) and f.get("member", 1) == 1
+    return spoken(f) and f.get("member", 1) == 1
 
 
-def topic_index() -> tuple[dict[str, dict[str, float]], dict[str, float]]:
-    return _topic_index(form_key())
+def topic_index(form: FormSpec | None = None) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
+    return _topic_index(current_form(form).key)
 
 
 @lru_cache(maxsize=16)
 def _topic_index(key: str) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
     """field -> {keyword: weight}; IDF over the questions so distinctive words (खोकला, घाम) count most."""
     raw: dict[str, set[str]] = {}
-    for f in fields():
+    for f in get_form(key)["fields"]:
         if not _matchable(f) or f["section"] == "general":
             continue
         words = set(_tokens(HINTS.get(f["id"], "") + " " + " ".join(f.get("hints", []))))
@@ -130,9 +130,9 @@ def _hit(tok: str, kw: str) -> bool:
     return len(short) >= 4 and long_.startswith(short[:max(4, len(short) - 1)])
 
 
-def topic_scores(text: str) -> list[tuple[str, float]]:
+def topic_scores(text: str, form: FormSpec | None = None) -> list[tuple[str, float]]:
     toks = [t for t in _tokens(text) if t not in STOPWORDS]
-    index, _ = topic_index()
+    index, _ = topic_index(form)
     out = []
     for fid, kws in index.items():
         s = sum(w for kw, w in kws.items() if any(_hit(t, kw) for t in toks))
@@ -147,12 +147,12 @@ def _bare_prompt(f: dict[str, Any], lang: str) -> str:
     return p.split(": ", 1)[1] if f.get("member") and ": " in p else p
 
 
-def prompt_similarity(text: str) -> tuple[str | None, float]:
+def prompt_similarity(text: str, form: FormSpec | None = None) -> tuple[str | None, float]:
     norm = normalize(text)
     best, best_r = None, 0.0
     if len(norm) < 8:
         return None, 0.0
-    for f in fields():
+    for f in current_form(form)["fields"]:
         if not _matchable(f):
             continue
         for lang in LANGS:
@@ -208,10 +208,11 @@ def split_turns(text: str) -> list[str]:
     return turns
 
 
-def classify(text: str) -> dict[str, Any]:
+def classify(text: str, form: FormSpec | None = None) -> dict[str, Any]:
     """-> {"speaker": "asha"|"family"|"filler", "field_id": str|None, "reason": str, ...}"""
-    pid, ratio = prompt_similarity(text)
-    topics = topic_scores(text)
+    form = current_form(form)
+    pid, ratio = prompt_similarity(text, form)
+    topics = topic_scores(text, form)
     q = is_question_form(text)
     top_fid, top_score = topics[0] if topics else (None, 0.0)
     second = topics[1][1] if len(topics) > 1 else 0.0

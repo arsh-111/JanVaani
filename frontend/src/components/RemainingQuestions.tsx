@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Icon } from "./icons";
 import type { FieldRef, Texts } from "../lib/sessionMachine";
 import { t, type Lang } from "../lib/i18n";
 
@@ -32,7 +33,7 @@ export function RemainingQuestions({ remaining, sections, sectionTitles, lang, o
   return (
     <div className="mt-2">
       <button onClick={() => setOpen(!open)} className="min-h-11 text-sm font-semibold text-primary-dark" aria-expanded={open}>
-        {open ? "▾" : "▸"} {t(lang, "remainingQs", { n: remaining.length })}
+        <Icon name={open ? "chevronDown" : "chevronRight"} className="mr-1 inline h-4 w-4 align-[-3px]" />{t(lang, "remainingQs", { n: remaining.length })}
       </button>
       {open && (
         <div className="mt-1 flex flex-col gap-3">

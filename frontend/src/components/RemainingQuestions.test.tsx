@@ -13,7 +13,7 @@ describe("RemainingQuestions (grouped, translated, searchable)", () => {
   it("groups by translated section with per-section progress, no section codes on chips", () => {
     const onPick = vi.fn();
     render(<RemainingQuestions remaining={remaining} sections={sections} sectionTitles={titles} lang="mr" onPick={onPick} />);
-    fireEvent.click(screen.getByRole("button", { name: /▸/ }));
+    fireEvent.click(screen.getByRole("button", { name: /\(\d+\)/ }));
     const groups = screen.getAllByTestId("question-group");
     expect(groups.map((g) => within(g).getByRole("heading").textContent)).toEqual(["वैयक्तिक तपशील", "भाग A: जोखीम मूल्यांकन"]);
     expect(groups[0]).toHaveTextContent("5 पैकी 3 उत्तरे");
@@ -25,7 +25,7 @@ describe("RemainingQuestions (grouped, translated, searchable)", () => {
 
   it("filters by search text", () => {
     render(<RemainingQuestions remaining={remaining} sections={sections} sectionTitles={titles} lang="en" onPick={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: /▸/ }));
+    fireEvent.click(screen.getByRole("button", { name: /\(\d+\)/ }));
     fireEvent.change(screen.getByTestId("question-search"), { target: { value: "tele" } });
     expect(screen.getAllByTestId("remaining-item").map((b) => b.textContent)).toEqual(["Telephone"]);
     expect(screen.getAllByTestId("question-group")).toHaveLength(1);

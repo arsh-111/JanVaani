@@ -105,6 +105,6 @@ describe("supervisor: ASHA email addresses", () => {
     type("new-name", "Meena Jadhav");
     fireEvent.click(screen.getByTestId("add-email"));
     expect(await screen.findByText("Waiting for sign-up")).toBeInTheDocument();
-    expect(calls.find((c) => c.body)?.body).toEqual({ email: "meena.j@gmail.com", full_name: "Meena Jadhav", village: null });
+    expect(calls.find((c) => c.body)?.body).toEqual({ email: "meena.j@gmail.com", full_name: "Meena Jadhav", village: null, district: null, badge_no: null });
   });
 });

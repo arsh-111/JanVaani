@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Icon } from "./icons";
 import type { ManualEv, QuestionEv, ReaskEv } from "../lib/sessionMachine";
 import { langName, t, type Lang } from "../lib/i18n";
 import { AnswerInput } from "./AnswerInput";
@@ -37,7 +38,7 @@ export function ReaskDialog({ reask, manual, question, lang, speaking, onSpeak, 
           <div>
             <p className="jw-serif text-lg leading-snug" lang={sayLang}>{sayText}
               {sayLang !== lang && <span className="jw-tag ml-2 bg-line font-sans text-[10px] text-ink">{langName(sayLang)}</span>}</p>
-            {translation && <p className="mt-1 text-sm text-muted" data-testid="reask-translation">↳ {translation}</p>}
+            {translation && <p className="mt-1 flex inline-flex items-start gap-1 text-sm text-muted" data-testid="reask-translation"><Icon name="translation" className="mt-[3px] h-3.5 w-3.5 shrink-0" /><span>{translation}</span></p>}
             {reask?.message && reask.kind !== "clarify" && <p className="mt-1 text-sm text-bad-ink">{reask.message}</p>}
           </div>
         </div>

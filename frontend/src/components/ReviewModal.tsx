@@ -10,6 +10,7 @@ interface Item {
   field_id: string; section: string; label: string; type: string; value: unknown; display: string; transcript: string;
   confidence: number | null; status: string; method: string | null; sensitive: boolean;
   options: { value: string; label: string }[];
+  worker?: boolean; // the interviewer's own detail (name, badge, district...), not the family's answer
 }
 interface RecordView {
   id: string; locked: boolean; items: Item[]; issues: Issue[]; flags: string[]; score: Score & { symptom_yes: string[] };
@@ -89,12 +90,13 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
                 <tr><th className="py-2">{t(lang, "field")}</th><th className="hidden sm:table-cell">{t(lang, "heard")}</th><th>{t(lang, "value")}</th><th>{t(lang, "confidence")}</th></tr>
               </thead>
               <tbody>
-                {rec.items.map((it) => {
+                {[...rec.items].sort((a, b) => Number(!!b.worker) - Number(!!a.worker)).map((it) => {
                   const issue = issuesBy.get(it.field_id);
                   const flag = ["manual", "manual_pending", "needs_review", "skipped_by_worker", "edited"].includes(it.status) ? it.status : null;
                   return (
                     <tr key={it.field_id} className={`border-t border-line align-top ${issue ? "bg-bad/50" : ""}`}>
-                      <td className="py-2 pr-2"><span className="text-[10px] text-muted">{it.section}</span><div>{it.label}</div></td>
+                      <td className="py-2 pr-2"><span className="text-[10px] text-muted">{it.worker ? t(lang, "interviewerDetails") : it.section}</span><div>{it.label}</div>
+                        {it.worker && <span className="jw-tag mt-0.5 bg-soft text-ink" data-testid="by-interviewer">{t(lang, "byInterviewer")}</span>}</td>
                       <td className="hidden sm:table-cell py-2 pr-2 text-muted italic">{it.transcript}</td>
                       <td className="py-2 pr-2">
                         {editing && !rec.locked ? <Editor item={it} value={it.field_id in draft ? draft[it.field_id] : it.value}
@@ -123,7 +125,7 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
             <>
               {onResume && (
                 <button disabled={busy || editing} onClick={onResume} data-testid="review-resume" className="jw-btn jw-outline min-h-12">
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                  <Icon name="play" className="h-4 w-4" />
                   {t(lang, "resume")}
                 </button>
               )}

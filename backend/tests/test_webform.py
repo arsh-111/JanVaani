@@ -191,3 +191,25 @@ def test_transcribe_daily_limit(client, monkeypatch):  # noqa: F811
     r = post(_clip(0.5))
     assert r.status_code == 503 and r.json()["detail"]["code"] == "stt_quota"
     assert len(calls) == 2
+
+
+def test_extension_clips_use_saaras_v4(monkeypatch):
+    """The extension's clips go to saaras:v4 in the live interview's mode (saarika:v2.5 is retired)."""
+    import httpx
+    from app.providers import sarvam
+
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content)
+        return httpx.Response(200, json={"transcript": "नमस्कार"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(sarvam.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.delenv("SARVAM_BATCH_STT_MODEL", raising=False)
+    monkeypatch.delenv("SARVAM_STT_MODE", raising=False)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(b"\0\0" * 16000)
+    assert asyncio.run(sarvam.transcribe_wav("key", buf.getvalue(), "mr")) == "नमस्कार"
+    assert b'name="model"\r\n\r\nsaaras:v4' in sent[0] and b'name="mode"\r\n\r\ncodemix' in sent[0]

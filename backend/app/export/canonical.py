@@ -11,7 +11,7 @@ import re
 from datetime import date, datetime, timezone
 from typing import Any
 
-from ..forms import fields, load_form
+from ..forms import fields, load_form, worker_field
 from .standards import AGE, base_url, local_system, mapping_for, standards_of, template_id
 
 SCHEMA = "janvaani.record/1"
@@ -73,6 +73,11 @@ def _iso(d: datetime | None) -> str | None:
     return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).isoformat()
 
 
+def _worker_answer(answers: dict[str, Any], source: str) -> Any:
+    """What the interviewer gave on this record for one profile detail (badge number, district), if the form asks."""
+    return next((answers.get(f["id"]) for f in fields() if f.get("prefill") == source and answers.get(f["id"])), None)
+
+
 def record_doc(rec: Any, collector: Any | None = None) -> dict[str, Any]:
     """The canonical document of a submitted record (call inside the record's form scope)."""
     form = load_form()
@@ -93,6 +98,8 @@ def record_doc(rec: Any, collector: Any | None = None) -> dict[str, Any]:
                                 "value": value.isoformat() if isinstance(value, date) else value}
         if f.get("unit"):
             item["unit"] = f["unit"]
+        if worker_field(f):
+            item["answered_by"] = "worker"  # the interviewer's own detail, not the family's answer
         if f["type"] in ("choice", "yesno"):
             item["value_label"] = _label(f, v)
         elif f["type"] == "multi":
@@ -141,7 +148,9 @@ def record_doc(rec: Any, collector: Any | None = None) -> dict[str, Any]:
                     "village": role("village"), "lgd_village": role("lgd_village")},
         "facility": {"name": role("facility_name") or profile.get("sub_centre") or profile.get("phc"), "hfr_id": hfr},
         "collector": {"role": "field worker", "name": role("performer_name") or getattr(collector, "full_name", None),
-                      "id": getattr(collector, "id", None)},
+                      "id": getattr(collector, "id", None),
+                      "badge_no": _worker_answer(answers, "user.badge_no") or profile.get("badge_no"),
+                      "district": _worker_answer(answers, "user.district") or profile.get("district")},
         "encounter_date": str(role("encounter_date") or (rec.submitted_at.date().isoformat() if rec.submitted_at else "")),
         "answers": items,
         "age_code": AGE,

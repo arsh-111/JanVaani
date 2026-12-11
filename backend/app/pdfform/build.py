@@ -238,6 +238,8 @@ def build(analysis: dict[str, Any], translate: Translator | None = None,
                                         "type": f["type"]})
         f["section"] = sid
         f["pdf"] = {"page": it["page"], "label": it["label"]}
+        if not known_form and not f.get("scored"):
+            _suggest_worker(f, it["label"])
         if it["kind"] == "slot":
             if it.get("group"):
                 f["group"] = it["group"]
@@ -378,6 +380,45 @@ def _fits(it: dict[str, Any], c: dict[str, Any], score: float) -> bool:
     typ, kind = field_type_from_label(it["label"])
     same = c["type"] == typ or {c["type"], typ} <= {"int", "number"}
     return same and (kind is None or c.get("kind") == kind)
+
+
+# Questions the interviewer answers about themselves or the visit, recognised from the label (en / hi / mr).
+# Only a suggestion: the supervisor confirms each one in the draft review before the form is published.
+_NOT_WORKER = re.compile(r"head of|household|family|respondent|patient|beneficiary|father|mother|husband|wife|"
+                         r"spouse|guardian|child|member|कुटुंब|परिवार|मुखिया|प्रमुख|लाभार्थी|रुग्ण|मरीज|पति|पत्नी|वडील|पिता|आई|माता", re.I)
+_WORKER_RULES = [
+    (r"\b(anm|mpw)\b", "user.mpw_anm_name"),
+    (r"\b(asha|surveyor|interviewer|enumerator|investigator|field worker|health worker|volunteer)\b|आशा|सर्वेक्षक|"
+     r"सर्वेक्षणकर्ता|स्वयंसेविका", "user.name"),
+    (r"\b(badge|employee|staff)\s*(no|number|id|code)\b|बॅज|बैज|कर्मचारी क्र", "user.badge_no"),
+    (r"\bdistrict\b|जिल्हा|जिला", "user.district"),
+    (r"\b(block|taluka|tehsil)\b|तालुका|तहसील|ब्लॉक", "user.block"),
+    (r"\bphc\b|primary health cent(re|er)|प्राथमिक आरोग्य", "user.phc"),
+    (r"\bsub[- ]?cent(re|er)\b|उपकेंद्र|उप केंद्र", "user.sub_centre"),
+    (r"\bvillage\b|गाव|गांव|ग्राम", "user.village"),
+    (r"\bdate of (the )?(survey|visit|interview|filling|screening|assessment|enrol?ment)\b|सर्वेक्षण.*(दिनांक|तारीख)|"
+     r"भेटीची (तारीख|दिनांक)", "today"),
+]
+
+
+def worker_suggestion(label: str) -> str | None:
+    """'user.<key>' / 'today' when the label asks for the interviewer's own detail, else None."""
+    if _NOT_WORKER.search(label):
+        return None
+    for pat, src in _WORKER_RULES:
+        if re.search(pat, label, re.I):
+            return src
+    return None
+
+
+def _suggest_worker(f: dict[str, Any], label: str) -> None:
+    f.pop("prefill", None)  # a borrowed lexicon concept's prefill is the CBAC's, not this form's
+    src = worker_suggestion(label)
+    if not src:
+        return
+    f["answered_by"], f["worker_suggested"] = "worker", True
+    if (src == "today") == (f["type"] == "date") and (src == "today" or f["type"] == "text"):
+        f["prefill"] = src  # otherwise typed by the interviewer at the start
 
 
 def field_type_from_label(label: str) -> tuple[str, str | None]:

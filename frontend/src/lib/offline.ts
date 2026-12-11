@@ -38,15 +38,36 @@ export const offline = {
   },
 };
 
-/** Upload audio captured while offline and return queued WS messages to replay. */
+/** The server accepts at most 16 MB per upload; parts stay well below it. */
+export const AUDIO_PART_BYTES = 8 * 1024 * 1024;
+
+/** Consecutive chunks grouped into parts of at most `limit` bytes (a single larger chunk is a part on its own). */
+export function audioParts(chunks: ArrayBuffer[], limit = AUDIO_PART_BYTES): ArrayBuffer[][] {
+  const parts: ArrayBuffer[][] = [];
+  let cur: ArrayBuffer[] = [];
+  let size = 0;
+  for (const c of chunks) {
+    if (cur.length && size + c.byteLength > limit) { parts.push(cur); cur = []; size = 0; }
+    cur.push(c);
+    size += c.byteLength;
+  }
+  if (cur.length) parts.push(cur);
+  return parts;
+}
+
+/** Upload audio captured while offline and return queued WS messages to replay. A part that fails to upload is
+ *  kept on the device for the next sync instead of being dropped. */
 export async function syncOffline(token: string | null): Promise<any[]> {
   const audio = await offline.drain("audio");
   const byRecord = new Map<string, ArrayBuffer[]>();
   for (const a of audio) byRecord.set(a.recordId, [...(byRecord.get(a.recordId) || []), a.pcm]);
   for (const [rid, chunks] of byRecord) {
-    const blob = new Blob(chunks);
-    await fetch(`/api/records/${rid}/audio`, { method: "POST", body: blob, headers: token ? { Authorization: `Bearer ${token}` } : {} })
-      .catch(() => undefined);
+    for (const part of audioParts(chunks)) {
+      const ok = await fetch(`/api/records/${rid}/audio`, { method: "POST", body: new Blob(part), headers: token ? { Authorization: `Bearer ${token}` } : {} })
+        .then((r) => r.ok || r.status === 413 || r.status === 404 || r.status === 403)  // never retry what the server refuses
+        .catch(() => false);
+      if (!ok) for (const c of part) await offline.saveAudio(rid, c);
+    }
   }
   return offline.drain("outbox");
 }

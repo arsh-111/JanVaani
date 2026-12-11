@@ -199,7 +199,7 @@ def test_mapping_checks_codes():
             check_code({**bad, "display": "x"}, "q")
 
 
-def test_new_answer_types(monkeypatch):
+def test_new_answer_types():
     from app import extraction, validation
 
     assert validation._check_abha_number("12 3456 7890 1234") == "12-3456-7890-1234"
@@ -212,10 +212,9 @@ def test_new_answer_types(monkeypatch):
     assert re.fullmatch(validation.HFR_ID, "IN2710000123") and not re.fullmatch(validation.HFR_ID, "2710000123")
 
     form = {"by_id": {t: {"id": t, "type": t} for t in ("abha_number", "abha_address", "lgd_code", "hfr_id")}}
-    monkeypatch.setattr(extraction, "load_form", lambda: form)
-    assert extraction.extract("abha_address", "kavita dot p at the rate abdm").value == "kavita.p@abdm"
-    assert extraction.extract("hfr_id", "IN 2710 000 123").value == "IN2710000123"
-    assert extraction.extract("lgd_code", "563412").value == "563412"
+    assert extraction.extract("abha_address", "kavita dot p at the rate abdm", form).value == "kavita.p@abdm"
+    assert extraction.extract("hfr_id", "IN 2710 000 123", form).value == "IN2710000123"
+    assert extraction.extract("lgd_code", "563412", form).value == "563412"
 
 
 # --- offline HL7 validator (dev / CI only: needs Java, validator_cli.jar and the NRCeS ndhm.in package) ----------

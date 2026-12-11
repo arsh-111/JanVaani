@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { Icon } from "./icons";
 
 const stack: object[] = []; // open panels, topmost last: only the top one handles keys
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
@@ -61,7 +62,7 @@ export function PanelHeader({ title, onClose, closeLabel, extra }: { title: stri
       {extra}
       {onClose && (
         <button type="button" onClick={onClose} aria-label={closeLabel}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-2xl text-muted hover:bg-bg">×</button>
+          className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-bg"><Icon name="close" /></button>
       )}
     </div>
   );

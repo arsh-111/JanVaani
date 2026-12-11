@@ -1845,6 +1845,7 @@
   "mr": "CBAC · NCD व TB"
  },
  "scoring": {
+  "high_risk_above": 4,
   "actions": [
    {
     "id": "risk_high",

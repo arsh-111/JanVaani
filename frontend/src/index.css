@@ -87,3 +87,6 @@ select, input, textarea { color: var(--ink); background-color: var(--surface); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Devanagari needs more leading than Latin: matras and conjuncts clip at "snug". Unlayered, so it beats utilities. */
+.jw-serif:lang(hi), .jw-serif:lang(mr) { line-height: 1.5; }
