@@ -102,6 +102,7 @@ def edit_draft_field(d: Path, field_id: str, patch: dict[str, Any]) -> dict[str,
     if f is None:
         raise FormPdfError("Unknown question.")
     fixed = bool(f.get("scored")) or f["type"] == "derived"
+    f["human"] = True  # the supervisor's own: form AI never changes it again
     if "label" in patch:
         f["label"] = {**f.get("label", {}), **_texts(patch["label"], "Label")}
     if "prompts" in patch:
@@ -111,6 +112,7 @@ def edit_draft_field(d: Path, field_id: str, patch: dict[str, Any]) -> dict[str,
     if "include" in patch:
         if patch["include"]:
             f.pop("excluded", None)
+            f.pop("ai_note", None)
         else:
             f["excluded"] = True
     if "kind" in patch:
@@ -282,6 +284,51 @@ def edit_draft_form(d: Path, patch: dict[str, Any]) -> dict[str, Any]:
     return form
 
 
+def _blocked_by(form: dict[str, Any], gone: set[str]) -> dict[str, Any] | None:
+    """A kept question that still needs one of `gone` (its condition, bands, derived score or a group's member
+    count), else None."""
+    from ..forms import condition_fields
+
+    counts = {g["count_field"]: g for g in form.get("groups", []) if g.get("count_field")}
+    for f in form["fields"]:
+        if f["id"] in gone or f.get("excluded"):
+            continue
+        needs = condition_fields(f.get("applies_if")) | {f.get("derived_from"), (f.get("bands_by") or {}).get("field")}
+        if f.get("group"):
+            needs |= {g for g, grp in counts.items() if grp["id"] == f["group"]}
+        if needs & gone:
+            return f
+    return None
+
+
+def _write(d: Path, form: dict[str, Any], layout: dict[str, Any], gone: set[str]) -> None:
+    form["fields"] = [f for f in form["fields"] if f["id"] not in gone]
+    form["sections"] = [s for s in form["sections"] if any(f["section"] == s["id"] for f in form["fields"])]
+    (d / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
+    (d / "layout.json").write_text(json.dumps({k: v for k, v in layout.items() if k not in gone},
+                                              ensure_ascii=False, indent=1), encoding="utf-8")
+    reload_form()
+
+
+def delete_draft_field(d: Path, field_id: str) -> dict[str, Any]:
+    """Remove a question from the draft for good, with where it goes on the PDF (published versions keep theirs).
+    Refused while another question depends on it, or when it is the last one."""
+    draft = read_draft(d)
+    if not draft:
+        raise FormPdfError("There is no draft form to edit.")
+    form, layout, _ = draft
+    f = next((x for x in form["fields"] if x["id"] == field_id), None)
+    if f is None:
+        raise FormPdfError("Unknown question.")
+    if len(form["fields"]) == 1:
+        raise FormPdfError("Keep at least one question.")
+    user = _blocked_by(form, {field_id})
+    if user is not None:
+        raise FormPdfError(f"'{user['label']['en']}' depends on this question; delete or change that one first.")
+    _write(d, form, layout, {field_id})
+    return f
+
+
 def finalize_draft(d: Path) -> dict[str, Any]:
     """Before publishing: drop excluded questions (and where they go on the PDF). Refused while a kept question
     still depends on an excluded one (its condition, bands, derived score or a group's member count)."""
@@ -290,24 +337,12 @@ def finalize_draft(d: Path) -> dict[str, Any]:
         raise FormPdfError("There is no draft form to publish.")
     form, layout, report = draft
     out = {f["id"] for f in form["fields"] if f.get("excluded")}
-    keep = [f for f in form["fields"] if not f.get("excluded")]
-    if not keep:
+    if len(out) == len(form["fields"]):
         raise FormPdfError("Keep at least one question.")
-    from ..forms import condition_fields
-
-    counts = {g["count_field"]: g for g in form.get("groups", []) if g.get("count_field")}
-    for f in keep:
-        needs = condition_fields(f.get("applies_if")) | {f.get("derived_from"), (f.get("bands_by") or {}).get("field")}
-        if f.get("group"):
-            needs |= {g for g, grp in counts.items() if grp["id"] == f["group"]}
-        if needs & out:
-            raise FormPdfError(f"'{f['label']['en']}' depends on an excluded question; include it again first.")
-    form["fields"] = keep
-    form["sections"] = [s for s in form["sections"] if any(f["section"] == s["id"] for f in keep)]
-    (d / "form.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
-    (d / "layout.json").write_text(json.dumps({k: v for k, v in layout.items() if k not in out},
-                                              ensure_ascii=False, indent=1), encoding="utf-8")
-    reload_form()
+    f = _blocked_by(form, out)
+    if f is not None:
+        raise FormPdfError(f"'{f['label']['en']}' depends on an excluded question; include it again first.")
+    _write(d, form, layout, out)
     return report
 
 

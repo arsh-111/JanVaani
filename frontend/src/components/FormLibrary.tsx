@@ -14,6 +14,7 @@ export interface Question {
   group?: string | null; needs_review?: boolean; confidence?: number | null; untranslated?: string[]; machine?: string[];
   added?: boolean;
   worker?: boolean; prefill?: string | null; worker_suggested?: boolean; // answered by the interviewer themselves
+  ai?: boolean; ai_note?: string | null; // tidied by form AI (suggestions to check); ai_note: why it was switched off
 }
 export interface FormInfo {
   version: string; title: Texts; uploaded: boolean; draft?: boolean;
@@ -22,6 +23,7 @@ export interface FormInfo {
   form_id?: string; library_version?: number; status?: string; builtin?: boolean;
   groups?: { id: string; max?: number; rows?: number; count_field?: string }[]; untranslated?: number;
   source_lang?: Lang; deva_lang?: Lang;
+  form_ai?: boolean; // Groq can tidy and translate this draft
 }
 export interface VersionRow { form_id: string; version: number; status: string; builtin: boolean; filename: string; question_count: number }
 export interface LibraryForm {

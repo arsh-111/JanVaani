@@ -94,3 +94,39 @@ describe("Form review: who answers a question", () => {
     expect(screen.getByTestId("publish-warn-suggested")).toHaveTextContent("1 interviewer question(s)");
   });
 });
+
+describe("Form review: delete a question, AI suggestions", () => {
+  const draft = (over: Partial<FormInfo> = {}): FormInfo => ({
+    version: "pdf-x", title: { en: "Survey" }, uploaded: true, draft: true, source: { filename: "s.pdf" },
+    scoring: { enabled: false }, warnings: [], form_ai: true,
+    questions: [
+      { id: "office", section: "form", type: "text", label: "FOR OFFICE USE ONLY", prompt: { en: "Office?" }, page: 1,
+        generated: true, applies_if: null, options: [], excluded: true, ai: true, ai_note: "office-use heading" },
+      { id: "name", section: "form", type: "text", label: "Name of the person", prompt: { en: "What is the person's name?" },
+        page: 1, generated: true, applies_if: null, options: [], ai: true },
+    ],
+    ...over,
+  });
+
+  it("deletes after a confirmation, shows why AI left a question out, and runs Tidy with AI", async () => {
+    const calls = mockFetch((url) => (url.endsWith("/tidy") ? { ...draft(), ai: { asked: 2, dropped: 1, worker: 0 } } : draft()));
+    const onDraft = vi.fn();
+    render(<FormDraft draft={draft()} lang="en" base="/api/forms/s/versions/1" onDraft={onDraft} onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    expect(screen.getAllByTestId("ai-tag")).toHaveLength(2);
+    expect(screen.getByTestId("ai-note")).toHaveTextContent("Left out by AI: office-use heading");
+    fireEvent.click(screen.getAllByTestId("delete-question")[0]);
+    expect(calls.some((c) => c.init?.method === "DELETE")).toBe(false); // asks first
+    fireEvent.click(screen.getByTestId("delete-yes"));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "DELETE")).toBe(true));
+    expect(calls.find((c) => c.init?.method === "DELETE")!.url).toBe("/api/forms/s/versions/1/fields/office");
+    fireEvent.click(screen.getByTestId("tidy-ai"));
+    await waitFor(() => expect(screen.getByText(/AI looked at 2 questions: 1 left out/)).toBeInTheDocument());
+    expect(calls.some((c) => c.url === "/api/forms/s/versions/1/tidy" && c.init?.method === "POST")).toBe(true);
+  });
+
+  it("has no AI button when form AI is off", () => {
+    mockFetch(() => draft());
+    render(<FormDraft draft={draft({ form_ai: false })} lang="en" base="/api/forms/s/versions/1" onDraft={vi.fn()} onPublished={vi.fn()} onDiscarded={vi.fn()} />);
+    expect(screen.queryByTestId("tidy-ai")).toBeNull();
+  });
+});

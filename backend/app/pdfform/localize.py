@@ -9,9 +9,9 @@ A form PDF may be printed in English, Marathi or Hindi (or a mix). The build alw
 When the supervisor translates a draft, every missing text is filled, in this order:
   1. translation memory (DB table translation_memory): wording translated before, by a supervisor ("human"), from
      the CBAC lexicon ("lexicon") or an earlier machine draft ("machine"). Seen once, never translated again.
-  2. the local IndicTrans2 models (app/mt.py), when installed: any direction between en, hi and mr. Translation is
-     100% local: no form wording is ever sent to an external service.
-  3. otherwise the slot keeps the source wording and the review screen counts it as untranslated, to type.
+  2. the local IndicTrans2 models (app/mt.py), when installed: any direction between en, hi and mr, on this server.
+  3. Groq (formai.py), when a key is set and FORM_AI is on: only the blank form's wording is sent, never answers.
+  4. otherwise the slot keeps the source wording and the review screen counts it as untranslated, to type.
 Machine wording is marked for review; nothing the supervisor typed is ever overwritten, and a published version
 never changes. Whatever the supervisor types goes into the memory, so the next form starts better.
 """
@@ -229,7 +229,11 @@ def translate_draft(db: Session, d: Path, translator=None) -> dict[str, Any]:
                              "model_installed": mt.available(),
                              "source_lang": form["source_lang"], "deva_lang": form["deva_lang"]}
     if translator is None:
-        translator = _local_translator if stats["model_installed"] else None
+        from .formai import groq_translator
+
+        chain = [t for t in (_local_translator if stats["model_installed"] else None, groq_translator()) if t]
+        stats["ai"] = len(chain) > (1 if stats["model_installed"] else 0)
+        translator = _chain(chain) if chain else None
     deadline = time.monotonic() + TIME_BUDGET_S
 
     # What each text needs is decided once, up front: filling a Devanagari text's English turns it English-source.
@@ -263,6 +267,19 @@ def translate_draft(db: Session, d: Path, translator=None) -> dict[str, Any]:
     stats["remaining"] = sum(1 for t in _texts(form) if missing_langs(t, form))
     _save(d, form)
     return stats
+
+
+def _chain(translators: list) -> Any:
+    """Each translator in turn, for what the ones before it could not translate."""
+    def run(texts: list[str], src: str, tgt: str, deadline: float) -> dict[str, str]:
+        done: dict[str, str] = {}
+        for tr in translators:
+            left = [x for x in texts if x not in done]
+            if not left or time.monotonic() >= deadline:
+                break
+            done.update({k: v for k, v in tr(left, src, tgt, deadline).items() if v})
+        return done
+    return run
 
 
 def _local_translator(texts: list[str], src: str, tgt: str, deadline: float) -> dict[str, str]:
