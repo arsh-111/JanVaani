@@ -56,6 +56,14 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
     setNote(t(lang, "translateDone", { memory: s.from_memory, machine: s.machine, remaining: s.remaining }) +
       (s.remaining && !s.model_installed ? " " + t(lang, "translateNoModel") : ""));
   });
+  const remove = (id: string) =>
+    call(() => api<FormInfo>(`${base}/fields/${encodeURIComponent(id)}`, { method: "DELETE" }), (d) => { onDraft(d); setEditing(null); });
+  const [aiNote, setAiNote] = useState<string | null>(null);
+  const tidy = () => call(() => api<FormInfo & { ai: Record<string, number | boolean> | null }>(`${base}/tidy`, { method: "POST" }), (d) => {
+    onDraft(d);
+    const s = d.ai ?? {};
+    setAiNote(s.failed ? t(lang, "tidyFailed") : t(lang, "tidyDone", { asked: Number(s.asked ?? 0), dropped: Number(s.dropped ?? 0), worker: Number(s.worker ?? 0) }));
+  });
   const setSource = (l: Lang) => call(() => api<FormInfo>(base, { method: "PATCH", json: { source_lang: l } }), onDraft);
 
   const kept = draft.questions.filter((q) => !q.excluded);
@@ -72,7 +80,8 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
     <ol className="mt-3 divide-y divide-line rounded-xl border-[1.5px] border-line" data-testid="draft-questions">
       {qs.map((q) => (
         <QuestionRow key={q.id} q={q} lang={lang} busy={busy} editing={editing === q.id}
-          onEdit={() => setEditing(q.id)} onCancel={() => setEditing(null)} onSave={(patch) => void save(q.id, patch)} />
+          onEdit={() => setEditing(q.id)} onCancel={() => setEditing(null)} onSave={(patch) => void save(q.id, patch)}
+          onDelete={() => void remove(q.id)} />
       ))}
     </ol>
   );
@@ -112,6 +121,10 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
           <p className="text-xs text-muted">{t(lang, "reviewHelp")}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-bg p-3 text-sm">
             <span className="flex-1" data-testid="read-summary">{t(lang, "readSummary", { n: draft.questions.length, check: toCheck, added, out })}</span>
+            {draft.form_ai && (
+              <button type="button" disabled={busy} onClick={() => void tidy()} className="jw-btn jw-outline min-h-11 text-sm"
+                title={t(lang, "tidyHelp")} data-testid="tidy-ai">{t(lang, "tidyAi")}</button>
+            )}
             {toCheck > 0 && (
               <label className="flex min-h-11 items-center gap-2 text-sm">
                 <input type="checkbox" className="h-5 w-5 accent-primary" checked={onlyCheck} onChange={(e) => setOnlyCheck(e.target.checked)} data-testid="only-check" />
@@ -119,6 +132,7 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
               </label>
             )}
           </div>
+          {aiNote && <p role="status" className="mt-2 text-sm text-muted" data-testid="tidy-note">{aiNote}</p>}
           {groups.map((g) => (
             <div key={g.id} className="mt-2 flex flex-wrap items-end gap-2 rounded-xl bg-bg p-3 text-sm" data-testid="group-settings">
               <label className="text-xs font-semibold">{t(lang, "groupMax")}
@@ -215,9 +229,11 @@ export function FormDraft({ draft, lang, base, onDraft, onPublished, onDiscarded
   );
 }
 
-function QuestionRow({ q, lang, busy, editing, onEdit, onCancel, onSave }: {
-  q: Question; lang: Lang; busy: boolean; editing: boolean; onEdit: () => void; onCancel: () => void; onSave: (patch: Record<string, unknown>) => void;
+function QuestionRow({ q, lang, busy, editing, onEdit, onCancel, onSave, onDelete }: {
+  q: Question; lang: Lang; busy: boolean; editing: boolean; onEdit: () => void; onCancel: () => void;
+  onSave: (patch: Record<string, unknown>) => void; onDelete: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   return (
     <li className={`px-3 py-2 text-sm ${q.excluded ? "opacity-60" : ""}`} data-testid="draft-question">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -227,6 +243,7 @@ function QuestionRow({ q, lang, busy, editing, onEdit, onCancel, onSave }: {
           {q.added && <span className="jw-tag bg-soft text-ink" data-testid="added-tag">{t(lang, "addedTag")}</span>}{" "}
           {q.worker && <span className="jw-tag bg-soft text-ink" data-testid="worker-tag">{t(lang, "byWorker")}</span>}{" "}
           {q.worker_suggested && <span className="jw-tag bg-rv text-rv-ink" data-testid="suggested-tag">{t(lang, "suggestedTag")}</span>}{" "}
+          {q.ai && <span className="jw-tag bg-rv text-rv-ink" data-testid="ai-tag" title={t(lang, "aiTagHelp")}>{t(lang, "aiTag")}</span>}{" "}
           {q.excluded && <span className="jw-tag bg-line text-ink">{t(lang, "excludedTag")}</span>}{" "}
           {q.fillable && <span className="jw-tag bg-soft text-ink">{t(lang, "fillableTag")}</span>}{" "}
           {q.scored && <span className="jw-tag bg-soft text-ink">{t(lang, "fixedTag")}</span>}{" "}
@@ -237,9 +254,23 @@ function QuestionRow({ q, lang, busy, editing, onEdit, onCancel, onSave }: {
           )}{" "}
           {(q.machine?.length ?? 0) > 0 && <span className="jw-tag bg-rv text-rv-ink">{t(lang, "machineTag")}</span>}
           {q.prompt[lang] && <div className="text-xs text-muted">{q.prompt[lang]}</div>}
+          {q.excluded && q.ai_note && <div className="text-xs text-rv-ink" data-testid="ai-note">{t(lang, "aiSwitchedOff", { why: q.ai_note })}</div>}
         </div>
-        {!editing && (
-          <button className="jw-btn jw-ghost min-h-11 text-sm" onClick={onEdit} data-testid="edit-question">{t(lang, "editQuestion")}</button>
+        {!editing && !confirming && (
+          <div className="flex gap-1">
+            <button className="jw-btn jw-ghost min-h-11 text-sm" onClick={onEdit} data-testid="edit-question">{t(lang, "editQuestion")}</button>
+            <button className="jw-btn jw-ghost min-h-11 text-sm text-bad-ink" onClick={() => setConfirming(true)} data-testid="delete-question">
+              {t(lang, "deleteQuestion")}
+            </button>
+          </div>
+        )}
+        {confirming && (
+          <div className="flex flex-wrap items-center gap-1" role="group" data-testid="delete-confirm">
+            <span className="text-sm">{t(lang, "deleteConfirm")}</span>
+            <button disabled={busy} className="jw-btn jw-outline min-h-11 border-bad text-sm text-bad-ink" data-testid="delete-yes"
+              onClick={() => { setConfirming(false); onDelete(); }}>{t(lang, "deleteQuestion")}</button>
+            <button className="jw-btn jw-ghost min-h-11 text-sm" onClick={() => setConfirming(false)}>{t(lang, "cancel")}</button>
+          </div>
         )}
       </div>
       {editing && <QuestionEditor q={q} lang={lang} busy={busy} onCancel={onCancel} onSave={onSave} />}

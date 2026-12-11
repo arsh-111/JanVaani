@@ -1,6 +1,7 @@
 """Form library: upload a PDF, review and edit the draft, place answers, map standards, publish."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -16,6 +17,7 @@ from ..db import User, audit, get_db
 from ..forms import LANGS, form_scope, get_form as form_at, registry, worker_field
 
 router = APIRouter()
+log = logging.getLogger("JanVaani")
 
 
 def _form_view(form: dict[str, Any], report: dict[str, Any], uploaded: bool,
@@ -48,6 +50,7 @@ def _form_view(form: dict[str, Any], report: dict[str, Any], uploaded: bool,
                   "page": f.get("pdf", {}).get("page", -1) + 1, "generated": bool(f.get("generated")),
                   "added": bool(f.get("added")),
                   "worker": worker_field(f), "prefill": f.get("prefill"), "worker_suggested": bool(f.get("worker_suggested")),
+                  "ai": bool(f.get("ai")) and not f.get("human"), "ai_note": f.get("ai_note"),
                   "untranslated": sorted(set(untranslated(f["label"]) + untranslated(f.get("prompts")))),
                   "options": [{"value": o["value"], "label": o["label"]["en"], "labels": o["label"],
                                "score": o.get("score"), "on_pdf": o.get("on_pdf", True), "code": o.get("code")}
@@ -80,8 +83,10 @@ def _version_view(v: Any) -> dict[str, Any]:
     if not got:
         raise HTTPException(status_code=404, detail="The files of this form version are missing")
     form, layout, report = got
+    from ..pdfform import formai
+
     return {**_form_view(form, report, not v.builtin, layout), **_version_row(v), "draft": v.status == "draft",
-            "library_version": v.version}
+            "library_version": v.version, "form_ai": formai.enabled()}
 
 
 def _version_or_404(db: Any, form_id: str, version: int) -> Any:
@@ -135,7 +140,8 @@ async def upload_form(request: Request, form_id: str | None = None,
                       user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
     """Upload a form PDF (raw application/pdf body). It is read into a *draft* version: of `form_id` when given,
     else of the form its title names (new or existing). The supervisor reviews and edits it, then publishes it;
-    interviews never see a draft. No external service is called: reading, OCR and translation run on this server."""
+    interviews never see a draft. Reading and OCR run on this server; when form AI is on (formai.py) the blank
+    form's wording then goes to Groq once, to tidy the questions (as suggestions to review)."""
     from ..pdfform.store import FormPdfError
 
     data = await bodylimit.read_body(request, bodylimit.PDF_MAX_BYTES)
@@ -153,12 +159,13 @@ async def upload_form(request: Request, form_id: str | None = None,
         v = await run_in_threadpool(work)
     except (FormPdfError, registry.RegistryError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    ai = await run_in_threadpool(_tidy, v, 25.0)
     with get_db() as db:
         v = registry.get_version(db, v.form_id, v.version)
         view = _version_view(v)
         audit(db, "form_upload", user.id, None, form_id=v.form_id, version=v.version, filename=name,
               sha256=v.sha256, questions=len(view["questions"]))
-        return view
+        return {**view, "ai": ai}
 
 
 @router.get("/api/forms/{form_id}/versions/{version}")
@@ -253,6 +260,22 @@ def add_form_field(form_id: str, version: int, body: NewFieldIn,
             raise HTTPException(status_code=422, detail=str(e)) from e
         audit(db, "form_draft_add", user.id, None, form_id=form_id, version=version, field=f["id"], type=f["type"])
         return {**_version_view(v), "added_id": f["id"]}
+
+
+@router.delete("/api/forms/{form_id}/versions/{version}/fields/{field_id}")
+def delete_form_field(form_id: str, version: int, field_id: str,
+                      user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Delete a question from a draft (stray text read as a question, a duplicate...). Published versions never change."""
+    from ..pdfform.store import FormPdfError, delete_draft_field
+
+    with get_db() as db:
+        v = _draft_or_422(db, form_id, version)
+        try:
+            delete_draft_field(registry.dir_of(v), field_id)
+        except FormPdfError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        audit(db, "form_draft_delete", user.id, None, form_id=form_id, version=version, field=field_id)
+        return _version_view(v)
 
 
 class PlaceIn(BaseModel):
@@ -398,6 +421,36 @@ def translate_form_version(form_id: str, version: int, user: User = Depends(requ
         stats = localize.translate_draft(db, registry.dir_of(v))
         audit(db, "form_translate", user.id, None, form_id=form_id, version=version, **stats)
         return {**_version_view(v), "translation": stats}
+
+
+def _tidy(v: Any, deadline_s: float) -> dict[str, Any] | None:
+    """Form AI over a draft: suggestions only, never an error for the supervisor (the form stays as read)."""
+    from ..pdfform import formai
+
+    if not formai.enabled():
+        return None
+    try:
+        return formai.tidy_draft(registry.dir_of(v), deadline_s=deadline_s)
+    except Exception:  # noqa: BLE001  the upload never fails because of the AI step
+        log.exception("form AI tidy failed")
+        return {"failed": True}
+
+
+@router.post("/api/forms/{form_id}/versions/{version}/tidy")
+def tidy_form_version(form_id: str, version: int, user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
+    """Tidy with AI (again): the draft's questions the AI has not looked at yet and the supervisor has not edited."""
+    from ..pdfform import formai
+
+    if not formai.enabled():
+        raise HTTPException(status_code=409, detail={"code": "form_ai_off"})
+    with get_db() as db:
+        v = _draft_or_422(db, form_id, version)
+    stats = _tidy(v, 120.0)
+    with get_db() as db:
+        v = _draft_or_422(db, form_id, version)
+        audit(db, "form_ai_tidy", user.id, None, form_id=form_id, version=version,
+              **{k: val for k, val in (stats or {}).items() if isinstance(val, (int, bool))})
+        return {**_version_view(v), "ai": stats}
 
 
 @router.post("/api/forms/{form_id}/versions/{version}/publish")
