@@ -146,7 +146,7 @@ export class Segmenter {
   private last = 0; // last loud block
   private n = 0;
 
-  constructor(private block: number, private pause = 0.7, private minSpeech = 0.5, private maxLen = 20, private lead = 0.3,
+  constructor(private block: number, private pause = 0.5, private minSpeech = 0.5, private maxLen = 10, private lead = 0.3,
     private tail = 0.2) {}
 
   push(rms: number): [number, number] | null {

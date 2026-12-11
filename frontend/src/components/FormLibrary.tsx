@@ -4,6 +4,7 @@ import { t, type Lang } from "../lib/i18n";
 import { FormDraft } from "./FormDraft";
 import { Icon } from "./icons";
 import { SectionHeader } from "./SectionHeader";
+import { UploadProgress, type Progress } from "./UploadProgress";
 
 type Texts = Partial<Record<Lang, string>>;
 export interface Question {
@@ -48,6 +49,7 @@ export function FormLibrary({ lang, onDrafts }: { lang: Lang; onDrafts?: (n: num
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const uploadFor = useRef<string | null>(null); // a new version of this form, else a new form
+  const [progress, setProgress] = useState<Progress | null>(null);
 
   const refresh = () => api<LibraryForm[]>("/api/forms").then(setForms).catch(() => setForms([]));
   useEffect(() => { void refresh(); }, []);
@@ -59,13 +61,30 @@ export function FormLibrary({ lang, onDrafts }: { lang: Lang; onDrafts?: (n: num
     finally { setBusy(false); }
   };
 
+  // Two real steps, so the progress window never guesses: read the PDF (AI tidy held back), then tidy it with AI.
   const upload = (f: File) => run(async () => {
-    const q = uploadFor.current ? `?form_id=${encodeURIComponent(uploadFor.current)}` : "";
-    return api<FormInfo>(`/api/forms${q}`, { method: "POST", body: f, headers: { "Content-Type": "application/pdf", "X-Filename": f.name } });
-  }, (d) => {
+    setProgress({ name: f.name, step: "read", ai: false });
+    const q = new URLSearchParams({ ai: "0", ...(uploadFor.current ? { form_id: uploadFor.current } : {}) });
+    let d = await api<FormInfo>(`/api/forms?${q}`, { method: "POST", body: f, headers: { "Content-Type": "application/pdf", "X-Filename": f.name } });
     setOpen(d); void refresh();
-    setMsg({ kind: "ok", text: t(lang, "draftReady", { n: d.questions.length }) });
-  }).finally(() => { if (file.current) file.current.value = ""; uploadFor.current = null; });
+    let note: string | undefined;
+    if (d.form_ai && d.form_id && d.library_version != null) {
+      setProgress({ name: f.name, step: "ai", ai: true, found: d.questions.length });
+      try {
+        const r = await api<FormInfo & { ai: Record<string, number | boolean> | null }>(`${versionBase(d.form_id, d.library_version)}/tidy`, { method: "POST" });
+        const s = r.ai ?? {};
+        note = s.failed ? t(lang, "tidyFailed") : t(lang, "tidyDone", { asked: Number(s.asked ?? 0), dropped: Number(s.dropped ?? 0), worker: Number(s.worker ?? 0) });
+        d = r; setOpen(r);
+      } catch { note = t(lang, "tidyFailed"); } // the draft stays as read; "Tidy with AI" can run it again
+    }
+    setProgress({ name: f.name, step: "done", ai: !!d.form_ai, found: d.questions.length, note });
+    return d;
+  }, (d) => setMsg({ kind: "ok", text: t(lang, "draftReady", { n: d.questions.length }) }))
+    .finally(() => {
+      setProgress((p) => (p?.step === "done" ? p : null)); // a failed upload: its message shows on the page
+      if (file.current) file.current.value = ""; uploadFor.current = null;
+    });
+  const progressModal = progress && <UploadProgress lang={lang} p={progress} onClose={() => setProgress(null)} />;
 
   const openVersion = (formId: string, version: number) => run(() => api<FormInfo>(versionBase(formId, version)), setOpen);
   const pick = (formId: string | null) => { uploadFor.current = formId; file.current?.click(); };
@@ -91,6 +110,7 @@ export function FormLibrary({ lang, onDrafts }: { lang: Lang; onDrafts?: (n: num
     return (
       <section data-testid="form-library">
         {input}
+        {progressModal}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <button className="jw-btn jw-ghost flex min-h-11 items-center gap-1 text-sm" onClick={close} data-testid="back-to-forms">
             <Icon name="back" className="h-4 w-4" /> {t(lang, "backToForms")}
@@ -117,6 +137,7 @@ export function FormLibrary({ lang, onDrafts }: { lang: Lang; onDrafts?: (n: num
   return (
     <section data-testid="form-library">
       {input}
+      {progressModal}
       <SectionHeader title={t(lang, "formLibrary")} help={t(lang, "formLibraryHelp")} action={
         <button disabled={busy} onClick={() => pick(null)} className="jw-btn jw-primary min-h-12 text-sm" data-testid="upload-form">
           {busy ? t(lang, "uploading") : t(lang, "uploadNewForm")}

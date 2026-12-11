@@ -149,3 +149,15 @@ def test_supervisor_deletes_a_question_of_an_uploaded_draft(sup_client):  # noqa
     assert c.post(f"{base}/tidy").status_code == 409  # form AI off
     assert c.post(f"{base}/publish").status_code == 200
     assert c.delete(f"{base}/fields/{draft['questions'][1]['id']}").status_code == 422  # published: never changes
+
+
+def test_upload_can_leave_the_ai_tidy_to_its_own_request(sup_client, monkeypatch):  # noqa: F811
+    from app.web import forms as web_forms
+
+    calls = []
+    monkeypatch.setattr(web_forms, "_tidy", lambda v, deadline: calls.append(deadline) or {"asked": 1})
+    c = sup_client
+    assert c.post("/api/forms?ai=0", content=fillable_pdf(), headers={"X-Filename": "a.pdf"}).json()["ai"] is None
+    assert calls == []  # the page runs .../tidy next and shows it as its own step
+    assert c.post("/api/forms", content=fillable_pdf(), headers={"X-Filename": "b.pdf"}).json()["ai"] == {"asked": 1}
+    assert calls == [25.0]

@@ -136,12 +136,13 @@ def list_forms(user: User = Depends(current_user)) -> list[dict[str, Any]]:
 
 
 @router.post("/api/forms")
-async def upload_form(request: Request, form_id: str | None = None,
+async def upload_form(request: Request, form_id: str | None = None, ai: bool = True,
                       user: User = Depends(require_role("supervisor"))) -> dict[str, Any]:
     """Upload a form PDF (raw application/pdf body). It is read into a *draft* version: of `form_id` when given,
     else of the form its title names (new or existing). The supervisor reviews and edits it, then publishes it;
     interviews never see a draft. Reading and OCR run on this server; when form AI is on (formai.py) the blank
-    form's wording then goes to Groq once, to tidy the questions (as suggestions to review)."""
+    form's wording then goes to Groq once, to tidy the questions (as suggestions to review). ai=false skips that
+    step here: the page calls .../tidy next, so it can show each step's progress."""
     from ..pdfform.store import FormPdfError
 
     data = await bodylimit.read_body(request, bodylimit.PDF_MAX_BYTES)
@@ -159,7 +160,7 @@ async def upload_form(request: Request, form_id: str | None = None,
         v = await run_in_threadpool(work)
     except (FormPdfError, registry.RegistryError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    ai = await run_in_threadpool(_tidy, v, 25.0)
+    ai = await run_in_threadpool(_tidy, v, 25.0) if ai else None
     with get_db() as db:
         v = registry.get_version(db, v.form_id, v.version)
         view = _version_view(v)

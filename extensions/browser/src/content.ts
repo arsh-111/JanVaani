@@ -4,7 +4,7 @@
 // Live speech: each pause-cut piece of audio goes to JanVaani's server (Sarvam); if the server has no speech provider,
 // the browser's own recognition is used instead.
 import { discover, schema, signature, type Target } from "./discover";
-import { add, apply, EMPTY, stateOf, summary, type Action, type Change, type Outcome } from "./fill";
+import { add, apply, EMPTY, stateOf, summary, wordLimit, type Action, type Change, type Outcome } from "./fill";
 import { Recorder } from "./recorder";
 import { Widget } from "./widget";
 
@@ -33,6 +33,9 @@ const MESSAGES: Record<string, string> = {
   mic: "Microphone is blocked for this site.",
 };
 
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+const clip = (text: string) => (text.length > 90 ? `…${text.slice(-90)}` : text);
+
 /** A short glow on a control JanVaani just changed, so the person sees where their words went. */
 function flash(el: HTMLElement) {
   el.animate?.([{ boxShadow: "0 0 0 3px rgba(37,99,235,.55)" }, { boxShadow: "0 0 0 3px rgba(37,99,235,0)" }],
@@ -56,6 +59,8 @@ interface Session {
   segments: number;
   previous: string;
   totals: Outcome;
+  /** Dictation: the cursor was in this text box when the mic was tapped, so everything said goes straight into it. */
+  box?: Target;
   error?: string;
 }
 
@@ -65,6 +70,7 @@ class App {
   private session?: Session;
   private history: Change[][] = []; // JanVaani's own changes on this page, one entry per phrase or recording, for "undo"
   private run = 0; // bumps on every start/hide, so a slow answer from an old run is ignored
+  private lastBox?: HTMLElement; // the text box the cursor was in before the mic was tapped
 
   constructor() {
     document.documentElement.append(this.widget.host);
@@ -72,6 +78,11 @@ class App {
     const left = () => { this.abandon(); this.history = []; };
     window.addEventListener("popstate", left);
     window.addEventListener("hashchange", left);
+    document.addEventListener("focusin", (e) => {
+      const el = e.target as HTMLElement;
+      if (el === this.widget.host) return; // tapping the mic keeps the box the person was writing in
+      this.lastBox = el instanceof HTMLTextAreaElement || el.getAttribute?.("role") === "textbox" ? el : undefined;
+    }, true);
   }
 
   toggle() {
@@ -99,13 +110,19 @@ class App {
     const run = ++this.run;
     const session: Session = { url: location.href, sig: signature(targets), targets,
       expected: new Map(targets.map((t) => [t.el, stateOf(t)])), chain: Promise.resolve(), phrases: 0, held: [],
-      segments: 0, previous: "", totals: EMPTY };
+      segments: 0, previous: "", totals: EMPTY,
+      box: targets.find((t) => t.kind === "textarea" && t.el === this.lastBox) };
     this.session = session;
     const { lang = "auto" } = await chrome.storage.local.get("lang");
     const rec = (this.recorder = new Recorder());
     rec.onLimit = () => void this.finish();
     const queue = (work: () => Promise<void>) => { session.chain = session.chain.then(work); };
-    rec.onSegment = (wav) => queue(() => this.segment(session, run, wav, lang));
+    rec.onSegment = (wav) => {
+      if (session.serverStt === false) return;
+      // transcribe now, while the previous piece may still be filling; answers are still applied in order
+      const heard = base64(wav).then((b) => send<{ transcript: string }>({ type: "transcribe", wav: b, lang }));
+      queue(() => this.segment(session, run, heard, lang));
+    };
     rec.onPhrase = (text) => {
       if (session.serverStt === undefined) session.held.push(text);
       else if (!session.serverStt) queue(() => this.phrase(session, run, text, lang));
@@ -116,15 +133,15 @@ class App {
       this.recorder = undefined;
       return this.widget.set("error", MESSAGES.mic);
     }
-    this.widget.set("recording", `Listening… ${targets.length} questions found. Answers appear as you speak. Tap again to stop.`);
+    this.widget.set("recording", session.box ? "Listening… writing into the box you selected. Tap again to stop."
+      : `Listening… ${targets.length} questions found. Answers appear as you speak. Tap again to stop.`);
     this.widget.listen(() => rec.level());
   }
 
   /** Live, server speech: one piece of audio (cut at a pause) -> text -> answers. */
-  private async segment(s: Session, run: number, wav: Blob, lang: string) {
+  private async segment(s: Session, run: number, pending: Promise<Reply<{ transcript: string }>>, lang: string) {
+    const heard = await pending;
     if (run !== this.run || s.serverStt === false) return;
-    const heard = await send<{ transcript: string }>({ type: "transcribe", wav: await base64(wav), lang });
-    if (run !== this.run) return;
     if (!heard.ok) {
       if (heard.error === "login") { this.abandon(); this.widget.set("error", MESSAGES.login); return; }
       if (heard.error !== "unavailable") return; // a passing failure: that piece is lost, keep going
@@ -140,6 +157,7 @@ class App {
     }
     s.segments++;
     const text = heard.data.transcript.trim();
+    if (text && this.widget.state === "recording" && !s.box) this.widget.say(`Heard: “${clip(text)}”`, 0);
     if (text) await this.phrase(s, run, text, lang);
   }
 
@@ -147,6 +165,7 @@ class App {
   private async phrase(s: Session, run: number, text: string, lang: string) {
     if (run !== this.run || location.href !== s.url) return;
     s.phrases++;
+    if (s.box) return this.dictate(s, text);
     const targets = discover(document); // fresh: fields the person or we filled since the last phrase now count as answered
     if (!targets.length) return;
     for (const t of targets) if (!s.expected.has(t.el)) s.expected.set(t.el, stateOf(t)); // a field that just appeared
@@ -167,6 +186,20 @@ class App {
     if (said && this.widget.state === "recording") this.widget.say(`${said} Keep talking, or tap to stop.`, 0);
   }
 
+  /** Dictation: the words go straight into the selected box, added after what is there; no form matching. */
+  private dictate(s: Session, text: string) {
+    const box = s.box!;
+    if (!box.el.isConnected) return;
+    s.expected.set(box.el, stateOf(box)); // the person's own typing in the box stays: we only add after it
+    const done = apply([box], [{ op: "append", field_id: box.id, value: text }], this.history, s.expected);
+    if (done.changes.length) this.history.push(done.changes);
+    s.totals = add(s.totals, done);
+    done.changes.forEach((c) => flash(c.target.el));
+    const n = words(stateOf(box)), limit = wordLimit(box.label);
+    const count = limit ? `${n} of ${limit} words${n > limit ? " (over the limit)" : ""}` : `${n} words`;
+    if (this.widget.state === "recording") this.widget.say(`${count}. Keep talking, or tap to stop.`, 0);
+  }
+
   private async finish() {
     const rec = this.recorder, s = this.session, run = this.run;
     if (!rec || !s) return;
@@ -175,6 +208,7 @@ class App {
     const { wav, browserText } = await rec.stop(); // the last phrase is queued before this resolves
     await s.chain;
     if (run !== this.run) return;
+    if (s.box && (s.phrases || s.segments)) return this.reportBox(run, s);
     if (s.phrases || s.segments) return this.report(run, s.totals, s.error);
     return this.batch(run, s, wav, browserText);
   }
@@ -190,6 +224,7 @@ class App {
     if (!transcript) transcript = browserText; // no server speech (mock / no key / error): what the browser heard
     if (run !== this.run) return;
     if (!transcript.trim()) return this.fail(run, "", "I didn't catch any speech. Tap the mic and try again.");
+    if (s.box) { this.dictate(s, transcript.trim()); return this.reportBox(run, s); }
     const out = await send<{ results: Action[] }>({ type: "extract", fields: schema(s.targets), transcript, lang });
     if (!out.ok) return this.fail(run, out.error);
     // stale result guard: same page, same form, nothing restarted while we waited
@@ -200,6 +235,13 @@ class App {
     if (done.changes.length) this.history.push(done.changes);
     done.changes.forEach((c) => flash(c.target.el));
     this.report(run, done);
+  }
+
+  private reportBox(run: number, s: Session) {
+    if (run !== this.run) return;
+    if (!s.totals.changes.length) return this.fail(run, s.error ?? "", s.error ? undefined : "Nothing was added to the box.");
+    const n = words(stateOf(s.box!)), limit = wordLimit(s.box!.label);
+    this.widget.set("success", `${n}${limit ? ` of ${limit}` : ""} words in the box. Please check before you submit.`);
   }
 
   private report(run: number, done: Outcome, error?: string) {

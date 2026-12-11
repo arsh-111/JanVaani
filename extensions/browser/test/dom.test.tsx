@@ -205,3 +205,23 @@ describe("React-controlled inputs", () => {
     root.unmount();
   });
 });
+
+describe("dictation into an essay box", () => {
+  it("reads the box's word limit from its question", async () => {
+    const { wordLimit } = await import("../src/fill");
+    expect(wordLimit("Describe a result that turned out to be wrong. (up to 150 words)")).toBe(150);
+    expect(wordLimit("Your motivation (max 80 words)")).toBe(80);
+    expect(wordLimit("Why do you want to work with us?")).toBeUndefined();
+  });
+
+  it("adds each phrase after what is already written, including the person's own typing", () => {
+    document.body.innerHTML = `<label for="q">Describe a result (up to 150 words)</label><textarea id="q"></textarea>`;
+    const [box] = discover(document);
+    const expected = new Map([[box.el, stateOf(box)]]);
+    apply([box], [{ op: "append", field_id: box.id, value: "My mesh was too coarse." }], [], expected);
+    (box.el as HTMLTextAreaElement).value += " I checked it twice.";
+    expected.set(box.el, stateOf(box)); // what the content script does before each dictated phrase
+    apply([box], [{ op: "append", field_id: box.id, value: "Refining it fixed the error" }], [], expected);
+    expect((box.el as HTMLTextAreaElement).value).toBe("My mesh was too coarse. I checked it twice. Refining it fixed the error");
+  });
+});

@@ -48,9 +48,28 @@ describe("FormLibrary (supervisor)", () => {
     fireEvent.change(screen.getByTestId("pdf-input"), { target: { files: [file] } });
     expect(await screen.findByTestId("form-draft")).toHaveTextContent("census.pdf");
     const post = calls.find((c) => c.init?.method === "POST")!;
-    expect(post.url).toBe("/api/forms");
+    expect(post.url).toBe("/api/forms?ai=0");
+    expect(screen.getByTestId("upload-progress")).toHaveTextContent("1 questions read");
+    expect(screen.queryByTestId("prog-ai")).toBeNull(); // form AI off: no AI step
     expect((post.init!.headers as Record<string, string>)["X-Filename"]).toBe("census.pdf");
     expect(post.init!.body).toBe(file);
+  });
+
+  it("shows each step of reading a PDF, then the AI tidy, in a progress window", async () => {
+    const draft = version({ form_id: "census", status: "draft", draft: true, form_ai: true, source: { filename: "census.pdf" } });
+    const calls = mockFetch((url, init) => (init?.method === "POST"
+      ? (url.endsWith("/tidy") ? { ...draft, ai: { asked: 1, dropped: 0, worker: 0 } } : draft)
+      : url === "/api/forms" ? lib : version()));
+    render(<FormLibrary lang="en" />);
+    await screen.findAllByTestId("form-row");
+    fireEvent.change(screen.getByTestId("pdf-input"), { target: { files: [new File(["%PDF"], "census.pdf")] } });
+    expect(await screen.findByTestId("prog-note")).toHaveTextContent("AI looked at 1 questions");
+    expect(screen.getByTestId("prog-read")).toHaveAttribute("data-state", "done");
+    expect(screen.getByTestId("prog-ai")).toHaveAttribute("data-state", "done");
+    expect(calls.map((c) => c.url)).toContain("/api/forms/census/versions/1/tidy");
+    fireEvent.click(screen.getByTestId("prog-review"));
+    expect(screen.queryByTestId("upload-progress")).toBeNull();
+    expect(screen.getByTestId("form-draft")).toBeInTheDocument();
   });
 
   it("explains a rejected PDF", async () => {
