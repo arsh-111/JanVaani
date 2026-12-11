@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, pdfUrl } from "../lib/api";
 import { t, type Key, type Lang } from "../lib/i18n";
+import { LoginActivity } from "./LoginActivity";
 import { AshaEmails } from "./AshaEmails";
 import { ExportPanel } from "./ExportPanel";
 import { FormLibrary } from "./FormLibrary";
@@ -43,7 +44,6 @@ function useSection(): Section {
 export function Supervisor({ lang }: { lang: Lang }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [view, setView] = useState<View>("review");
-  const [audit, setAudit] = useState<any[]>([]);
   const [open, setOpen] = useState<Row | null>(null);
   const [removing, setRemoving] = useState<Row | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -63,7 +63,6 @@ export function Supervisor({ lang }: { lang: Lang }) {
   const load = () => {
     void api<Row[]>(`/api/records?view=${view}`).then(setRows).catch(() => setRows([]));
     void api<Row[]>("/api/records?view=review").then((r) => setToReview(r.length)).catch(() => setToReview(0));
-    void api<any[]>("/api/audit").then(setAudit).catch(() => setAudit([]));
   };
   useEffect(load, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   // backend codes (statuses, flags) shown in the screen language; unknown codes as they are
@@ -71,8 +70,8 @@ export function Supervisor({ lang }: { lang: Lang }) {
   const current = SECTIONS.find((x) => x.id === section)!;
   const badge: Partial<Record<Section, number>> = { interviews: toReview, forms: drafts };
   return (
-    <section className="jw-fade mx-auto grid w-full max-w-6xl items-start gap-5 px-4 py-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8 lg:px-6">
-      <nav aria-label={t(lang, "supervisorNav")} className="lg:sticky lg:top-24" data-testid="supervisor-nav">
+    <section className="jw-fade mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] items-start gap-5 px-4 py-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8 lg:px-6">
+      <nav aria-label={t(lang, "supervisorNav")} className="min-w-0 lg:sticky lg:top-24" data-testid="supervisor-nav">
         <ul className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
           {SECTIONS.map((x) => {
             const on = x.id === section;
@@ -151,18 +150,7 @@ export function Supervisor({ lang }: { lang: Lang }) {
             <SpeechStatus lang={lang} />
           </div>
         )}
-        {section === "activity" && (
-          <ol className="jw-card max-h-[70vh] overflow-y-auto p-0 text-sm" data-testid="audit-log">
-            {audit.map((a) => (
-              <li key={a.id} className="grid gap-x-4 border-b border-line px-5 py-2.5 last:border-0 sm:grid-cols-[11rem_6rem_minmax(0,1fr)]" data-testid="audit-row">
-                <span className="font-mono text-xs text-muted sm:text-sm">{new Date(a.created_at).toLocaleString()}</span>
-                <span className="text-muted">{t(lang, "user")} {a.user_id ?? "-"}</span>
-                <span><b>{a.action}</b>{a.record_id ? <span className="text-muted"> · #{String(a.record_id).slice(0, 8)}</span> : null}</span>
-              </li>
-            ))}
-            {audit.length === 0 && <li className="px-5 py-4 text-muted">—</li>}
-          </ol>
-        )}
+        {section === "activity" && <LoginActivity lang={lang} />}
       </div>
       {removing && (
         <Panel label={t(lang, "removeTitle")} onClose={() => setRemoving(null)} width="max-w-md" testId="remove-dialog">
