@@ -20,7 +20,7 @@ describe("supervisor Activity: sign-ins only", () => {
     expect(screen.getByRole("region", { name: "Today" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Yesterday" })).toBeTruthy();
     expect(rows[0].textContent).toContain("Kavita Pawar");
-    expect(rows[0].textContent).toContain("kavita.pawar · ASHA");
+    expect(rows[0].textContent).toContain("kavita.pawar · User");
     expect(rows[0].querySelector('[data-testid="login-via-google"] svg')).toBeTruthy(); // Google G
     expect(rows[1].querySelector('[data-testid="login-via-password"]')?.textContent).toContain("Login ID and password");
     expect(rows[1].textContent).toContain("supervisor · Supervisor");

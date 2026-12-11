@@ -69,7 +69,7 @@ export function Conversation({ messages, partial, lang, fieldLabels = {}, onRela
             <div className="text-ink">{main}</div>
             {translation && <div className="mt-0.5 text-[13px] text-muted" data-testid="translation">↳ {translation}</div>}
             {m.speaker === "asha" && m.askedField && (
-              <div className="jw-tag mt-1.5 bg-line text-ink" data-testid="asked-chip">❓ {fl(m.askedField)}</div>
+              <div className="jw-tag mt-1.5 bg-line text-ink" data-testid="asked-chip">{fl(m.askedField)}</div>
             )}
             {m.speaker === "family" && !m.unmapped && mappedFields.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1.5">

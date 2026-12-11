@@ -1,3 +1,4 @@
+import { Icon } from "./icons";
 import { useEffect, useState } from "react";
 import { api, ApiError, pdfUrl } from "../lib/api";
 import { t, type Key, type Lang } from "../lib/i18n";
@@ -77,7 +78,7 @@ export function ReviewModal({ recordId, lang, onClose, onPdf, onSubmitted, onDow
                 </div>
               </div>
             )}
-            {rec.warnings.map((w) => <p key={w.field_id} className="mb-2 rounded-xl bg-rv px-3 py-2 text-sm text-rv-ink">⚠ {w.message}</p>)}
+            {rec.warnings.map((w) => <p key={w.field_id} className="mb-2 flex items-start gap-2 rounded-xl bg-rv px-3 py-2 text-sm text-rv-ink"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />{w.message}</p>)}
             {rec.issues.length > 0 && (
               <div className="mb-3 rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink">
                 <b>{t(lang, "issues")}:</b> {rec.issues.map((i) => i.message).join("; ")}

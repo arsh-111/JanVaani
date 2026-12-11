@@ -32,7 +32,7 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
   return (
     <div className="rounded-2xl border-[1.5px] border-dashed border-line bg-surface/60 p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="jw-label">{ashaLines ? "🎭 Mock" : t(lang, "pickUtterance")}</span>
+        <span className="jw-label">{ashaLines ? "Mock" : t(lang, "pickUtterance")}</span>
         <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
           <input type="checkbox" className="h-5 w-5 accent-primary" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
           {t(lang, "autoplay")}
@@ -57,7 +57,7 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
           <div className="mb-2 flex flex-wrap gap-2">
             {ashaLines.map((s) => (
               <button key={"asha" + s} type="button" data-testid="asha-chip" disabled={disabled} onClick={() => onSay(s)}
-                className={`${chip} border-line text-primary-dark`}>🗨 {s}</button>
+                className={`${chip} border-line text-primary-dark`}>{s}</button>
             ))}
           </div>
         </>

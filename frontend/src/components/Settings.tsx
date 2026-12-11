@@ -3,6 +3,7 @@ import { LANGS, langName, t, type Lang } from "../lib/i18n";
 import type { ConvMode, InterviewMode } from "../lib/sessionMachine";
 import { useInstallable } from "../lib/device";
 import { Collapsible } from "./Collapsible";
+import { Icon } from "./icons";
 import { Panel, PanelHeader } from "./Panel";
 
 /** Screen / conversation language, interview mode, disclaimer and Log out. Drives the same handlers the header used to. */
@@ -18,7 +19,7 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
       <PanelHeader title={t(lang, "settings")} onClose={onClose} closeLabel={t(lang, "close")} />
       <div className="flex flex-col gap-5 overflow-y-auto px-5 py-5">
         <label className="flex flex-col gap-1.5">
-          <span className="jw-label">🖥 {t(lang, "screenLang")}</span>
+          <span className="jw-label">{t(lang, "screenLang")}</span>
           <select aria-label="screen language" data-testid="screen-lang" value={lang} onChange={(e) => setLang(e.target.value as Lang)} className="jw-input">
             {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </select>
@@ -26,7 +27,7 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
         {!isSupervisor && (
           <>
             <label className="flex flex-col gap-1.5">
-              <span className="jw-label">🗣 {t(lang, "convLang")}</span>
+              <span className="jw-label">{t(lang, "convLang")}</span>
               <select aria-label="conversation language" data-testid="conv-lang" value={convMode} onChange={(e) => onConvMode(e.target.value as ConvMode)} className="jw-input">
                 <option value="auto">{t(lang, "autoDetect")}{convMode === "auto" && running ? ` · ${langName(activeLang)}` : ""}</option>
                 {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
@@ -39,7 +40,7 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
                 {(["manual", "auto"] as InterviewMode[]).map((m) => (
                   <button key={m} type="button" role="radio" aria-checked={mode === m} data-testid={`mode-${m}`} onClick={() => onMode(m)}
                     className={`min-h-12 rounded-xl px-3 text-sm font-semibold transition-colors ${mode === m ? "bg-primary text-on-primary" : "text-ink hover:bg-bg"}`}>
-                    {m === "manual" ? "👂 " + t(lang, "modeManual") : "🗣 " + t(lang, "modeAuto")}
+                    {t(lang, m === "manual" ? "modeManual" : "modeAuto")}
                   </button>
                 ))}
               </div>
@@ -54,12 +55,12 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
           </div>
         )}
         {canInstall && (
-          <button type="button" onClick={() => void install()} data-testid="install-app" className="jw-btn jw-outline min-h-12">⬇ {t(lang, "installApp")}</button>
+          <button type="button" onClick={() => void install()} data-testid="install-app" className="jw-btn jw-outline min-h-12 gap-2"><Icon name="export" />{t(lang, "installApp")}</button>
         )}
         <Collapsible title={t(lang, "installExt")} testId="install-extension">
           <p className="text-sm text-muted">{t(lang, "installExtHelp")}</p>
-          <a href="/janvaani-extension.zip" download data-testid="install-extension-download" className="jw-btn jw-outline mt-3 min-h-12 w-full">
-            ⬇ {t(lang, "installExtDownload")}
+          <a href="/janvaani-extension.zip" download data-testid="install-extension-download" className="jw-btn jw-outline mt-3 min-h-12 w-full gap-2">
+            <Icon name="export" />{t(lang, "installExtDownload")}
           </a>
           <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-ink">
             <li>{t(lang, "installExtStep1")}</li>

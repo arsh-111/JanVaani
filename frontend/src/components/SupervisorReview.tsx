@@ -97,7 +97,7 @@ export function SupervisorReview({ recordId, title, lang, onClose, onChanged }: 
                             className="jw-btn jw-outline min-h-11 text-sm">✓ {t(lang, "confirm")}</button>
                         )}
                         <button onClick={() => { setDraft(it.value); setEditing(it.field_id); }} data-testid="correct-item"
-                          className="jw-btn jw-ghost min-h-11 text-sm">✎ {t(lang, "correct")}</button>
+                          className="jw-btn jw-ghost min-h-11 text-sm">{t(lang, "correct")}</button>
                       </div>
                     )}
                   </div>

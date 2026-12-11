@@ -7,6 +7,8 @@ const PATHS = {
   activity: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
   back: "M15 5l-7 7 7 7",
   more: "M5 12h.01M12 12h.01M19 12h.01",
+  speaker: "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",
+  alert: "M12 4 2.8 19.5h18.4zM12 10v4.5M12 17h.01",
   key: "M15.5 14a5 5 0 1 0-4.6-3.1L3 18.8V21h3v-2h2v-2h2l1.9-1.9a5 5 0 0 0 3.6.9zM16.5 7.5h.01",
 } as const;
 export type IconName = keyof typeof PATHS;
