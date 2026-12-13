@@ -34,7 +34,7 @@
 }
 
 html { font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; background: var(--bg); color: var(--ink); }
-body { min-height: 100vh; background: var(--bg); color: var(--ink); }
+body { background: var(--bg); color: var(--ink); }
 button, a, select, summary, input[type="checkbox"] { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; border-radius: 10px; }

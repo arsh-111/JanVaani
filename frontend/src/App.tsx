@@ -421,17 +421,17 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-bg text-ink">
+      <>
         <Welcome lang={lang} setLang={setLang} onLogin={(m = "login") => { setLoginMode(m); setShowLogin(true); }} />
         {showLogin && <LoginDialog lang={lang} initialMode={loginMode} initialError={loginError} onClose={() => { setShowLogin(false); setLoginError(null); }} onDone={(u) => { setUser(u); setShowLogin(false); setLoginError(null); }} />}
-      </div>
+      </>
     );
   }
 
   return (
-    <div className="min-h-screen bg-bg pb-32 text-ink">
+    <div className="flex min-h-dvh flex-col bg-bg text-ink md:block md:min-h-screen md:pb-32">
       <header className="sticky top-0 z-30 bg-bg/90 backdrop-blur">
-        <div className={`mx-auto flex ${width} items-center gap-3 px-4 py-3`}>
+        <div className={`mx-auto flex ${width} items-center gap-3 px-4 py-3 max-[359px]:gap-1 max-[359px]:px-2`}>
           <Mark />
           <div className="min-w-0 flex-1 max-[419px]:sr-only">
             <h1 className="jw-serif truncate text-xl font-bold leading-tight">JanVaani <span className="font-medium text-muted">· जनवाणी</span></h1>
@@ -451,7 +451,7 @@ export default function App() {
       </header>
 
       {isSupervisor ? <Supervisor lang={lang} /> : (
-        <main className={`mx-auto flex ${width} flex-col gap-5 px-4 pt-4`}>
+        <main className={`mx-auto flex w-full ${width} flex-col gap-5 px-4 pt-4`}>
           {interviewing && s.progress.total > 0 && <ProgressBar progress={s.progress} lang={lang} />}
 
           {[s.banners.error, s.banners.noise, silenceMsg].filter(Boolean).map((b) => (
@@ -461,7 +461,7 @@ export default function App() {
           {s.banners.warning && <div className="flex items-start gap-2 rounded-2xl bg-rv px-4 py-2.5 text-sm text-rv-ink"><Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />{s.banners.warning}</div>}
 
           {s.phase === "idle" && (
-            <section className="jw-fade flex min-h-[60vh] flex-col items-center justify-center gap-5 py-6 text-center">
+            <section className="jw-fade flex min-h-[60dvh] flex-col items-center justify-center gap-5 py-6 text-center md:min-h-[60vh]">
               <div>
                 <h2 className="jw-serif text-[clamp(28px,4vw,40px)] font-medium leading-tight">{t(lang, "readyTitle")}</h2>
                 <p className="mx-auto mt-2 max-w-sm text-muted">{t(lang, "readySub")}</p>
@@ -587,7 +587,7 @@ export default function App() {
           )}
 
           {s.phase === "review" && (
-            <section className="jw-fade flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
+            <section className="jw-fade flex min-h-[50dvh] flex-col items-center justify-center gap-4 text-center md:min-h-[50vh]">
               <Tick paused={canResume} />
               <h2 className="jw-serif text-[clamp(26px,3.6vw,36px)] font-medium" data-testid="finished-title">{t(lang, canResume ? "pausedTitle" : "finishedTitle")}</h2>
               {s.progress.total > 0 && <p className="text-muted">{progressText(s.progress, t(lang, "progress"))}</p>}
@@ -605,7 +605,7 @@ export default function App() {
           )}
 
           {s.phase === "submitted" && (
-            <section className="jw-fade flex min-h-[60vh] flex-col items-center justify-center gap-4 text-center" data-testid="saved">
+            <section className="jw-fade flex min-h-[60dvh] flex-col items-center justify-center gap-4 text-center md:min-h-[60vh]" data-testid="saved">
               <Tick />
               <h2 className="jw-serif text-[clamp(28px,4vw,40px)] font-medium">{t(lang, "savedTitle")}</h2>
               {s.progress.total > 0 && <p className="text-muted">{progressText(s.progress, t(lang, "progress"))}</p>}
@@ -617,7 +617,7 @@ export default function App() {
       )}
 
       {!isSupervisor && s.recordId && s.phase !== "submitted" && (
-        <nav className="fixed inset-x-0 bottom-0 z-20 flex justify-center gap-3 bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-label={t(lang, "conversation") + " / " + t(lang, "form")}>
+        <nav className="sticky inset-x-0 bottom-0 z-20 mt-auto flex justify-center gap-3 bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))] md:fixed" aria-label={t(lang, "conversation") + " / " + t(lang, "form")}>
           <button type="button" onClick={() => setPanel("conv")} aria-expanded={panel === "conv"} data-testid="conversation-panel-toggle"
             className="jw-btn jw-ghost min-h-12 rounded-full px-5 shadow-sm">
             {t(lang, "conversation")}

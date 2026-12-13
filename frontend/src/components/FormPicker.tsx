@@ -38,7 +38,7 @@ export function FormPicker({ forms, formId, onChange, lang }: {
 
   return (
     <>
-      <div className="jw-card flex w-full max-w-md items-center gap-3 p-3 pl-4 text-left" data-testid="form-picker">
+      <div className="jw-card flex w-full max-w-md items-center gap-3 p-3 pl-4 text-left max-md:mb-3" data-testid="form-picker">
         <FormGlyph />
         <div className="min-w-0 flex-1">
           <div className="jw-label">{t(lang, "formYouFill")}</div>
