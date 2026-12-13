@@ -62,6 +62,31 @@ class _Page:
             return None
         return [min(w[0] for w in ws), min(w[1] for w in ws), max(w[2] for w in ws), max(w[3] for w in ws)]
 
+    def snap(self, rect: list[float]) -> list[float]:
+        """find_tables trims cells to their text when a column is blank: grow the cell out to the ruling around it."""
+        if not hasattr(self, "_rules"):
+            v, h = [], []
+            for d in self.page.get_drawings():
+                for it in d["items"]:
+                    if it[0] == "l":
+                        (a, b) = it[1], it[2]
+                        if abs(a.x - b.x) < 1:
+                            v.append((a.x, min(a.y, b.y), max(a.y, b.y)))
+                        elif abs(a.y - b.y) < 1:
+                            h.append((a.y, min(a.x, b.x), max(a.x, b.x)))
+                    elif it[0] == "re":
+                        r = it[1]
+                        v += [(r.x0, r.y0, r.y1), (r.x1, r.y0, r.y1)]
+                        h += [(r.y0, r.x0, r.x1), (r.y1, r.x0, r.x1)]
+            self._rules = (v, h)
+        v, h = self._rules
+        x0, y0, x1, y1 = rect
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        across_y = [x for x, a, b in v if a - 1 <= cy <= b + 1]
+        across_x = [y for y, a, b in h if a - 1 <= cx <= b + 1]
+        return [max((x for x in across_y if x <= x0 + 1), default=x0), max((y for y in across_x if y <= y0 + 1), default=y0),
+                min((x for x in across_y if x >= x1 - 1), default=x1), min((y for y in across_x if y >= y1 - 1), default=y1)]
+
     def find(self, needle: str, clip) -> list[list[float]]:
         """Exact character-level rectangles of a phrase (one per line it spans)."""
         return [R(q.rect) for q in self.page.search_for(needle, clip=pymupdf.Rect(clip), quads=True)]
@@ -77,6 +102,9 @@ def _rows(pg: _Page, table) -> list[list[dict[str, Any]]]:
             rect = [float(v) for v in c]
             if rect[2] - rect[0] < 8:  # hairline spacer columns some generators add at the table edges
                 continue
+            rect = pg.snap(rect)
+            if cells and [round(v) for v in cells[-1]["rect"]] == [round(v) for v in rect]:
+                continue  # a merged cell find_tables split in two: the same ruled box once
             cells.append({"rect": rect, "text": pg.text_in(rect)})
         rows.append(cells)
     return rows
@@ -102,40 +130,108 @@ def _section(text: str) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ table kinds
+# Table furniture, recognised by shape and common wording, never by a particular form:
+#   a column-heading row ("Sl. No. | Question | Answer", "Particulars | Details") is not a question;
+#   a serial-number cell ("1.", "2)", "(iv)", "a.") before a question is its number, not a question.
+_SERIAL = re.compile(r"^\(?(\d{1,3}|[ivxlc]{1,6}|[a-z])[.):]?\)?$", re.I)
+_HEADINGS = {"sl", "sl no", "s no", "sr no", "sno", "no", "serial", "serial no", "sr", "item", "items", "question",
+             "questions", "particular", "particulars", "description", "details", "detail", "field", "fields",
+             "answer", "answers", "response", "responses", "reply", "value", "values", "remarks", "information",
+             "info", "options", "option", "query", "queries", "entry", "entries"}
+
+
+def _heading_word(text: str) -> bool:
+    return " ".join(re.sub(r"[^a-z]+", " ", text.lower()).split()) in _HEADINGS  # "Sl. No." -> "sl no"
+
+
+def _heading_row(cells: list[dict[str, Any]]) -> bool:
+    full = [c for c in cells if c["text"]]
+    return len(full) >= 2 and all(_heading_word(c["text"]) for c in full)
+
+
+def _short(cell: dict[str, Any]) -> bool:
+    """Could be a printed option: a few words, not a label waiting for an answer ("Name:")."""
+    t = cell["text"]
+    return bool(t) and len(t) <= 24 and len(t.split()) <= 4 and not t.rstrip().endswith(":")
+
+
+def _pad(rect, dx: float = 4) -> list[float]:
+    return R([rect[0] + dx, rect[1] + 0.8, rect[2] - dx, rect[3] - 0.8])
+
+
 def _kv_table(pg: _Page, pno: int, rows, twidth: float, items: list, sections: list) -> None:
     for cells in rows:
         if len(cells) == 1 and cells[0]["text"] and _width(cells[0]["rect"]) > 0.8 * twidth:
             sections.append({"title": cells[0]["text"], "page": pno, "rect": R(cells[0]["rect"])})
             continue
-        for i, cell in enumerate(cells):
+        if _heading_row(cells):
+            continue
+        n, i, qno = len(cells), 0, None
+        while i < n:
+            cell = cells[i]
             if not cell["text"]:
+                i += 1
                 continue
-            right = cells[i + 1] if i + 1 < len(cells) else None
-            label, rect = cell["text"], cell["rect"]
-            item: dict[str, Any] = {"kind": "text", "page": pno, "label": label, "cell": R(rect),
-                                    "section": sections[-1]["title"] if sections else ""}
-            blank = re.search(r"_{3,}", label)
-            if blank:  # "State Health Insurance Schemes: (Y/N) ________" -> write on the blank
-                bw = [w for w in pg.words_in(rect) if re.fullmatch(r"_{3,}", w[4])]
-                if bw:
-                    w = bw[0]
-                    item["value_rect"] = R([w[0], rect[1] + 0.8, w[2], rect[3] - 0.8])
-                item["label"] = _clean(label[:blank.start()])
-                m = re.search(r"\(([^)]*/[^)]*)\)\s*$", item["label"])
-                if m:  # "(Y/N)" -> the answer is written as one of these codes
-                    item["codes"] = [c.strip() for c in m.group(1).split("/")]
-            if "value_rect" not in item:
-                item["value_rect"] = _value_area(pg, cell, right)
-            paren = re.search(r"\(([^)]+,[^)]+)\)", item["label"])
-            if paren and not item.get("codes"):  # "(Aadhar Card, UID, Voter ID)" -> one of these gets circled
-                opts = []
-                for o in (p.strip() for p in paren.group(1).split(",")):
-                    hits = pg.find(o, rect)
-                    if hits:
-                        opts.append({"text": o, "rects": hits})
-                if opts:
-                    item["inline_options"] = opts
+            nxt = cells[i + 1] if i + 1 < n else None
+            m = _SERIAL.match(cell["text"])
+            if m and nxt is not None and nxt["text"] and not _SERIAL.match(nxt["text"]):
+                qno, i = m.group(1), i + 1  # "1." in its own column: the number of the question beside it
+                continue
+            # what follows the question in its row: empty cells (where the answer is written), or printed options
+            j = i + 1
+            while j < n and not cells[j]["text"]:
+                j += 1
+            empties = cells[i + 1:j]
+            opts: list[dict[str, Any]] = []
+            if not empties:
+                k = i + 1
+                while k < n and _short(cells[k]) and not (k + 1 < n and not cells[k + 1]["text"]):
+                    opts.append(cells[k])  # a cell followed by an empty one is the label of the next pair
+                    k += 1
+                if len(opts) < 2:
+                    opts = []
+            item = _kv_item(pg, pno, cells, i, empties, opts, sections)
+            if qno:
+                item["qno"], qno = qno, None
             items.append(item)
+            i = j if empties else i + 1 + len(opts)
+
+
+def _kv_item(pg: _Page, pno: int, cells, i: int, empties, opts, sections: list) -> dict[str, Any]:
+    cell = cells[i]
+    label, rect = cell["text"], cell["rect"]
+    item: dict[str, Any] = {"kind": "text", "page": pno, "label": label, "cell": R(rect),
+                            "section": sections[-1]["title"] if sections else ""}
+    if opts:  # "2 | 3 | 4+", "Male | Female | Other": the printed option words get circled
+        item["kind"] = "options"
+        item["options"] = [{"text": c["text"], "rects": [R(pg.text_box(c["rect"]) or c["rect"])],
+                            "cell": R(c["rect"])} for c in opts]
+        return item
+    blank = re.search(r"_{3,}", label)
+    if blank:  # "State Health Insurance Schemes: (Y/N) ________" -> write on the blank
+        bw = [w for w in pg.words_in(rect) if re.fullmatch(r"_{3,}", w[4])]
+        if bw:
+            w = bw[0]
+            item["value_rect"] = R([w[0], rect[1] + 0.8, w[2], rect[3] - 0.8])
+        item["label"] = _clean(label[:blank.start()])
+        m = re.search(r"\(([^)]*/[^)]*)\)\s*$", item["label"])
+        if m:  # "(Y/N)" -> the answer is written as one of these codes
+            item["codes"] = [c.strip() for c in m.group(1).split("/")]
+    if "value_rect" not in item:
+        if empties:  # the empty cell(s) beside the question are where the answer is written
+            item["value_rect"] = _pad([empties[0]["rect"][0], rect[1], empties[-1]["rect"][2], rect[3]])
+        else:  # no answer cell: the free space after the label inside its own cell
+            item["value_rect"] = _value_area(pg, cell, None)
+    paren = re.search(r"\(([^)]+,[^)]+)\)", item["label"])
+    if paren and not item.get("codes"):  # "(Aadhar Card, UID, Voter ID)" -> one of these gets circled
+        inline = []
+        for o in (p.strip() for p in paren.group(1).split(",")):
+            hits = pg.find(o, rect)
+            if hits:
+                inline.append({"text": o, "rects": hits})
+        if inline:
+            item["inline_options"] = inline
+    return item
 
 
 def _scored_table(pg: _Page, pno: int, rows, twidth: float, items: list, sections: list, notes: list) -> None:
