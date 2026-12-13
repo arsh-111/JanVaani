@@ -73,6 +73,7 @@ export default function App() {
   const meterTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const browserStt = useRef<{ stop(): void; pause(p: boolean): void } | null>(null);
   const speakingRef = useRef(false);
+  const monitorRef = useRef<LevelMonitor | null>(null); // silence/noise watch on the open mic
   const stateRef = useRef(s);
   stateRef.current = s;
   const langRef = useRef(lang);
@@ -133,11 +134,13 @@ export default function App() {
     const gen = ++sayGen.current; // a newer prompt replaces this one (speak() stops the old audio)
     speakingRef.current = true;
     setSpeaking(true);
+    monitorRef.current?.hold(true); // our own prompt is not the worker's silence
     browserStt.current?.pause(true); // don't transcribe our own voice
     try { await speak(text, speakLang ?? activeLangRef.current); } finally {
       if (gen === sayGen.current) { // only the latest prompt re-opens the mic
         speakingRef.current = false;
         setSpeaking(false);
+        monitorRef.current?.hold(false); // the answer window starts now
         browserStt.current?.pause(false);
       }
     }
@@ -148,6 +151,7 @@ export default function App() {
     stopSpeaking();
     speakingRef.current = false;
     setSpeaking(false);
+    monitorRef.current?.hold(false);
     browserStt.current?.pause(false);
     send({ type: "skip", field_id: fid });
   }, [send]);
@@ -155,6 +159,7 @@ export default function App() {
   const stopAudio = () => {
     if (meterTimer.current) { clearInterval(meterTimer.current); meterTimer.current = null; }
     mic.current?.stop(); mic.current = null;
+    monitorRef.current = null;
     void keepAwake(false);
     browserStt.current?.stop(); browserStt.current = null;
     stopSpeaking();
@@ -188,12 +193,15 @@ export default function App() {
       },
       onNoisy: () => dispatch({ type: "server", event: { type: "noise", text: t(langRef.current, "noisy") } }),
     });
+    monitorRef.current = monitor;
+    if (speakingRef.current) monitor.hold(true); // the first question is often already being read out
     if (active === "browser") {
       if (!browserSttSupported()) { setMicDenied(true); return; }
       // Web Speech recognises one language at a time: use the active conversation language and restart on a switch.
       browserStt.current = startBrowserStt(activeLangRef.current,
         (text, final, confidence) => {
           setSilenceMsg(null);
+          monitorRef.current?.heard();
           if (final) send({ type: "browser_transcript", text, final: true, confidence });
           else dispatch({ type: "server", event: { type: "partial_transcript", text } });
         },
@@ -206,13 +214,17 @@ export default function App() {
         onChunk: (pcm, rms) => {
           if (active === "browser") return; // browser STT reads the mic itself
           if (speakingRef.current) { gate?.mute(); return; } // never send (or pre-roll) JanVaani's own voice
-          for (const c of gate ? gate.push(pcm, rms) : [pcm]) {
+          const out = gate ? gate.push(pcm, rms) : [pcm];
+          if (gate?.isOpen) monitor.heard(); // the gate's adaptive level is the better judge of speech
+          for (const c of out) {
             const sock = ws.current;
             if (sock && sock.readyState === WebSocket.OPEN) sock.send(c);
             else if (stateRef.current.recordId) void offline.saveAudio(stateRef.current.recordId, c);
           }
         },
       });
+      // Time spent on the mic-permission prompt is not the worker's silence either.
+      if (monitorRef.current === monitor && !speakingRef.current) monitor.reset();
     } catch {
       if (active !== "browser") setMicDenied(true);
     }
@@ -229,6 +241,8 @@ export default function App() {
     sock.onmessage = (m) => {
       const ev = JSON.parse(m.data);
       dispatch({ type: "server", event: ev });
+      // The server heard the worker: no "could not hear" until JanVaani speaks again.
+      if (["speech_start", "partial_transcript", "final_transcript", "answer_extracted"].includes(ev.type)) monitorRef.current?.heard();
       if (ev.type === "session") {
         const g = ev.audio_gate;
         gateCfg.current = g ? { enabled: !!g.enabled, options: { preRollMs: g.pre_roll_ms, hangoverMs: g.hangover_ms, tailMs: g.tail_ms } } : null;
