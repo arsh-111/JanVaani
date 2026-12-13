@@ -39,3 +39,25 @@ describe("speak (newest wins, skip silences)", () => {
     stopSpeaking(); await second;
   });
 });
+
+/** Browser voice (Sarvam down): JanVaani must not count the question as finished while it is still being read. */
+describe("speak (browser voice)", () => {
+  let speaking = false;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setTtsMode("browser");
+    vi.stubGlobal("SpeechSynthesisUtterance", class { lang = ""; voice = null; onend: (() => void) | null = null; onerror: (() => void) | null = null; constructor(public text: string) {} });
+    vi.stubGlobal("speechSynthesis", { get speaking() { return speaking; }, speak: () => { speaking = true; }, cancel: () => { speaking = false; }, getVoices: () => [] });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it("a slow voice is not cut short by a length estimate", async () => {
+    let done = false;
+    void speak("तुमचे वय किती आहे?", "mr").then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(10000); // far longer than any estimate for 18 characters
+    expect(done).toBe(false);                  // still being read out
+    speaking = false;                          // the voice finished (no onend: some voices never send it)
+    await vi.advanceTimersByTimeAsync(500);
+    expect(done).toBe(true);
+  });
+});

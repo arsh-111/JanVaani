@@ -38,7 +38,9 @@ export function WorkerDetails({ lang, formId, onDone, onCancel }: {
   const changedRememberable = fields.some((f) => f.can_remember && values[f.field_id] !== (f.value == null ? "" : String(f.value)));
   return (
     <Panel label={t(lang, "workerTitle")} onClose={onCancel} width="max-w-md" testId="worker-details">
-      <form className="flex flex-col gap-4 p-6" onSubmit={(e) => { e.preventDefault(); onDone({ values, remember: remember && changedRememberable }); }}>
+      <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); onDone({ values, remember: remember && changedRememberable }); }}>
+        {/* the fields scroll; Continue stays in view however short the screen */}
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 pb-4">
         <div>
           <h2 className="jw-serif text-2xl font-medium">{t(lang, "workerTitle")}</h2>
           <p className="mt-1 text-sm text-muted">{t(lang, "workerHelp")}</p>
@@ -66,7 +68,10 @@ export function WorkerDetails({ lang, formId, onDone, onCancel }: {
             {t(lang, "workerRemember")}
           </label>
         )}
-        <button type="submit" className="jw-btn jw-primary min-h-12" data-testid="worker-continue">{t(lang, "workerContinue")}</button>
+        </div>
+        <div className="shrink-0 border-t-[1.5px] border-line px-6 py-4">
+          <button type="submit" className="jw-btn jw-primary min-h-12 w-full" data-testid="worker-continue">{t(lang, "workerContinue")}</button>
+        </div>
       </form>
     </Panel>
   );

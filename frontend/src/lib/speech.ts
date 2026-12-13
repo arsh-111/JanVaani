@@ -96,10 +96,17 @@ async function play(text: string, lang: Lang, me: { abort: AbortController; audi
   const voice = speechSynthesis.getVoices().find((v) => v.lang === u.lang) ||
     speechSynthesis.getVoices().find((v) => v.lang.startsWith(lang));
   if (voice) u.voice = voice;
+  // Finished when the voice says so, or when it is no longer speaking (some voices never send onend). A guess from
+  // the text length cut slow voices short: the mic reopened, and "could not hear" came mid-question.
   await new Promise<void>((res) => {
-    u.onend = () => res();
-    u.onerror = () => res();
+    const started = Date.now();
+    const finish = () => { clearInterval(poll); res(); };
+    const poll = setInterval(() => {
+      const gone = !speechSynthesis.speaking && Date.now() - started > 1500; // it may take a moment to start
+      if (gone || !live() || Date.now() - started > 60000) finish(); // never hang the loop
+    }, 250);
+    u.onend = finish;
+    u.onerror = finish;
     speechSynthesis.speak(u);
-    setTimeout(res, Math.min(15000, 1500 + text.length * 90)); // never hang the loop
   });
 }
