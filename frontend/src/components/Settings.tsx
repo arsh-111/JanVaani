@@ -17,7 +17,8 @@ export function Settings({ lang, setLang, convMode, onConvMode, mode, onMode, ru
   const [canInstall, install] = useInstallable();
   return (
     <Panel label={t(lang, "settings")} onClose={onClose} variant="drawer" width="sm:max-w-[460px]" testId="settings-panel">
-      <PanelHeader title={t(lang, "settings")} onClose={onClose} closeLabel={t(lang, "close")} />
+      <PanelHeader title={t(lang, "settings")} onClose={onClose} closeLabel={t(lang, "close")}
+        className="max-md:shrink-0 max-md:pt-[calc(1.25rem+env(safe-area-inset-top))]" />
       <div className="flex flex-col gap-5 overflow-y-auto px-5 py-5">
         <label className="flex flex-col gap-1.5">
           <span className="jw-label">{t(lang, "screenLang")}</span>

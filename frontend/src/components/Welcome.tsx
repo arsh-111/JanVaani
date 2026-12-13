@@ -12,20 +12,22 @@ import { ThemeToggle } from "./ThemeToggle";
  */
 export function Welcome({ lang, setLang, onLogin }: { lang: Lang; setLang: (l: Lang) => void; onLogin: (mode?: "login" | "signup") => void }) {
   return (
-    <main className="relative min-h-screen overflow-hidden bg-bg text-ink" data-testid="welcome">
-      <Backdrop className="absolute inset-x-0 top-0 h-[250px] w-full md:inset-0 md:h-full" />
-      <div className="absolute right-3 top-3 z-20 md:right-6 md:top-4"><ThemeToggle lang={lang} /></div>
+    <main className="relative min-h-dvh overflow-hidden bg-bg text-ink md:min-h-screen" data-testid="welcome">
+      <div className="flex justify-end px-3 pb-3 pt-[calc(.75rem+env(safe-area-inset-top))] md:absolute md:right-6 md:top-4 md:z-20 md:p-0">
+        <ThemeToggle lang={lang} />
+      </div>
 
-      <div className="relative z-10 mx-auto grid w-full max-w-6xl md:min-h-screen md:grid-cols-[1.15fr_1fr] md:items-center md:gap-6 md:px-6 md:pb-[14vh]">
-        {/* people + phone; on phones a 250 px banner with the people only */}
-        <div className="flex h-[250px] items-end justify-center pt-14 md:h-auto md:pt-0">
-          <div className="flex h-full items-start md:h-auto md:w-full">
+      <div className="mx-auto grid w-full max-w-6xl md:min-h-screen md:grid-cols-[1.15fr_1fr] md:items-center md:gap-6 md:px-6 md:pb-[14vh]">
+        {/* The backdrop fills this banner on phones and the entire welcome screen on desktop. */}
+        <div className="relative flex h-[clamp(8rem,28dvh,12rem)] items-end justify-center md:static md:h-auto">
+          <Backdrop className="absolute inset-0 h-full w-full" />
+          <div className="relative flex h-full items-start md:h-auto md:w-full">
             <People lang={lang} className="h-full w-auto md:mt-[8.4%] md:h-auto md:w-[76.2%]" />
             <PhoneMock lang={lang} className="hidden md:block md:-ml-[9.1%] md:w-[32.9%]" />
           </div>
         </div>
 
-        <div className="flex flex-col items-center gap-4 px-5 pb-10 pt-6 text-center md:items-start md:px-0 md:py-16 md:text-left">
+        <div className="relative flex flex-col items-center gap-4 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6 text-center md:items-start md:px-0 md:py-16 md:text-left">
           <div className="flex items-center gap-2.5">
             <Mark />
             <span className="jw-serif text-[21px] font-semibold">JanVaani <span className="font-normal">·</span> <span className="font-medium">जनवाणी</span></span>

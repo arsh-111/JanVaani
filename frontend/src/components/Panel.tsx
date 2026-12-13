@@ -45,7 +45,7 @@ export function Panel({ label, onClose, variant = "center", width = "max-w-md", 
       <div className="absolute inset-0 bg-scrim" onClick={() => close.current?.()} aria-hidden="true" data-testid={testId ? `${testId}-backdrop` : undefined} />
       <div ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} data-testid={testId}
         className={drawer
-          ? `jw-panel-drawer jw-safe-bottom relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-2xl sm:h-full sm:max-h-none sm:rounded-none sm:rounded-l-3xl ${width}`
+          ? `jw-panel-drawer jw-safe-bottom relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-2xl sm:h-full sm:max-h-none sm:rounded-none sm:rounded-l-3xl ${width}`
           : `jw-panel-center relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl bg-surface shadow-2xl ${width}`}>
         {drawer && <i className="mx-auto mt-2.5 block h-1.5 w-11 shrink-0 rounded-full bg-line sm:hidden" aria-hidden="true" />}
         {children}
@@ -55,9 +55,9 @@ export function Panel({ label, onClose, variant = "center", width = "max-w-md", 
 }
 
 /** Standard panel header: serif title + close button. */
-export function PanelHeader({ title, onClose, closeLabel, extra }: { title: string; onClose?: () => void; closeLabel: string; extra?: ReactNode }) {
+export function PanelHeader({ title, onClose, closeLabel, extra, className = "" }: { title: string; onClose?: () => void; closeLabel: string; extra?: ReactNode; className?: string }) {
   return (
-    <div className="flex items-center gap-2 border-b-[1.5px] border-line px-5 py-3">
+    <div className={`flex items-center gap-2 border-b-[1.5px] border-line px-5 py-3 ${className}`}>
       <h2 className="jw-serif flex-1 text-[22px] font-medium leading-tight">{title}</h2>
       {extra}
       {onClose && (
