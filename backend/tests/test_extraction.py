@@ -88,3 +88,20 @@ def test_commands_and_question_detection():
     assert fid == "b1_night_sweats" and ratio > 0.9
     fid, ratio = match_question("Do you have night sweats")
     assert fid == "b1_night_sweats"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("14 LPA", 1400000), ("14LPA", 1400000), ("14 lakhs", 1400000), ("१४ लाख रुपये", 1400000), ("चौदा लाख", 1400000),
+    ("fourteen lakh", 1400000), ("1.5 crore", 15000000), ("14 lakh 50 thousand", 1450000), ("50 हज़ार", 50000),
+    ("14,00,000", 1400000), ("14", 14),
+])
+def test_amount_words_scale_the_number(text, expected):
+    from app.textnorm import parse_numbers
+
+    assert parse_numbers(text) == [expected]
+
+
+def test_amount_words_leave_other_numbers_alone():
+    from app.textnorm import parse_numbers
+
+    assert parse_numbers("120/80") == [120, 80] and parse_numbers("5 feet 4 inch") == [5, 4]

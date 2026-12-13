@@ -69,29 +69,53 @@ DOUBLE_WORDS = {"double", "डबल"}
 TRIPLE_WORDS = {"triple", "ट्रिपल"}
 INCH_WORDS = {"inch", "inches", "इंच"}
 
-_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
+_NUM_RE = re.compile(r"(\d+(?:\.\d+)?)(?:\s*([^\s\d.,/:;()+\-]+))?")  # a number, and the word after it
+
+# Amount words spoken after a number: "14 lakh", "14 LPA", "1.5 crore", "चौदा लाख", "50 हजार".
+MULTIPLIERS = {normalize(k): v for k, v in {
+    "thousand": 1e3, "thousands": 1e3, "k": 1e3, "hazar": 1e3, "hazaar": 1e3, "hajar": 1e3, "हजार": 1e3, "हज़ार": 1e3,
+    "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "laakh": 1e5, "lakh's": 1e5, "lpa": 1e5, "लाख": 1e5,
+    "million": 1e6, "crore": 1e7, "crores": 1e7, "cr": 1e7, "karod": 1e7, "करोड़": 1e7, "करोड": 1e7, "कोटी": 1e7,
+}.items()}
+
+
+def _scaled(pairs: list[tuple[float, str]]) -> list[float]:
+    """(number, word after it) -> amounts; '14 lakh 50 thousand' is one amount, 14,50,000."""
+    out: list[float] = []
+    last = 0.0  # multiplier of the previous amount, to join "lakh ... thousand" into one
+    for n, word in pairs:
+        m = MULTIPLIERS.get(normalize(word).split()[0] if normalize(word) else "", 0.0)
+        v = round(n * m, 2) if m else n
+        if m and out and last > m:
+            out[-1] += v
+        else:
+            out.append(v)
+        last = m
+    return out
 
 
 def parse_numbers(text: str) -> list[float]:
-    """All numbers mentioned: digit sequences first, otherwise number words (incl. 'forty five')."""
+    """All numbers mentioned: digit sequences first, otherwise number words (incl. 'forty five'), each scaled by an
+    amount word after it ('14 LPA' -> 1400000)."""
     norm = normalize(text)
     # Normalization strips punctuation, including the decimal point in a measurement.
-    found = [float(m) for m in _NUM_RE.findall(text.translate(DEV_DIGITS))]
+    digits = re.sub(r"(?<=\d),(?=\d\d)", "", text.translate(DEV_DIGITS))  # "14,00,000" is one number
+    found = [(float(n), w) for n, w in _NUM_RE.findall(digits)]
     if found:
-        return found
-    out: list[float] = []
+        return _scaled(found)
+    out: list[tuple[float, str]] = []
     toks = norm.split()
     i = 0
     while i < len(toks):
         t = toks[i]
         if t in _EN_TENS and i + 1 < len(toks) and toks[i + 1] in NUMBER_WORDS and NUMBER_WORDS[toks[i + 1]] < 10:
-            out.append(_EN_TENS[t] + NUMBER_WORDS[toks[i + 1]])
+            out.append((_EN_TENS[t] + NUMBER_WORDS[toks[i + 1]], toks[i + 2] if i + 2 < len(toks) else ""))
             i += 2
             continue
         if t in NUMBER_WORDS:
-            out.append(float(NUMBER_WORDS[t]))
+            out.append((float(NUMBER_WORDS[t]), toks[i + 1] if i + 1 < len(toks) else ""))
         i += 1
-    return out
+    return _scaled(out)
 
 
 def parse_digit_string(text: str) -> str:

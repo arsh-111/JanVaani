@@ -35,6 +35,7 @@ _KIND_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier", 
                "scored": {"choice", "yesno", "derived", "number"},
                "yesno": {"yesno"},
                "circle": {"multi"},
+               "options": {"choice"},  # printed option cells; numbers / ranges ("2 | 3 | 4+") allow int / number
                "choice": set()}  # fillable radio / combo box: keeps the PDF's own options, never a lexicon concept
 _WIDGET_TYPES = {"text": {"text", "int", "number", "date", "phone", "identifier"} | _IDS, "checkbox": {"yesno"}}
 # answer boxes read from a drawn form (roster.py): what each kind of box can hold
@@ -48,6 +49,8 @@ def _allowed(it: dict[str, Any]) -> set[str]:
         return _WIDGET_TYPES.get(it["widget"]["wtype"], set())
     if it["kind"] == "slot":
         return set() if it.get("serial") else _SLOT_TYPES.get(it["answer"], set())
+    if it["kind"] == "options" and option_ranges(it):
+        return {"int", "number"}
     return _KIND_TYPES[it["kind"]]
 # Concept keys that belong to the lexicon's own form (CBAC) and must not travel to another form's matched fields.
 _FORM_SPECIFIC = ("warn_below", "warn_text", "warn_phrase")
@@ -83,8 +86,14 @@ def slug(s: str, n: int = 32) -> str:
     return re.sub(r"_+", "_", re.sub(r"[^a-z0-9]+", "_", norm(s)))[:n].strip("_") or "field"
 
 
+_HOW_TO_FILL = re.compile(r"\(\s*(please\s+)?(circle|tick|mark|select|choose|encircle)\b[^)]*\)", re.I)
+
+
 def clean_label(s: str) -> str:
-    return re.sub(r"^\s*\d+\s*\.\s*", "", s).strip()
+    """'4. Number of family members (circle any one)' -> 'Number of family members': the question, without its
+    number or the instruction to the person filling the paper ("(in years)" stays: it is part of the question)."""
+    s = _HOW_TO_FILL.sub("", re.sub(r"^\s*\d+\s*\.\s*", "", s))
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def _num(s: str) -> list[int]:
@@ -103,11 +112,27 @@ def parse_band(text: str) -> dict[str, int] | None:
         return {"min": 0, "max": n[0]}
     if re.search(r"less than|below|<", t):
         return {"min": 0, "max": n[0] - 1}
-    if re.search(r"≥|>=|or more|or above|and above", t):
+    if re.search(r"≥|>=|or more|or above|and above|\d\s*\+\s*$", t):  # "4+" = 4 or more
         return {"min": n[0], "max": 999}
     if re.search(r"more than|above|greater than|>", t):
         return {"min": n[0] + 1, "max": 999}
     return None
+
+
+def option_ranges(it: dict[str, Any]) -> list[dict[str, int]] | None:
+    """Printed options that are all numbers or ranges ("2 | 3 | 4+", "0-1 | 2-5 | More than 5"): the range each
+    one stands for, in order. None when any option is a word: then they are choices."""
+    out = []
+    for o in it.get("options", []):
+        t = o["text"].strip()
+        if re.fullmatch(r"\d+", t):
+            out.append({"min": int(t), "max": int(t)})
+            continue
+        b = parse_band(t)
+        if b is None:
+            return None
+        out.append({"min": b.get("min", 0), "max": b.get("max", 999)})
+    return out or None
 
 
 # ------------------------------------------------------------------ lexicon
@@ -459,6 +484,15 @@ def _generated(it: dict[str, Any], sid: str, tr, lex: dict[str, Any], taken: set
                  options=[{"value": slug(o["text"], 24), "label": tr(o["text"]), "synonyms": {"en": [norm(o["text"])]}}
                           for o in it["options"]])
         prompt = f"{label}: " + ", ".join(o["text"] for o in it["options"]) + "?"
+    elif it["kind"] == "options" and option_ranges(it):  # "2 | 3 | 4+": the answer is a number; fill circles its range
+        typ, kind = field_type_from_label(low)
+        f.update(type=typ if typ in ("int", "number") else "int", required=False)
+        prompt = f"What is the {label[:1].lower() + label[1:]}?"
+    elif it["kind"] == "options":  # "Male | Female | Other" printed in cells: one is circled
+        f.update(type="choice", required=False,
+                 options=[{"value": slug(o["text"], 24), "label": tr(o["text"]), "synonyms": {"en": [norm(o["text"])]}}
+                          for o in it["options"]])
+        prompt = f"{label}: " + ", ".join(o["text"] for o in it["options"]) + "?"
     elif it["kind"] == "circle":
         opts = [{"value": slug(o["text"], 24), "score": 0, "label": tr(o["text"]),
                  "synonyms": {"en": [norm(o["text"])]}} for o in it["options"]]
@@ -599,6 +633,9 @@ def _place(it: dict[str, Any], f: dict[str, Any], report: dict[str, Any]) -> dic
                 lay["id_types"][key] = o["rects"]
         return lay
 
+    if it["kind"] == "options":
+        return _options_layout(it, f, report)
+
     if it["kind"] == "circle":
         lay = {"kind": "circle", "page": page, "options": {}}
         opts = f.setdefault("options", [])
@@ -669,4 +706,28 @@ def _place(it: dict[str, Any], f: dict[str, Any], report: dict[str, Any]) -> dic
         o["label"] = {**o["label"], "en": txt}
         lay["rows"].append({"key": o["value"], "score": o_pdf["score"], "oval": o_pdf["digit_rect"]})
     f["scored"] = True
+    return lay
+
+
+def _options_layout(it: dict[str, Any], f: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
+    """Option cells printed beside a question: what to circle for each answer. A number circles the range it falls
+    in ("4+" for 5); a choice circles its own word (options matched to a borrowed concept by wording)."""
+    cells = [o["cell"] for o in it["options"]]
+    lay: dict[str, Any] = {"kind": "options", "page": it["page"],
+                           "area": [cells[0][0], cells[0][1], cells[-1][2], cells[-1][3]]}
+    ranges = option_ranges(it) if f["type"] in ("int", "number") else None
+    if ranges:
+        lay["ranges"] = [{**r, "rects": o["rects"]} for r, o in zip(ranges, it["options"])]
+        return lay
+    opts = f.setdefault("options", [])
+    lay["options"] = {}
+    taken: set[str] = set()
+    for po in it["options"]:
+        best = max(((max(similarity(po["text"], t) for t in [o["label"]["en"], *o.get("synonyms", {}).get("en", [])]), o)
+                    for o in opts if o["value"] not in taken), key=lambda x: x[0], default=(0, None))
+        if best[1] is None or best[0] < MATCH_MIN:
+            report["warnings"].append(f"{f['id']}: PDF option '{po['text']}' not matched to an answer value")
+            continue
+        taken.add(best[1]["value"])
+        lay["options"][best[1]["value"]] = po["rects"]
     return lay

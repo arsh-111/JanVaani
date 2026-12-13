@@ -223,6 +223,8 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
                     unprinted.append(_label(f, v))
             if unprinted:
                 write_and_ring(page, w, lay, ", ".join(unprinted))
+        elif kind == "options":
+            _fill_options(page, lay, f, value, w)
         elif kind == "scored":
             if f["type"] == "number" and value is not None and lay.get("note_rect"):
                 unit = f" {f['unit']}" if f.get("unit") else ""
@@ -239,6 +241,32 @@ def render_record(answers: dict[str, Any], meta: dict[str, Any] | None = None, l
     _added_page(doc, answers, w)
     _footer(doc, meta, w)
     return finish(doc)
+
+
+def _fill_options(page: pymupdf.Page, lay: dict[str, Any], f: dict[str, Any], value: Any, w: _Writer) -> None:
+    """Option cells beside a question: circle the printed option (a number: the range it falls in, 5 -> "4+").
+    An answer no printed option covers is written in the row's free space and ringed, as a person would."""
+    if value in (None, "", []):
+        return
+    if lay.get("ranges"):
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            num = None
+        rects = next((r["rects"] for r in lay["ranges"] if num is not None and r["min"] <= num <= r["max"]), None)
+    else:
+        rects = lay.get("options", {}).get(value)
+    if rects:
+        for r in rects:
+            ring_words(page, r)
+        return
+    area = pymupdf.Rect(lay["area"])
+    ink = [wd for wd in page.get_text("words", clip=area)]
+    x0 = max([wd[2] for wd in ink] + [area.x0]) + 8
+    if area.x1 - 4 - x0 >= 16:
+        r = pymupdf.Rect(x0, area.y0, area.x1 - 4, area.y1)
+        w.text(page, r, display(f, value), size=9.5)
+        ring_words(page, pymupdf.Rect(x0 - 3, r.y0 + r.height * 0.25, min(r.x1, x0 + 40), r.y1 - r.height * 0.25))
 
 
 def _added_page(doc: pymupdf.Document, answers: dict[str, Any], w: _Writer) -> None:
