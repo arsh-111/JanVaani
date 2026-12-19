@@ -33,7 +33,7 @@ export function bootTheme(cfg: Config, now: Date = new Date()): { mode: ThemeMod
   let theme: ThemeName = mode === "auto" ? "day" : mode;
   if (mode === "auto") {
     try {
-      const hour = parseInt(new Intl.DateTimeFormat("en-IN", { timeZone: cfg.timeZone, hour: "numeric", hour12: false }).format(now), 10) % 24;
+      const hour = Number.parseInt(new Intl.DateTimeFormat("en-IN", { timeZone: cfg.timeZone, hour: "numeric", hour12: false }).format(now), 10) % 24;
       theme = hour >= cfg.dayStartHour && hour < cfg.nightStartHour ? "day" : "night";
     } catch { /* no Intl time zones: day */ }
   }
