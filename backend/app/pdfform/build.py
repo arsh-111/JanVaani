@@ -112,7 +112,7 @@ def parse_band(text: str) -> dict[str, int] | None:
         return {"min": 0, "max": n[0]}
     if re.search(r"less than|below|<", t):
         return {"min": 0, "max": n[0] - 1}
-    if re.search(r"≥|>=|or more|or above|and above|\d\s*\+\s*$", t):  # "4+" = 4 or more
+    if re.search(r"≥|>=|or more|or above|and above|(?:\d\s*\+\s*$)", t):  # "4+" = 4 or more
         return {"min": n[0], "max": 999}
     if re.search(r"more than|above|greater than|>", t):
         return {"min": n[0] + 1, "max": 999}
