@@ -34,7 +34,7 @@ R = lambda r: [round(float(v), 2) for v in r]  # noqa: E731
 SMALL = 22.0  # a box at most this wide/high holds one character
 _MARK = re.compile(r"^(\d{1,2}|[A-Z])?\s*\(?\s*([a-d])\s*\)[\s*.:]*$")  # 4(a) / (b) / a)
 _TITLE = re.compile(r"^\W{0,3}Q[a-z]?\s*\W{0,2}\s*(\d{1,2})(?:\s*\(\s*([a-z])\s*\))?\W*(.*)$|^\W{0,3}(\d{1,2})\s*\(\s*([a-z])\s*\)\W*(.*)$")
-_ENTRY = re.compile(r"([A-Za-z][A-Za-z/()&'\- ]*?[A-Za-z)])\s*(?:[.…·,:;_]\s*)*[-–]?\s*[‘'\"]?(\d{1,2})(?=[\s/.,;)]|$)")
+_ENTRY = re.compile(r"([A-Za-z][A-Za-z/()&'\- ]*?[A-Za-z)])[\s.…·,:;_]*(?:[-–]\s*)?[‘'\"]?(\d{1,2})(?=[\s/.,;)]|$)")
 
 
 _JOIN = {"or", "and", "to", "in", "of", "the", "if", "then", "put", "give", "than", "write", "code", "box"}
