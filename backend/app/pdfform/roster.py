@@ -455,7 +455,17 @@ def _header(sh: Sheet, rect, skip_y: float, words: list[tuple] | None = None) ->
             end += 1
         title = ls[first:end]
     rest = [ln for ln in ls if ln not in title]
-    clean = lambda s: re.sub(r"^[^A-Za-z0-9(]+|[^A-Za-z0-9)?.]+$", "", s)  # noqa: E731
+    alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    lead_keep, trail_keep = set(alnum + "("), set(alnum + ")?.")
+
+    def clean(s: str) -> str:  # trim leading junk (keep '(') and trailing junk (keep ')?.'), linear time
+        i, j = 0, len(s)
+        while i < j and s[i] not in lead_keep:
+            i += 1
+        while j > i and s[j - 1] not in trail_keep:
+            j -= 1
+        return s[i:j]
+
     conf = sum(ln.conf for ln in ls) / len(ls) / 100
     return clean(" ".join(ln.text for ln in title)), [clean(ln.text) for ln in rest if clean(ln.text)], conf
 
