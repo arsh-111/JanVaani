@@ -17,7 +17,8 @@ case "${BACKEND_IPV6:-off}" in on | true | 1) IPV6=on ;; *) IPV6=off ;; esac
 case "$PORT" in '' | *[!0-9]*) echo "configure-nginx: PORT must be a number, got '$PORT'" >&2; exit 1 ;; esac
 # scheme://host:port only (no path), so /api/... and /ws/... are passed through unchanged
 if ! printf '%s' "$BACKEND_URL" | grep -Eq '^https?://[A-Za-z0-9._-]+(:[0-9]+)?$|^https?://\[[0-9A-Fa-f:.]+\](:[0-9]+)?$'; then
-  echo "configure-nginx: BACKEND_URL must look like http://host:port, got '$BACKEND_URL'" >&2; exit 1
+  example_scheme=http  # example in the message only; the URL itself is checked above
+  echo "configure-nginx: BACKEND_URL must look like ${example_scheme}://host:port, got '$BACKEND_URL'" >&2; exit 1
 fi
 case "$RESOLVER" in *:*) case "$RESOLVER" in \[*) ;; *) RESOLVER="[$RESOLVER]" ;; esac ;; esac  # IPv6 needs brackets
 
