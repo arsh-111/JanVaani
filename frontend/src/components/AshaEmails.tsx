@@ -61,7 +61,7 @@ export function AshaEmails({ lang }: { lang: Lang }) {
           value={district} onChange={(e) => setDistrict(e.target.value)} data-testid="new-district" />
         <input className="jw-input min-h-11" placeholder={t(lang, "prof_badge_no")} aria-label={t(lang, "prof_badge_no")}
           value={badge} onChange={(e) => setBadge(e.target.value)} data-testid="new-badge" />
-        <button disabled={busy || !email.trim() || !name.trim()} className="jw-btn jw-primary min-h-11 text-sm" data-testid="add-email">+ {t(lang, "addEmail")}</button>
+        <button type="submit" disabled={busy || !email.trim() || !name.trim()} className="jw-btn jw-primary min-h-11 text-sm" data-testid="add-email">+ {t(lang, "addEmail")}</button>
       </form>
       {error && <p className="mt-2 rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
       {rows.length > 0 && (
