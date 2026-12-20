@@ -50,7 +50,7 @@ export function LoginDialog({ lang, onDone, onClose, initialMode = "login", init
           <input className="jw-input" placeholder={t(lang, "password")} aria-label={t(lang, "password")} type="password" value={password}
             onChange={(e) => setP(e.target.value)} autoComplete="current-password" data-testid="login-password" />
           {error && <p className="rounded-xl bg-bad px-3 py-2 text-sm text-bad-ink" role="alert">{error}</p>}
-          <button className="jw-btn jw-primary min-h-12 w-full" data-testid="login-submit">{t(lang, "login")}</button>
+          <button type="submit" className="jw-btn jw-primary min-h-12 w-full" data-testid="login-submit">{t(lang, "login")}</button>
           {google && (
             <div className="flex flex-col gap-3" data-testid="google-signin">
               <div className="flex items-center gap-3 text-sm text-muted" aria-hidden="true">
