@@ -358,6 +358,30 @@ def _rules(page: pymupdf.Page, region) -> list[float]:
     return merged
 
 
+def _split_label(text: str) -> tuple[str, str] | None:
+    """Backtracking-free equivalent of matching ``^(.{3,80}?)\\s*[–—:-]\\s+(.*)$``; returns (group1, group2)."""
+    size = len(text)
+    if "\n" in text[:2]:
+        return None
+    for n in range(3, min(80, size) + 1):
+        if text[n - 1] == "\n":  # '.' never matches a newline, so no longer label can match either
+            return None
+        j = n
+        while j < size and text[j].isspace():
+            j += 1
+        if j >= size or text[j] not in "–—:-" or j + 1 >= size or not text[j + 1].isspace():
+            continue
+        e = j + 1
+        while e < size and text[e].isspace():
+            e += 1
+        end = text.find("\n", e)
+        if end == -1:
+            return text[:n], text[e:]
+        if end == size - 1:
+            return text[:n], text[e:end]
+    return None
+
+
 def _circle_blocks(pg: _Page, pno: int, table_rects: list, items: list, sections: list, notes: list) -> None:
     page = pg.page
     lines = []
@@ -395,11 +419,11 @@ def _circle_blocks(pg: _Page, pno: int, table_rects: list, items: list, sections
         rect = pymupdf.Rect(para[0][0])
         for r, _ in para[1:]:
             rect |= r
-        m = re.match(r"^(.{3,80}?)\s*[–—:-]\s+(.*)$", text)
+        m = _split_label(text)
         if not m:
             notes.append({"text": text, "page": pno, "rect": R(rect)})
             continue
-        label, rest = m.group(1).strip(), m.group(2)
+        label, rest = m[0].strip(), m[1]
         opts = []
         for o in (p.strip() for p in rest.split("/")):
             if not o:
