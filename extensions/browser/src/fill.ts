@@ -220,4 +220,4 @@ export const EMPTY: Outcome = { populated: 0, corrected: 0, appended: 0, cleared
   skipped: [], changes: [] };
 /** "(up to 80 words)", "max 150 words", "within 120 words": an essay box's word limit, shown while dictating. */
 export const wordLimit = (label: string): number | undefined =>
-  Number(/(?:up to|max(?:imum)?|within|under|no more than|limit(?: of)?)\s*:?\s*(\d+)\s*words/i.exec(label)?.[1]) || undefined;
+  Number(/(?:up to|max(?:imum)?|within|under|no more than|limit(?: of)?)\s*(?::\s*)?(\d+)\s*words/i.exec(label)?.[1]) || undefined;
