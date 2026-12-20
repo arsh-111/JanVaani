@@ -28,7 +28,7 @@ self.addEventListener("fetch", (e) => {
   }
   if (url.pathname.startsWith("/assets/")) { // content-hashed files never change: cache first
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((r) => {
-      if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      if (r.ok) { const copy = r.clone(); void caches.open(CACHE).then((c) => c.put(req, copy)); }
       return r;
     })));
     return;
