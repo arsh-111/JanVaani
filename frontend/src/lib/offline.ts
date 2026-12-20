@@ -11,7 +11,7 @@ function open(): Promise<IDBDatabase> {
       for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { autoIncrement: s !== "drafts" });
     };
     req.onsuccess = () => res(req.result);
-    req.onerror = () => rej(req.error);
+    req.onerror = () => rej(req.error ?? new Error("indexeddb-open-failed"));
   });
 }
 
