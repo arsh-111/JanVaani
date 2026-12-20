@@ -214,7 +214,7 @@ def _kv_item(pg: _Page, pno: int, cells, i: int, empties, opts, sections: list) 
             w = bw[0]
             item["value_rect"] = R([w[0], rect[1] + 0.8, w[2], rect[3] - 0.8])
         item["label"] = _clean(label[:blank.start()])
-        m = re.search(r"\(([^)]*/[^)]*)\)\s*$", item["label"])
+        m = re.search(r"\(([^)/]*/[^)]*)\)\s*$", item["label"])
         if m:  # "(Y/N)" -> the answer is written as one of these codes
             item["codes"] = [c.strip() for c in m.group(1).split("/")]
     if "value_rect" not in item:
