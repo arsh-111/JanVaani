@@ -19,7 +19,7 @@ import os
 import re
 from typing import Any
 
-LOINC = "http://loinc.org"
+LOINC = "http://loinc.org"  # NOSONAR - canonical FHIR code-system URI (an identifier, never fetched); must stay http
 SNOMED = "http://snomed.info/sct"
 UCUM = "http://unitsofmeasure.org"
 SYSTEMS = {"loinc": LOINC, "snomed": SNOMED}
