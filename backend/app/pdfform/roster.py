@@ -225,7 +225,7 @@ def lines(words: list[tuple]) -> list[Line]:
 def entries(text: str) -> dict[int, str]:
     """code -> label of every 'label ....N' in a text; the first label printed before a code wins."""
     text = re.sub(r"\s+", " ", text.replace("…", "...").replace("’", "'"))
-    text = re.sub(r"([.…·]{2,})\s*[lI|]\b", r"\g<1>1", text)  # OCR: "School......l"
+    text = re.sub(r"(?<![.…·])([.…·]{2,}+)\s*[lI|]\b", r"\g<1>1", text)  # OCR: "School......l"
     text = re.sub(r"([.…·]{2,})\s*0+(\d)\b", r"\1\2", text)  # OCR: "Widowed .....03"
     text = " ".join(w for w in text.split() if not _leader(w))  # dot leaders read as "eeeseesee" / "wees"
     first: dict[int, str] = {}
