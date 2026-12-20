@@ -20,7 +20,7 @@ async function tx<T>(store: Store, mode: IDBTransactionMode, fn: (s: IDBObjectSt
   return new Promise((res, rej) => {
     const r = fn(db.transaction(store, mode).objectStore(store));
     r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
+    r.onerror = () => rej(r.error ?? new Error("indexeddb-request-failed"));
   });
 }
 
