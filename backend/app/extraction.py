@@ -485,7 +485,7 @@ def _email(text: str) -> Extraction:
     t = text.lower()
     for pat, rep in _EMAIL_SAYS:
         t = re.sub(pat, rep, t)
-    t = re.sub(r"\s*([@._-])\s*", r"\1", t)
+    t = re.sub(r"(?<!\s)\s+(?=[@._-])|(?<=[@._-])\s+", "", t)
     at = t.find("@")
     if at > 0:  # speech splits a name into words ("shirke harshal 111"): join the words said right before "@"
         before = t[:at].split()
