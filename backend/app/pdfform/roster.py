@@ -455,7 +455,7 @@ def _header(sh: Sheet, rect, skip_y: float, words: list[tuple] | None = None) ->
             end += 1
         title = ls[first:end]
     rest = [ln for ln in ls if ln not in title]
-    clean = lambda s: re.sub(r"^[^A-Za-z0-9(]+|[^A-Za-z0-9)?.]+$", "", s)  # noqa: E731
+    clean = lambda s: re.sub(r"(?:^[^A-Za-z0-9(]+)|(?:[^A-Za-z0-9)?.]+$)", "", s)  # noqa: E731
     conf = sum(ln.conf for ln in ls) / len(ls) / 100
     return clean(" ".join(ln.text for ln in title)), [clean(ln.text) for ln in rest if clean(ln.text)], conf
 
