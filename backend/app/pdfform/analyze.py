@@ -222,7 +222,7 @@ def _kv_item(pg: _Page, pno: int, cells, i: int, empties, opts, sections: list) 
             item["value_rect"] = _pad([empties[0]["rect"][0], rect[1], empties[-1]["rect"][2], rect[3]])
         else:  # no answer cell: the free space after the label inside its own cell
             item["value_rect"] = _value_area(pg, cell, None)
-    paren = re.search(r"\(([^)]+,[^)]+)\)", item["label"])
+    paren = re.search(r"\(([^)][^),]*,[^)]+)\)", item["label"])
     if paren and not item.get("codes"):  # "(Aadhar Card, UID, Voter ID)" -> one of these gets circled
         inline = []
         for o in (p.strip() for p in paren.group(1).split(",")):
