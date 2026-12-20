@@ -96,7 +96,7 @@ export function AshaEmails({ lang }: { lang: Lang }) {
                         onChange={(e) => setDetails({ ...details, [k]: e.target.value })} />
                     </label>
                   ))}
-                  <button className="jw-btn jw-primary min-h-11 text-sm sm:col-span-2" data-testid="save-details">{t(lang, "saveQuestion")}</button>
+                  <button type="submit" className="jw-btn jw-primary min-h-11 text-sm sm:col-span-2" data-testid="save-details">{t(lang, "saveQuestion")}</button>
                 </form>
               )}
             </li>
