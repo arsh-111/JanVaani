@@ -479,6 +479,33 @@ def _spoken_at(text: str) -> str:
 _EMAIL_LEAD = {"is", "email", "e-mail", "mail", "id", "address", "my", "its", "it's", "was", "to", "send", "write",
                "and", "or", "also", "here", "this", "that"}
 
+_EMAIL_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyz")
+_EMAIL_DOMAIN_CHARS = _EMAIL_LETTERS | frozenset("0123456789.-")
+_EMAIL_LOCAL_CHARS = _EMAIL_DOMAIN_CHARS | frozenset("_%+")
+
+
+def _find_email(t: str) -> str | None:
+    """Linear-time equivalent of re.search(r"[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}", t).group(0)."""
+    at = t.find("@")
+    while at != -1:
+        start = at
+        while start > 0 and t[start - 1] in _EMAIL_LOCAL_CHARS:
+            start -= 1
+        if start < at:
+            end = at + 1
+            while end < len(t) and t[end] in _EMAIL_DOMAIN_CHARS:
+                end += 1
+            d = t[at + 1:end]
+            # greedy domain: the last ".xx" (two letters) preceded by at least one domain char
+            for j in range(len(d) - 3, 0, -1):
+                if d[j] == "." and d[j + 1] in _EMAIL_LETTERS and d[j + 2] in _EMAIL_LETTERS:
+                    k = j + 3
+                    while k < len(d) and d[k] in _EMAIL_LETTERS:
+                        k += 1
+                    return t[start:at + 1 + k]
+        at = t.find("@", at + 1)
+    return None
+
 
 def _email(text: str) -> Extraction:
     t = text.lower()
@@ -493,8 +520,8 @@ def _email(text: str) -> Extraction:
             n -= 1
         if n < len(before):
             t = " ".join(before[:n] + ["".join(before[n:])]) + t[at:]
-    m = re.search(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", t)
-    if not m:
+    email = _find_email(t)
+    if email is None:
         return Extraction("none")
     # "gmail dot com" heard as "gmail dot co": Gmail has no .co address (yahoo.co.in etc. stay as said)
-    return Extraction("ok", re.sub(r"@gmail\.(co|cm|con|om)$", "@gmail.com", m.group(0)), CONF_TEXT)
+    return Extraction("ok", re.sub(r"@gmail\.(co|cm|con|om)$", "@gmail.com", email), CONF_TEXT)
