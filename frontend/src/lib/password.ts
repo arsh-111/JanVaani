@@ -10,6 +10,13 @@ const COMMON = new Set(["password", "password1", "password123", "passw0rd", "123
 
 export interface PasswordCheck { len: boolean; letter: boolean; digit: boolean; common: boolean; personal: boolean; match: boolean }
 
+// Drops trailing !@#$. characters; a loop instead of /[!@#$.]+$/ avoids quadratic regex backtracking.
+function stripTrailingSymbols(s: string): string {
+  let end = s.length;
+  while (end > 0 && "!@#$.".includes(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+
 export function checkPassword(pw: string, confirm: string, loginId = "", email = ""): PasswordCheck {
   const low = pw.toLowerCase();
   const local = email.trim().toLowerCase().split("@")[0];
@@ -17,7 +24,7 @@ export function checkPassword(pw: string, confirm: string, loginId = "", email =
     len: pw.length >= 8 && pw.length <= 128,
     letter: /[A-Za-z]/.test(pw),
     digit: /\d/.test(pw),
-    common: pw.length > 0 && !COMMON.has(low) && !COMMON.has(low.replace(/[!@#$.]+$/, "")) && !/^(.)\1{7,}$/.test(pw),
+    common: pw.length > 0 && !COMMON.has(low) && !COMMON.has(stripTrailingSymbols(low)) && !/^(.)\1{7,}$/.test(pw),
     personal: pw.length > 0 && !(loginId && low.includes(loginId.toLowerCase())) && !(local.length >= 4 && low.includes(local)),
     match: pw.length > 0 && pw === confirm,
   };
