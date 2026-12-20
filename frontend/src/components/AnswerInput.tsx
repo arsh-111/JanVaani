@@ -41,7 +41,7 @@ export function AnswerInput({ fieldType, options, lang, onSubmit, initial }: {
       <input autoFocus value={text} onChange={(e) => setText(e.target.value)} inputMode={inputMode}
         type={fieldType === "date" ? "date" : "text"}
         className="jw-input min-w-0 flex-1" aria-label="answer" />
-      <button className="jw-btn jw-primary min-h-12 shrink-0">{t(lang, "submitAnswer")}</button>
+      <button type="submit" className="jw-btn jw-primary min-h-12 shrink-0">{t(lang, "submitAnswer")}</button>
     </form>
   );
 }
