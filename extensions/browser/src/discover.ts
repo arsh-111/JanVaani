@@ -42,8 +42,24 @@ const SENSITIVE = /pass(word|code|phrase)|\botp\b|one.?time|verification.?code|s
 const SENSITIVE_AUTOCOMPLETE = /^(cc-|one-time-code|current-password|new-password)/;
 const MAX_FIELDS = 80;
 
+// After whitespace is collapsed, any whitespace run is a single space, so the trailing markers are
+// stripped with plain string checks instead of backtracking regular expressions.
+const dropSpace = (s: string) => (s.endsWith(" ") ? s.slice(0, -1) : s);
+
+function stripRequired(s: string): string {
+  const t = dropSpace(s);
+  return t.slice(-10).toLowerCase() === "(required)" ? dropSpace(t.slice(0, -10)) : s;
+}
+
+function stripStars(s: string): string {
+  const t = dropSpace(s);
+  let end = t.length;
+  while (end > 0 && (t[end - 1] === "*" || t[end - 1] === "✱")) end--;
+  return end < t.length ? dropSpace(t.slice(0, end)) : s;
+}
+
 const clean = (s: string | null | undefined) =>
-  (s ?? "").replace(/\s+/g, " ").replace(/\s*\(required\)\s*$/i, "").replace(/\s*[*✱]+\s*$/, "").trim().slice(0, 300);
+  stripStars(stripRequired((s ?? "").replace(/\s+/g, " "))).trim().slice(0, 300);
 
 function textOf(el: Element | null): string {
   if (!el) return "";
