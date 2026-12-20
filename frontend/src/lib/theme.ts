@@ -5,7 +5,7 @@ export type { ThemeMode, ThemeName };
 /** The hour (0-23) in India right now, whatever time zone the device is set to. */
 export function istHour(now: Date = new Date()): number {
   const h = new Intl.DateTimeFormat("en-IN", { timeZone: THEME_CONFIG.timeZone, hour: "numeric", hour12: false }).format(now);
-  return parseInt(h, 10) % 24; // some engines print midnight as "24"
+  return Number.parseInt(h, 10) % 24; // some engines print midnight as "24"
 }
 
 /** Day from 06:00 to 17:59 IST, otherwise night (boundaries in THEME_CONFIG). */
