@@ -42,8 +42,18 @@ const SENSITIVE = /pass(word|code|phrase)|\botp\b|one.?time|verification.?code|s
 const SENSITIVE_AUTOCOMPLETE = /^(cc-|one-time-code|current-password|new-password)/;
 const MAX_FIELDS = 80;
 
+// Strips a trailing "(required)" and then trailing "*"/"✱" markers without backtracking regexes.
+function stripRequiredMarkers(s: string): string {
+  let t = s.trimEnd();
+  if (t.slice(-10).toLowerCase() === "(required)") t = t.slice(0, -10);
+  t = t.trimEnd();
+  let end = t.length;
+  while (end > 0 && (t[end - 1] === "*" || t[end - 1] === "✱")) end--;
+  return t.slice(0, end);
+}
+
 const clean = (s: string | null | undefined) =>
-  (s ?? "").replace(/\s+/g, " ").replace(/\s*\(required\)\s*$/i, "").replace(/\s*[*✱]+\s*$/, "").trim().slice(0, 300);
+  stripRequiredMarkers((s ?? "").replace(/\s+/g, " ")).trim().slice(0, 300);
 
 function textOf(el: Element | null): string {
   if (!el) return "";
