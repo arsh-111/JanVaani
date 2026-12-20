@@ -80,7 +80,7 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
             <input className="jw-input text-center text-2xl tracking-[0.5em]" data-autofocus inputMode="numeric" autoComplete="one-time-code"
               maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} data-testid="auth-otp" />
           </label>
-          <button disabled={busy || code.length !== 6} className="jw-btn jw-primary min-h-12" data-testid="verify-otp">{t(lang, "verifyOtp")}</button>
+          <button type="submit" disabled={busy || code.length !== 6} className="jw-btn jw-primary min-h-12" data-testid="verify-otp">{t(lang, "verifyOtp")}</button>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <button type="button" disabled={busy || wait > 0} onClick={() => void sendOtp()} data-testid="resend-otp"
               className="min-h-11 font-semibold text-primary-dark disabled:text-muted">
