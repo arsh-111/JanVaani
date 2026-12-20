@@ -106,7 +106,7 @@ def parse_band(text: str) -> dict[str, int] | None:
     n = _num(t)
     if not n:
         return None
-    if re.search(r"\d+\s*-\s*\d+", t) and len(n) >= 2:
+    if re.search(r"\d\s*-\s*\d", t) and len(n) >= 2:
         return {"min": n[0], "max": n[1]}
     if re.search(r"or less|or below|less than or|≤|<=|upto|up to", t):
         return {"min": 0, "max": n[0]}
