@@ -433,7 +433,7 @@ def _conflicting_values(fid: str, text: str, norm: str) -> extraction.Extraction
         if rule.status == "ok" and rule.value not in values:
             values.append(rule.value)
     if fid in {"name", "address"} and _has(norm, ALTERNATIVES):
-        variants = re.split(r"\s+(?:or|किंवा(?: मग)?|या फिर|अथवा)\s+", text, flags=re.I)
+        variants = re.split(r"(?<!\s)\s++(?:or|किंवा(?: मग)?|या फिर|अथवा)\s+", text, flags=re.I)
         values = [rule.value for variant in variants if (rule := extraction.extract(fid, variant)).status == "ok"]
         return extraction.Extraction("ambiguous", candidates=values)
     if len(values) > 1:
