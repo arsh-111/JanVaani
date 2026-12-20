@@ -32,9 +32,9 @@ import pymupdf
 
 R = lambda r: [round(float(v), 2) for v in r]  # noqa: E731
 SMALL = 22.0  # a box at most this wide/high holds one character
-_MARK = re.compile(r"^(\d{1,2}|[A-Z])?\s*(?:\(\s*)?([a-d])\s*\)[\s*.:]*$")  # 4(a) / (b) / a)
-_TITLE = re.compile(r"^\W{0,3}Q[a-z]?\s*(?:[^\w\s]{1,2}\s*)?(\d{1,2})(?:\s*\(\s*([a-z])\s*\))?\W*+(.*)$|^\W{0,3}(\d{1,2})\s*\(\s*([a-z])\s*\)\W*+(.*)$")
-_ENTRY = re.compile(r"([A-Za-z][A-Za-z/()&'\- ]*?[A-Za-z)])[\s.…·,:;_]*(?:[-–]\s*)?[‘'\"]?(\d{1,2})(?=[\s/.,;)]|$)")
+_MARK = re.compile(r"^(\d{1,2}|[A-Z])?\s*\(?\s*([a-d])\s*\)[\s*.:]*$")  # 4(a) / (b) / a)
+_TITLE = re.compile(r"^\W{0,3}Q[a-z]?\s*\W{0,2}\s*(\d{1,2})(?:\s*\(\s*([a-z])\s*\))?\W*(.*)$|^\W{0,3}(\d{1,2})\s*\(\s*([a-z])\s*\)\W*(.*)$")
+_ENTRY = re.compile(r"([A-Za-z][A-Za-z/()&'\- ]*?[A-Za-z)])\s*(?:[.…·,:;_]\s*)*[-–]?\s*[‘'\"]?(\d{1,2})(?=[\s/.,;)]|$)")
 
 
 _JOIN = {"or", "and", "to", "in", "of", "the", "if", "then", "put", "give", "than", "write", "code", "box"}
@@ -225,12 +225,8 @@ def lines(words: list[tuple]) -> list[Line]:
 def entries(text: str) -> dict[int, str]:
     """code -> label of every 'label ....N' in a text; the first label printed before a code wins."""
     text = re.sub(r"\s+", " ", text.replace("…", "...").replace("’", "'"))
-    text = re.sub(r"(?<![.…·])([.…·]{2,}+)\s*[lI|]\b", r"\g<1>1", text)  # OCR: "School......l"
-    text = re.sub(  # OCR: "Widowed .....03"
-        r"([.…·]{2,})\s*(0\d+)\b",
-        lambda m: m.group(1) + m.group(2)[-1] if not m.group(2)[:-1].strip("0") else m.group(0),
-        text,
-    )
+    text = re.sub(r"([.…·]{2,})\s*[lI|]\b", r"\g<1>1", text)  # OCR: "School......l"
+    text = re.sub(r"([.…·]{2,})\s*0+(\d)\b", r"\1\2", text)  # OCR: "Widowed .....03"
     text = " ".join(w for w in text.split() if not _leader(w))  # dot leaders read as "eeeseesee" / "wees"
     first: dict[int, str] = {}
     for m in _ENTRY.finditer(text):
@@ -459,7 +455,17 @@ def _header(sh: Sheet, rect, skip_y: float, words: list[tuple] | None = None) ->
             end += 1
         title = ls[first:end]
     rest = [ln for ln in ls if ln not in title]
-    clean = lambda s: re.sub(r"(?:^[^A-Za-z0-9(]+)|(?:[^A-Za-z0-9)?.]+$)", "", s)  # noqa: E731
+    alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    lead_keep, trail_keep = set(alnum + "("), set(alnum + ")?.")
+
+    def clean(s: str) -> str:  # trim leading junk (keep '(') and trailing junk (keep ')?.'), linear time
+        i, j = 0, len(s)
+        while i < j and s[i] not in lead_keep:
+            i += 1
+        while j > i and s[j - 1] not in trail_keep:
+            j -= 1
+        return s[i:j]
+
     conf = sum(ln.conf for ln in ls) / len(ls) / 100
     return clean(" ".join(ln.text for ln in title)), [clean(ln.text) for ln in rest if clean(ln.text)], conf
 
