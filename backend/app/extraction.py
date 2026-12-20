@@ -472,7 +472,8 @@ def _spoken_at(text: str) -> str:
     t = text.lower()
     for pat, rep in _EMAIL_SAYS:
         t = re.sub(pat, rep, t)
-    return re.sub(r"\s*([@._-])\s*", r"\1", t)
+    # drop whitespace around @ . _ - ; each whitespace run is scanned once (no backtracking blow-up)
+    return re.sub(r"(?<!\s)\s+(?=[@._-])|(?<=[@._-])\s+", "", t)
 
 
 # words that end the spoken name before "@": "my email id is | priya shah 111 at gmail dot com"
