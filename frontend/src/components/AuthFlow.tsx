@@ -7,6 +7,14 @@ import { authError, checkPassword, passwordOk } from "../lib/password";
 type Purpose = "signup" | "reset";
 type Step = "email" | "otp" | "password";
 
+/** Same as /^[^\s@]+@[^\s@]+\.[^\s@]+$/ without regex backtracking: one "@", no whitespace,
+ *  a non-empty local part, and a "." in the domain with at least one character on each side. */
+function looksLikeEmail(value: string): boolean {
+  const at = value.indexOf("@");
+  if (at < 1 || at !== value.lastIndexOf("@") || /\s/.test(value)) return false;
+  return value.slice(at + 2, -1).includes(".");
+}
+
 /** Sign up (only email addresses a supervisor registered) or forgotten password, with ONE emailed code:
  *  email -> code -> (login ID +) new password + confirm -> back to log in. */
 export function AuthFlow({ purpose, lang, onDone, onBack }: {
@@ -68,7 +76,7 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
               data-testid="auth-email" aria-describedby="email-help" />
           </label>
           <p id="email-help" className="-mt-1 text-xs text-muted">{t(lang, purpose === "signup" ? "emailHelpSignup" : "emailHelpReset")}</p>
-          <button disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())} className="jw-btn jw-primary min-h-12" data-testid="send-otp">{t(lang, "sendOtp")}</button>
+          <button disabled={busy || !looksLikeEmail(email.trim())} className="jw-btn jw-primary min-h-12" data-testid="send-otp">{t(lang, "sendOtp")}</button>
         </form>
       )}
       {step === "otp" && (
