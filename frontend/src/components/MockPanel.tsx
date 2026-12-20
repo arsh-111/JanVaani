@@ -96,7 +96,7 @@ export function MockPanel({ fixtures, fieldId, lang, convLang, onSay, autoplay, 
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSay(text.trim()); setText(""); } }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t(lang, "typeUtterance")} disabled={disabled}
           className="jw-input min-w-0 flex-1" aria-label="utterance" />
-        <button disabled={disabled} className="jw-btn jw-primary min-h-12 shrink-0">{t(lang, "say")}</button>
+        <button type="submit" disabled={disabled} className="jw-btn jw-primary min-h-12 shrink-0">{t(lang, "say")}</button>
       </form>
     </div>
   );
