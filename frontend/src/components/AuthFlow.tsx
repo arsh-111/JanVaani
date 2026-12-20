@@ -116,7 +116,7 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
               <li key={k} className={rules[k] ? "text-ok-ink" : "text-muted"} data-ok={rules[k]}><Icon name={rules[k] ? "check" : "circle"} className="mr-1 inline h-4 w-4 align-[-3px]" />{t(lang, label)}</li>
             ))}
           </ul>
-          <button disabled={busy || !canSave} className="jw-btn jw-primary min-h-12" data-testid="auth-save">
+          <button type="submit" disabled={busy || !canSave} className="jw-btn jw-primary min-h-12" data-testid="auth-save">
             {t(lang, purpose === "signup" ? "createAccount" : "savePassword")}
           </button>
         </form>
