@@ -9,7 +9,8 @@ interface Standards {
   health: boolean; fields: Record<string, Mapping>; roles: Record<string, string>; sections: Record<string, string>;
   questions: { id: string; label: Texts; type: string }[];
 }
-const SYSTEMS = [{ id: "http://loinc.org", label: "LOINC" }, { id: "http://snomed.info/sct", label: "SNOMED CT" }];
+// FHIR canonical code-system identifiers (never fetched); they must stay http:// to match the standard and the server.
+const SYSTEMS = [{ id: "http://loinc.org", label: "LOINC" }, { id: "http://snomed.info/sct", label: "SNOMED CT" }]; // NOSONAR typescript:S5332
 
 /** Supervisor: what each answer of a draft form *is*, for exports (role; for observations a LOINC / SNOMED CT code).
  * The server checks codes (LOINC shape, SNOMED check digit); unsure questions stay unmapped and export with a local code.
