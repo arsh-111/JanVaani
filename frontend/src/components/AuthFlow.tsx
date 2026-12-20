@@ -68,7 +68,7 @@ export function AuthFlow({ purpose, lang, onDone, onBack }: {
               data-testid="auth-email" aria-describedby="email-help" />
           </label>
           <p id="email-help" className="-mt-1 text-xs text-muted">{t(lang, purpose === "signup" ? "emailHelpSignup" : "emailHelpReset")}</p>
-          <button disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())} className="jw-btn jw-primary min-h-12" data-testid="send-otp">{t(lang, "sendOtp")}</button>
+          <button type="submit" disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())} className="jw-btn jw-primary min-h-12" data-testid="send-otp">{t(lang, "sendOtp")}</button>
         </form>
       )}
       {step === "otp" && (
