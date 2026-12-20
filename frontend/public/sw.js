@@ -21,7 +21,7 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/")) return; // never cache interview data
   if (req.mode === "navigate") { // network first, so a new version is picked up; cached page when offline
     e.respondWith(fetch(req).then((r) => {
-      if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put("/index.html", copy)); }
+      if (r.ok) { const copy = r.clone(); void caches.open(CACHE).then((c) => c.put("/index.html", copy)); }
       return r;
     }).catch(() => caches.match("/index.html")));
     return;
